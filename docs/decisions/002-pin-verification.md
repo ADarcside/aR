@@ -1,10 +1,10 @@
 # Decision Record 002: Pin Verification & 14-Day Rule Audit
 
 ## Status
-Audit Completed / Flags Identified
+Resolved / Pins Adjusted (14-Day Rule)
 
 ## Date
-2026-10-17
+2026-10-17 (Updated 2026-10-18)
 
 ## Context
 Per Hard Rule 2 in `SPEC.md`:
@@ -49,3 +49,19 @@ Four packages violate the 14-day freeze rule as of 2026-10-17:
 4. `numpy==2.5.4` (7 days old)
 
 Per Hard Rule 2, these are flagged for user review and approval before substituting with older stable releases (e.g., `numpy==2.5.3` or `2.5.2`, older `vite` / `vitest` / `splat-transform` releases >= 14 days old) or accepting them explicitly.
+
+---
+
+## 4. Resolution
+
+Per user decision enforcing Hard Rule 2, all 4 flagged pins are downgraded to the newest release in the same major line published on or before 2026-10-03 (>= 14 days old). Newer releases published within the 14-day freeze window were not accepted.
+
+| Package | Original Pin | Adjusted Pin | Publish Date (UTC) | Age (Days) | Compatibility & Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `vite` | `8.3.4` | `8.3.2` | 2026-10-01T10:17:44Z | 16 | Compatible with `vitest@5.0.3` (`^8.0.0` peer requirement satisfied). |
+| `vitest` | `5.0.5` | `5.0.3` | 2026-09-30T11:30:42Z | 17 | Requires `vite` `^6.4.0 \|\| ^7.0.0 \|\| ^8.0.0`, satisfied by `vite@8.3.2`. |
+| `@playcanvas/splat-transform` | `3.10.1` | `3.9.0` | 2026-10-02T12:53:51Z | 15 | Compression CLI tool. Peer dependency `playcanvas@^2.0.0` satisfied. |
+| `numpy` | `2.5.4` | `2.5.3` | 2026-09-06T16:24:29Z | 41 | Verified compatibility with `scipy==1.18.1`, `opencv-python-headless==4.14.0.94`, and `open3d==0.20.0`. |
+
+`SPEC.md` and the initial project report remain unchanged as historical records; the adjusted pins are enforced in `viewer/package.json`, `viewer/package-lock.json`, and `requirements-tools.txt`.
+
