@@ -174,9 +174,13 @@ def write_ply_numpy(path: Path, data: np.ndarray) -> None:
         f.write(data.tobytes())
 
 
+# Pinned SPZ format version for compatibility with Spark 2.3.1 (must match pipeline/config/default.yaml compress.spz_version)
+SPZ_VERSION = 3
+
+
 def convert_ply_to_spz(ply_path: Path, spz_path: Path) -> None:
     """
-    Converts PLY to SPZ using splat-transform 3.9.0 via npx.
+    Converts PLY to SPZ using splat-transform 3.9.0 via npx with explicit SPZ_VERSION (v3 = gzip-wrapped).
     Uses relative paths from repo root so both Linux and Windows node handle paths identically.
     """
     repo_root = Path(__file__).resolve().parent.parent
@@ -188,10 +192,10 @@ def convert_ply_to_spz(ply_path: Path, spz_path: Path) -> None:
         rel_out = spz_path
 
     if sys.platform == "win32":
-        shell_cmd = f"cmd /c npx -y @playcanvas/splat-transform@3.9.0 {rel_in} {rel_out} -w"
+        shell_cmd = f"cmd /c npx -y @playcanvas/splat-transform@3.9.0 {rel_in} {rel_out} -w --spz-version {SPZ_VERSION}"
         res = subprocess.run(shell_cmd, cwd=str(repo_root), shell=True, capture_output=True, text=True)
     else:
-        cmd = ["npx", "-y", "@playcanvas/splat-transform@3.9.0", str(rel_in), str(rel_out), "-w"]
+        cmd = ["npx", "-y", "@playcanvas/splat-transform@3.9.0", str(rel_in), str(rel_out), "-w", "--spz-version", str(SPZ_VERSION)]
         res = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"splat-transform failed:\n{res.stderr}\n{res.stdout}")

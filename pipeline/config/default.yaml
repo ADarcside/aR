@@ -34,6 +34,7 @@ normalize:
   room_box_pad_m: 0.3
 
 compress:
+  spz_version: 3
   lite_fraction: 0.4
   max_full_mb: 100
   max_lite_mb: 30

@@ -252,6 +252,24 @@ export async function fetchAssetWithVerification(
     );
   }
 
+  // 3. Defensive check: SPZ version and container magic bytes (must be gzip-wrapped SPZ v2/v3)
+  if (asset.format === 'spz' || asset.uri.endsWith('.spz')) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+      let found = 'insufficient bytes';
+      if (bytes.length >= 4 && bytes[0] === 0x4e && bytes[1] === 0x47 && bytes[2] === 0x53 && bytes[3] === 0x50) {
+        found = 'uncompressed NGSP (SPZ v4)';
+      } else if (bytes.length > 0) {
+        found = `bytes [${Array.from(bytes.slice(0, Math.min(bytes.length, 4))).map(b => b.toString(16).padStart(2, '0')).join(' ')}]`;
+      }
+      throw new ViewerError(
+        'E_SPZ',
+        `Unsupported SPZ version (found ${found}, expected gzip-compressed SPZ v2/v3 starting with 1f 8b): "${asset.uri}"`,
+        canFallbackToLite
+      );
+    }
+  }
+
   return buffer;
 }
 

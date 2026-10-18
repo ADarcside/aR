@@ -147,7 +147,7 @@ describe('SparkSceneRenderer', () => {
     MockMesh.shouldReject = true; // Trigger rejection in mesh.initialized
 
     const renderer = new SparkSceneRenderer({ canvas: mockCanvas });
-    const dummyBuffer = new Uint8Array([0, 1, 2, 3]).buffer;
+    const dummyBuffer = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0, 1, 2, 3]).buffer;
 
     try {
       await expect(
@@ -189,7 +189,7 @@ describe('SparkSceneRenderer', () => {
     MockMesh.shouldReject = false;
 
     const renderer = new SparkSceneRenderer({ canvas: mockCanvas });
-    const dummyBuffer = new Uint8Array([42, 43, 44]).buffer;
+    const dummyBuffer = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 42, 43, 44]).buffer;
 
     try {
       await renderer.load(

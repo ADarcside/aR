@@ -156,6 +156,23 @@ export class SparkSceneRenderer implements SceneRenderer {
         // Option 'fileBytes' found in @sparkjsdev/spark/dist/types/SplatMesh.d.ts line 15
         meshOptions.fileBytes = asset.buffer;
         meshOptions.fileName = asset.uri || 'splat.spz';
+
+        const isSpz = meshOptions.fileName.toLowerCase().endsWith('.spz');
+        if (isSpz) {
+          const bytes = new Uint8Array(asset.buffer);
+          if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+            let found = 'insufficient bytes';
+            if (bytes.length >= 4 && bytes[0] === 0x4e && bytes[1] === 0x47 && bytes[2] === 0x53 && bytes[3] === 0x50) {
+              found = 'uncompressed NGSP (SPZ v4)';
+            } else if (bytes.length > 0) {
+              found = `bytes [${Array.from(bytes.slice(0, Math.min(bytes.length, 4))).map(b => b.toString(16).padStart(2, '0')).join(' ')}]`;
+            }
+            throw new ViewerError(
+              'E_SPZ',
+              `Unsupported SPZ version (found ${found}, expected gzip-compressed SPZ v2/v3 starting with 1f 8b)`
+            );
+          }
+        }
       } else {
         meshOptions.url = asset.uri;
       }

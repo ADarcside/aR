@@ -12,7 +12,7 @@ export type Matrix4Tuple = [
   number, number, number, number
 ];
 
-export type AssetRef = Pick<Asset, 'uri' | 'sha256'> & Partial<Asset> & { buffer?: ArrayBuffer };
+export type AssetRef = Pick<Asset, 'uri'> & Partial<Asset> & { buffer?: ArrayBuffer; fileName?: string };
 
 export interface Bounds {
   minX: number;

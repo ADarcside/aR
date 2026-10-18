@@ -123,42 +123,60 @@ async function bootstrap() {
       }
     });
 
-    // 7. Load Scene Asset (with lite fallback support)
-    const loadedAsset = await loadSceneSplatAsset(manifest, {
-      onProgress: p => {
-        // Map 0.25 -> 0.90 for download progress
-        ui.showProgress(0.25 + p * 0.65);
-      },
-      onOfferLite: (error, retryLite) => {
-        (error as unknown as { handledByOffer: boolean }).handledByOffer = true;
-        ui.showError(error.code, error.message, async () => {
-          try {
-            ui.showProgress(0.5);
-            const liteResult = await retryLite();
-            await renderer.load(
-              { uri: liteResult.asset.uri, sha256: liteResult.asset.sha256, buffer: liteResult.buffer },
-              p => ui.showProgress(0.5 + p * 0.5)
-            );
-            ui.showProgress(1.0);
-          } catch (retryErr: unknown) {
-            const msg = retryErr instanceof Error ? retryErr.message : String(retryErr);
-            ui.showError('E_ASSET', `Failed to load lite asset: ${msg}`);
-          }
-        });
-      },
-    });
+    // Temporary dev diagnostic option: allow loading dev_full.ply directly via ?format=ply or ?ply=true
+    const searchParams = new URLSearchParams(window.location.search);
+    const forcePly = isDevScene && (searchParams.get('format') === 'ply' || searchParams.get('ply') === 'true');
 
-    // Pass resolved asset to renderer (URI already resolved inside loader)
-    const assetRef = {
-      ...loadedAsset.asset,
-      buffer: loadedAsset.buffer,
-    };
+    if (forcePly) {
+      console.info('[Viewer] Diagnostic mode: loading dev_full.ply instead of SPZ to isolate decoder');
+      const plyUri = '/dev/dev_full.ply';
+      const plyRes = await fetch(plyUri);
+      if (!plyRes.ok) {
+        throw new ViewerError('E_ASSET', `Failed to load diagnostic PLY from "${plyUri}": HTTP ${plyRes.status}`);
+      }
+      const plyBuffer = await plyRes.arrayBuffer();
+      await renderer.load({ uri: plyUri, fileName: 'dev_full.ply', buffer: plyBuffer }, p => {
+        ui.showProgress(0.9 + p * 0.1);
+      });
+      ui.showProgress(1.0);
+    } else {
+      // 7. Load Scene Asset (with lite fallback support)
+      const loadedAsset = await loadSceneSplatAsset(manifest, {
+        onProgress: p => {
+          // Map 0.25 -> 0.90 for download progress
+          ui.showProgress(0.25 + p * 0.65);
+        },
+        onOfferLite: (error, retryLite) => {
+          (error as unknown as { handledByOffer: boolean }).handledByOffer = true;
+          ui.showError(error.code, error.message, async () => {
+            try {
+              ui.showProgress(0.5);
+              const liteResult = await retryLite();
+              await renderer.load(
+                { uri: liteResult.asset.uri, sha256: liteResult.asset.sha256, buffer: liteResult.buffer },
+                p => ui.showProgress(0.5 + p * 0.5)
+              );
+              ui.showProgress(1.0);
+            } catch (retryErr: unknown) {
+              const msg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+              ui.showError('E_ASSET', `Failed to load lite asset: ${msg}`);
+            }
+          });
+        },
+      });
 
-    await renderer.load(assetRef, p => {
-      ui.showProgress(0.9 + p * 0.1);
-    });
+      // Pass resolved asset to renderer (URI already resolved inside loader)
+      const assetRef = {
+        ...loadedAsset.asset,
+        buffer: loadedAsset.buffer,
+      };
 
-    ui.showProgress(1.0);
+      await renderer.load(assetRef, p => {
+        ui.showProgress(0.9 + p * 0.1);
+      });
+
+      ui.showProgress(1.0);
+    }
 
     // 8. Animation & Render Loop with Real FPS Counter
     let lastTime = performance.now();

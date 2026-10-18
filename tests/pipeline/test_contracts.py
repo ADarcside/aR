@@ -197,6 +197,22 @@ class TestSceneManifestContract:
         assert data["schema_version"] == 1
         assert is_valid_manifest(data) is True
 
+    def test_dev_scene_spz_magic_bytes(self):
+        """
+        Validates that all .spz files generated in viewer/public/dev start with
+        the gzip magic bytes 0x1f 0x8b (SPZ v3 format required by Spark 2.3.1).
+        """
+        dev_dir = Path(__file__).resolve().parent.parent.parent / "viewer" / "public" / "dev"
+        spz_files = list(dev_dir.glob("*.spz"))
+        assert len(spz_files) >= 2, "Expected at least dev_full.spz and dev_lite.spz"
+        for spz_path in spz_files:
+            with open(spz_path, "rb") as f:
+                header = f.read(2)
+            assert header == b"\x1f\x8b", (
+                f"{spz_path.name} magic header is {header.hex()}, expected 1f8b (gzip-wrapped SPZ v3). "
+                "Spark 2.3.1 cannot decode uncompressed SPZ v4 (NGSP header)."
+            )
+
 
 class TestNavGridContract:
     def test_valid_navgrid(self):

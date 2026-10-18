@@ -29,6 +29,7 @@ import {
 import { validateSceneManifest } from '../../viewer/src/contracts/validator.js';
 import { ViewerError } from '../../viewer/src/types.js';
 import type { SceneManifest, Asset } from '../../viewer/src/contracts/types.js';
+import { getSplatFileType, SplatFileType, transcodeSpz } from '@sparkjsdev/spark';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -221,7 +222,7 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
     globalThis.fetch = originalFetch;
   });
 
-  const dummyData = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  const dummyData = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 5, 6, 7, 8]);
 
   it('verifies SHA-256 hash correctly for valid asset data', async () => {
     const hash = await computeSha256Hex(dummyData.buffer);
@@ -276,7 +277,7 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
 
   it('falls back to lite asset when full asset download fails and lite is available', async () => {
     const fullHash = '1111111111111111111111111111111111111111111111111111111111111111';
-    const liteData = new Uint8Array([42, 43, 44]);
+    const liteData = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 42, 43, 44]);
     const liteHash = await computeSha256Hex(liteData.buffer);
 
     const manifest: SceneManifest = {
@@ -379,7 +380,7 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
 
     it('(a) resolves relative asset URIs to /dev/dev_full.spz when manifest is at /dev/manifest.json, leaving absolute URIs untouched', async () => {
       const requestedUrls: string[] = [];
-      const dummyBuffer = new Uint8Array([10, 20, 30, 40]);
+      const dummyBuffer = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 10, 20, 30, 40]);
       const dummyHash = await computeSha256Hex(dummyBuffer.buffer);
 
       const mockManifest: SceneManifest = {
@@ -578,6 +579,112 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
     });
+
+    it('verifies every .spz in viewer/public/dev starts with gzip magic 1f 8b (SPZ v3 format required by Spark 2.3.1)', () => {
+      const devDir = path.resolve(__dirname, '../../viewer/public/dev');
+      expect(fs.existsSync(devDir)).toBe(true);
+
+      const spzFiles = fs.readdirSync(devDir).filter(f => f.endsWith('.spz'));
+      expect(spzFiles.length).toBeGreaterThanOrEqual(2);
+
+      for (const spzFile of spzFiles) {
+        const filePath = path.join(devDir, spzFile);
+        const buffer = fs.readFileSync(filePath);
+        expect(buffer.length).toBeGreaterThanOrEqual(4);
+        expect(buffer[0]).toBe(0x1f);
+        expect(buffer[1]).toBe(0x8b);
+      }
+    });
+
+    it('throws E_SPZ with "Unsupported SPZ version" when asset starts with NGSP (SPZ v4) or non-gzip header', async () => {
+      // 1. Uncompressed SPZ v4 (starts with "NGSP")
+      const v4Header = new Uint8Array([0x4e, 0x47, 0x53, 0x50, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00]);
+      const v4Hash = await computeSha256Hex(v4Header.buffer);
+      const v4Asset: Asset = {
+        schema_version: 1,
+        asset_id: 'ast_v4test12345',
+        kind: 'splat_full',
+        format: 'spz',
+        uri: '/dev/v4.spz',
+        sha256: v4Hash,
+        bytes: v4Header.length,
+      };
+
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/octet-stream' }),
+        arrayBuffer: async () => v4Header.buffer,
+      } as unknown as Response);
+
+      await expect(fetchAssetWithVerification(v4Asset)).rejects.toSatisfy((err: unknown) => {
+        const vErr = err as ViewerError;
+        return (
+          vErr.code === 'E_SPZ' &&
+          vErr.message.includes('Unsupported SPZ version') &&
+          vErr.message.includes('uncompressed NGSP (SPZ v4)')
+        );
+      });
+
+      // 2. Non-gzip corrupted header
+      const badHeader = new Uint8Array([0x00, 0x11, 0x22, 0x33, 0x44]);
+      const badHash = await computeSha256Hex(badHeader.buffer);
+      const badAsset: Asset = {
+        schema_version: 1,
+        asset_id: 'ast_bad12345678',
+        kind: 'splat_lite',
+        format: 'spz',
+        uri: '/dev/bad.spz',
+        sha256: badHash,
+        bytes: badHeader.length,
+      };
+
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/octet-stream' }),
+        arrayBuffer: async () => badHeader.buffer,
+      } as unknown as Response);
+
+      await expect(fetchAssetWithVerification(badAsset)).rejects.toSatisfy((err: unknown) => {
+        const vErr = err as ViewerError;
+        return (
+          vErr.code === 'E_SPZ' &&
+          vErr.message.includes('Unsupported SPZ version') &&
+          vErr.message.includes('bytes [00 11 22 33]')
+        );
+      });
+    });
+
+    it('optional: verifies real dev SPZ files decode through Sparks real decoder in Node without GPU', async () => {
+      const devDir = path.resolve(__dirname, '../../viewer/public/dev');
+      const fullPath = path.join(devDir, 'dev_full.spz');
+      const litePath = path.join(devDir, 'dev_lite.spz');
+
+      expect(fs.existsSync(fullPath)).toBe(true);
+      expect(fs.existsSync(litePath)).toBe(true);
+
+      const fullBytes = new Uint8Array(fs.readFileSync(fullPath));
+      const liteBytes = new Uint8Array(fs.readFileSync(litePath));
+
+      // 1. Spark getSplatFileType detects SPZ via partial gzip decompression
+      expect(getSplatFileType(fullBytes)).toBe(SplatFileType.SPZ);
+      expect(getSplatFileType(liteBytes)).toBe(SplatFileType.SPZ);
+
+      // 2. Spark transcodeSpz executes real Wasm/Rust SPZ decompression without GPU
+      const fullTranscoded = await transcodeSpz({ inputs: [{ fileBytes: fullBytes }] });
+      expect(fullTranscoded.fileBytes).toBeDefined();
+      expect(fullTranscoded.fileBytes.length).toBeGreaterThan(0);
+
+      const liteTranscoded = await transcodeSpz({ inputs: [{ fileBytes: liteBytes }] });
+      expect(liteTranscoded.fileBytes).toBeDefined();
+      expect(liteTranscoded.fileBytes.length).toBeGreaterThan(0);
+
+      // Note: Full SplatMesh instantiation in Node throws ReferenceError: Worker is not defined
+      // because SplatLoader delegates decoding to a browser Web Worker (WorkerWrapper).
+      // Spark's core Wasm decoding functions (transcodeSpz, getSplatFileType) execute headlessly in Node.
+    });
   });
 });
+
 
