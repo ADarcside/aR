@@ -198,9 +198,11 @@ def run_s02_frames(
     output_dir: Union[str, Path],
     config_path: Optional[Union[str, Path]] = None,
     allow_low_frame_count_for_testing: bool = False,
+    max_width: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Executes Stage S02: frame extraction, filtering, and Gate G2 check.
+    Optionally downscales kept frames to max_width (e.g. 1600px).
     """
     start_time = time.time()
     out_dir = Path(output_dir)
@@ -267,7 +269,21 @@ def run_s02_frames(
     for new_idx, src_path in enumerate(kept_paths, start=1):
         dst_filename = f"frame_{new_idx:06d}.jpg"
         dst_path = frames_dir / dst_filename
-        shutil.copy2(src_path, dst_path)
+        if max_width and max_width > 0:
+            img = cv2.imread(str(src_path))
+            if img is not None:
+                h, w = img.shape[:2]
+                if w > max_width:
+                    new_h = int(round(h * (max_width / w)))
+                    resized = cv2.resize(img, (max_width, new_h), interpolation=cv2.INTER_AREA)
+                    cv2.imwrite(str(dst_path), resized, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+                else:
+                    shutil.copy2(src_path, dst_path)
+            else:
+                shutil.copy2(src_path, dst_path)
+        else:
+            shutil.copy2(src_path, dst_path)
+
         kept_frame_manifest.append({
             "frame_id": dst_filename,
             "source_candidate": src_path.name,
@@ -373,6 +389,7 @@ def main() -> int:
     parser.add_argument("--output-dir", default="runs/dev", help="Output directory for stage artifacts")
     parser.add_argument("--config", default=None, help="Optional path to config default.yaml")
     parser.add_argument("--allow-low-frame-count", action="store_true", help="Allow low frame count for unit testing")
+    parser.add_argument("--max-width", type=int, default=None, help="Optionally downscale kept frames to max_width")
     args = parser.parse_args()
 
     try:
@@ -381,6 +398,7 @@ def main() -> int:
             output_dir=args.output_dir,
             config_path=args.config,
             allow_low_frame_count_for_testing=args.allow_low_frame_count,
+            max_width=args.max_width,
         )
         return 0
     except GateFailure:

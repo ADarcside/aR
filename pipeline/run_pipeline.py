@@ -105,9 +105,12 @@ def run_pipeline(
     mock_sparse_dir: Optional[Union[str, Path]] = None,
     mock_psnr: Optional[float] = None,
     mock_ply_path: Optional[Union[str, Path]] = None,
+    stop_after: Optional[str] = None,
+    stages: Optional[Union[str, List[str]]] = None,
+    max_width: Optional[int] = None,
 ) -> bool:
     """
-    Runs stages S01 through S05 in sequence.
+    Runs stages S01 through S05 in sequence (or up to stop_after / stages).
     Returns True if all executed stages pass; raises GateFailure or returns False on failure.
     """
     total_start = time.time()
@@ -116,6 +119,23 @@ def run_pipeline(
     report_path = r_dir / "run_report.json"
     logs_dir = r_dir / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
+
+    # Resolve stage filter
+    ordered_stages = ["s01", "s02", "s03", "s04", "s05"]
+    if stages:
+        if isinstance(stages, str):
+            selected_stages = set(s.strip().lower() for s in stages.split(",") if s.strip())
+        else:
+            selected_stages = set(s.strip().lower() for s in stages)
+    elif stop_after:
+        stop_norm = stop_after.strip().lower()
+        if stop_norm in ordered_stages:
+            idx = ordered_stages.index(stop_norm)
+            selected_stages = set(ordered_stages[:idx + 1])
+        else:
+            selected_stages = set(ordered_stages)
+    else:
+        selected_stages = set(ordered_stages)
 
     is_synthetic = bool(
         allow_test_shortcuts
@@ -141,88 +161,114 @@ def run_pipeline(
 
     try:
         # Stage S01: Validation (Gate G1)
-        print("\n>>> Running Stage S01: Video & Metadata Validation (Gate G1)...")
-        run_s01_validate(
-            video_path=video_path,
-            capture_json_path=capture_json_path,
-            output_dir=r_dir,
-            config_path=config_path,
-            allow_short_video_for_testing=allow_test_shortcuts,
-        )
+        if "s01" in selected_stages:
+            print("\n>>> Running Stage S01: Video & Metadata Validation (Gate G1)...")
+            run_s01_validate(
+                video_path=video_path,
+                capture_json_path=capture_json_path,
+                output_dir=r_dir,
+                config_path=config_path,
+                allow_short_video_for_testing=allow_test_shortcuts,
+            )
 
         # Stage S02: Frames (Gate G2)
-        print("\n>>> Running Stage S02: Frame Extraction & Filtering (Gate G2)...")
-        s02_out = run_s02_frames(
-            video_path=video_path,
-            output_dir=r_dir,
-            config_path=config_path,
-            allow_low_frame_count_for_testing=allow_test_shortcuts,
-        )
-        kept_frames_count = s02_out.get("metrics", {}).get("kept_frames", 0)
+        kept_frames_count = 0
+        if "s02" in selected_stages:
+            print("\n>>> Running Stage S02: Frame Extraction & Filtering (Gate G2)...")
+            s02_out = run_s02_frames(
+                video_path=video_path,
+                output_dir=r_dir,
+                config_path=config_path,
+                allow_low_frame_count_for_testing=allow_test_shortcuts,
+                max_width=max_width,
+            )
+            kept_frames_count = s02_out.get("metrics", {}).get("kept_frames", 0)
+
+        # Check early stop after s02
+        if selected_stages.issubset({"s01", "s02"}):
+            print("\n[run_pipeline] Requested stages completed (stopped after S02).")
+            report = load_run_report(report_path)
+            print_summary_table(r_dir, report, overall_status, time.time() - total_start)
+            return True
+
         frames_dir = r_dir / "frames"
 
         # Stage S03: Poses (Gate G3)
-        print("\n>>> Running Stage S03: COLMAP Camera Poses & SfM Quality (Gate G3)...")
-        sparse_dir = mock_sparse_dir
-        if not sparse_dir or not Path(sparse_dir).exists():
-            if allow_test_shortcuts:
-                sparse_dir = r_dir / "sparse" / "0"
-                sparse_dir.mkdir(parents=True, exist_ok=True)
-                (sparse_dir / "cameras.txt").write_text("1 SIMPLE_RADIAL 1920 1080 1200 960 540 0.01\n")
-                img_lines = []
-                for k in range(1, max(kept_frames_count, 2) + 1):
-                    img_lines.append(f"{k} 1.0 0.0 0.0 0.0 0.0 0.0 {k*0.05} 1 frame_{k:06d}.jpg\n10 10 1\n")
-                (sparse_dir / "images.txt").write_text("".join(img_lines))
-                (sparse_dir / "points3D.txt").write_text("1 0 0 1 255 255 255 0.5 1 0 2 0\n")
-            elif shutil.which("colmap"):
-                sparse_dir = r_dir / "colmap" / "sparse"
-            else:
-                raise RuntimeError(
-                    "Stage S03 requires COLMAP reconstruction outputs. "
-                    "Run on a machine with colmap installed, or provide --mock-sparse-dir in a test_ run."
-                )
+        if "s03" in selected_stages:
+            print("\n>>> Running Stage S03: COLMAP Camera Poses & SfM Quality (Gate G3)...")
+            sparse_dir = mock_sparse_dir
+            if not sparse_dir or not Path(sparse_dir).exists():
+                if allow_test_shortcuts:
+                    sparse_dir = r_dir / "sparse" / "0"
+                    sparse_dir.mkdir(parents=True, exist_ok=True)
+                    (sparse_dir / "cameras.txt").write_text("1 SIMPLE_RADIAL 1920 1080 1200 960 540 0.01\n")
+                    img_lines = []
+                    for k in range(1, max(kept_frames_count, 2) + 1):
+                        img_lines.append(f"{k} 1.0 0.0 0.0 0.0 0.0 0.0 {k*0.05} 1 frame_{k:06d}.jpg\n10 10 1\n")
+                    (sparse_dir / "images.txt").write_text("".join(img_lines))
+                    (sparse_dir / "points3D.txt").write_text("1 0 0 1 255 255 255 0.5 1 0 2 0\n")
+                elif shutil.which("colmap"):
+                    sparse_dir = r_dir / "colmap" / "sparse"
+                else:
+                    raise RuntimeError(
+                        "Stage S03 requires COLMAP reconstruction outputs. "
+                        "Run on a machine with colmap installed, or provide --mock-sparse-dir in a test_ run."
+                    )
 
-        run_s03_poses(
-            sparse_dir=sparse_dir,
-            total_input_images=max(kept_frames_count, 2),
-            output_dir=r_dir,
-            config_path=config_path,
-            image_dir=frames_dir if (frames_dir.is_dir() and shutil.which("colmap")) else None,
-            log_dir=logs_dir,
-        )
+            run_s03_poses(
+                sparse_dir=sparse_dir,
+                total_input_images=max(kept_frames_count, 2),
+                output_dir=r_dir,
+                config_path=config_path,
+                image_dir=frames_dir if (frames_dir.is_dir() and shutil.which("colmap")) else None,
+                log_dir=logs_dir,
+            )
+
+        if selected_stages.issubset({"s01", "s02", "s03"}):
+            print("\n[run_pipeline] Requested stages completed (stopped after S03).")
+            report = load_run_report(report_path)
+            print_summary_table(r_dir, report, overall_status, time.time() - total_start)
+            return True
 
         # Stage S04: Training (Gate G4)
-        print("\n>>> Running Stage S04: Gaussian Splat Training & Coordinate Check (Gate G4)...")
-        if is_synthetic:
-            # Dependency injection of MockTrainer for synthetic test runs
-            trainer = MockTrainer(psnr=mock_psnr if mock_psnr is not None else 26.5)
-        else:
-            trainer = SplatfactoTrainer()
+        if "s04" in selected_stages:
+            print("\n>>> Running Stage S04: Gaussian Splat Training & Coordinate Check (Gate G4)...")
+            if is_synthetic:
+                trainer = MockTrainer(psnr=mock_psnr if mock_psnr is not None else 26.5)
+            else:
+                trainer = SplatfactoTrainer()
 
-        run_s04_train(
-            data_dir=r_dir,
-            output_dir=r_dir,
-            config_path=config_path,
-            trainer=trainer,
-            log_dir=logs_dir,
-        )
+            run_s04_train(
+                data_dir=r_dir,
+                output_dir=r_dir,
+                config_path=config_path,
+                trainer=trainer,
+                log_dir=logs_dir,
+            )
+
+        if selected_stages.issubset({"s01", "s02", "s03", "s04"}):
+            print("\n[run_pipeline] Requested stages completed (stopped after S04).")
+            report = load_run_report(report_path)
+            print_summary_table(r_dir, report, overall_status, time.time() - total_start)
+            return True
 
         # Stage S05: Export (Gate G5)
-        print("\n>>> Running Stage S05: Splat Export & PLY Validation (Gate G5)...")
-        ply_target = mock_ply_path
-        if not ply_target or not Path(ply_target).exists():
-            if allow_test_shortcuts:
-                ply_target = r_dir / "raw.ply"
-                write_synthetic_ply(ply_target, num_gaussians=150)
-            else:
-                ply_target = r_dir / "raw.ply"
+        if "s05" in selected_stages:
+            print("\n>>> Running Stage S05: Splat Export & PLY Validation (Gate G5)...")
+            ply_target = mock_ply_path
+            if not ply_target or not Path(ply_target).exists():
+                if allow_test_shortcuts:
+                    ply_target = r_dir / "raw.ply"
+                    write_synthetic_ply(ply_target, num_gaussians=150)
+                else:
+                    ply_target = r_dir / "raw.ply"
 
-        run_s05_export(
-            ply_path=ply_target,
-            output_dir=r_dir,
-            config_path=config_path,
-            log_dir=logs_dir,
-        )
+            run_s05_export(
+                ply_path=ply_target,
+                output_dir=r_dir,
+                config_path=config_path,
+                log_dir=logs_dir,
+            )
 
     except GateFailure as e:
         overall_status = f"failed (Gate {e.gate})"
@@ -251,6 +297,9 @@ def main() -> int:
     parser.add_argument("--mock-sparse-dir", default=None, help="Path to existing COLMAP sparse model")
     parser.add_argument("--mock-psnr", type=float, default=None, help="Mock PSNR value for testing Gate G4")
     parser.add_argument("--mock-ply", default=None, help="Path to existing raw.ply for testing Gate G5")
+    parser.add_argument("--stop-after", choices=["s01", "s02", "s03", "s04", "s05"], default=None, help="Stop pipeline after stage (e.g. s02)")
+    parser.add_argument("--stages", default=None, help="Comma-separated stages to run (e.g. s01,s02)")
+    parser.add_argument("--max-width", type=int, default=None, help="Optionally downscale kept frames to max_width (e.g. 1600)")
     args = parser.parse_args()
 
     try:
@@ -263,6 +312,9 @@ def main() -> int:
             mock_sparse_dir=args.mock_sparse_dir,
             mock_psnr=args.mock_psnr,
             mock_ply_path=args.mock_ply,
+            stop_after=args.stop_after,
+            stages=args.stages,
+            max_width=args.max_width,
         )
         return 0 if success else 1
     except ValueError as ve:

@@ -127,3 +127,28 @@ class TestPipelineOrchestrator:
             assert "starts with 'test_'" in str(exc.value)
         finally:
             shutil.rmtree(non_test_dir, ignore_errors=True)
+
+    def test_run_pipeline_stop_after_s02(self, synthetic_video, temp_run_dir):
+        # Item 8: Test stopping pipeline after s02 and optionally downscaling with max_width
+        capture_fixture = FIXTURES_DIR / "capture_valid.json"
+        success = run_pipeline(
+            video_path=synthetic_video,
+            capture_json_path=capture_fixture,
+            run_dir=temp_run_dir,
+            allow_test_shortcuts=True,
+            stop_after="s02",
+            max_width=1600,
+        )
+        assert success is True
+
+        report = load_run_report(temp_run_dir / "run_report.json")
+        stages = report.get("stages", {})
+        assert "s01_validate" in stages
+        assert "s02_frames" in stages
+        assert stages["s01_validate"]["status"] == "passed"
+        assert stages["s02_frames"]["status"] == "passed"
+        assert "s03_poses" not in stages
+        assert "s04_train" not in stages
+        assert "s05_export" not in stages
+        assert (temp_run_dir / "frames.json").is_file()
+

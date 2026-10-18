@@ -18,6 +18,26 @@ Stages S03 (COLMAP dense pose estimation) and S04 (Nerfstudio Splatfacto 3DGS tr
 
 ## 2. Google Colab Runbook (Primary)
 
+### Step 0: Local Stage S01 & S02 Frame Extraction (Before Cloud Run)
+Run video validation and frame selection locally in WSL without needing a cloud GPU:
+```bash
+# In WSL: run S01 and S02 on your real room video, stopping before S03:
+./env-tools/bin/python pipeline/run_pipeline.py \
+  --video sample/my_room.mp4 \
+  --capture sample/capture.json \
+  --run-dir runs/test_room \
+  --stop-after s02
+
+# Optional: downscale kept frames to max 1600 px for faster smoke tests:
+./env-tools/bin/python pipeline/run_pipeline.py \
+  --video sample/my_room.mp4 \
+  --capture sample/capture.json \
+  --run-dir runs/test_room \
+  --stop-after s02 \
+  --max-width 1600
+```
+Copy the resulting `runs/test_room/frames/` folder to your Google Drive (e.g. `MyDrive/namma_space_runs/frames`). This folder will be set as `DRIVE_FRAMES_DIR` in the notebook.
+
 ### Step 1: Initialize Notebook & Attach GPU
 1. Open Google Colab (https://colab.research.google.com).
 2. Upload `notebooks/smoke_test_colab.ipynb` from this repository.
