@@ -159,13 +159,50 @@ describe('fetchAndValidateManifest', () => {
     }
   });
 
+  it('fails with E_MANIFEST when server returns HTML page instead of manifest.json', async () => {
+    // Case 1: text/html Content-Type header
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+      text: async () => '<!doctype html><html><head><title>Vite App</title></head><body></body></html>',
+    } as unknown as Response);
+
+    try {
+      await fetchAndValidateManifest('missing_scene', 'http://localhost:5173');
+      expect.fail('Should have thrown ViewerError');
+    } catch (err: unknown) {
+      expect((err as ViewerError).code).toBe('E_MANIFEST');
+      expect((err as ViewerError).message).toContain(
+        'Scene not found: the server returned a web page instead of manifest.json at http://localhost:5173/missing_scene/manifest.json'
+      );
+    }
+
+    // Case 2: Body starting with <!doctype even without Content-Type header
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => '  <!doctype html><html><body>Fallback</body></html>',
+    } as unknown as Response);
+
+    try {
+      await fetchAndValidateManifest('missing_scene', 'http://localhost:5173');
+      expect.fail('Should have thrown ViewerError');
+    } catch (err: unknown) {
+      expect((err as ViewerError).code).toBe('E_MANIFEST');
+      expect((err as ViewerError).message).toContain(
+        'Scene not found: the server returned a web page instead of manifest.json at http://localhost:5173/missing_scene/manifest.json'
+      );
+    }
+  });
+
   it('fails with E_MANIFEST on invalid JSON response', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => {
-        throw new SyntaxError('Unexpected token < in JSON at position 0');
-      },
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => '{ bad json: true ',
     } as unknown as Response);
 
     try {

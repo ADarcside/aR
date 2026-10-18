@@ -112,9 +112,34 @@ export async function fetchAndValidateManifest(
     );
   }
 
+  // Check Content-Type and response body for HTML (e.g. Vite dev server 200 fallback to index.html)
+  const contentType = response.headers?.get?.('content-type') || '';
+  if (contentType.toLowerCase().includes('text/html')) {
+    throw new ViewerError(
+      'E_MANIFEST',
+      `Scene not found: the server returned a web page instead of manifest.json at ${url}`
+    );
+  }
+
+  let text: string | undefined;
+  if (typeof response.text === 'function') {
+    text = await response.text();
+    const trimmed = text.trimStart().toLowerCase();
+    if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+      throw new ViewerError(
+        'E_MANIFEST',
+        `Scene not found: the server returned a web page instead of manifest.json at ${url}`
+      );
+    }
+  }
+
   let data: unknown;
   try {
-    data = await response.json();
+    if (text !== undefined) {
+      data = JSON.parse(text);
+    } else {
+      data = await response.json();
+    }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ViewerError(
