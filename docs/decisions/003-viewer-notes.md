@@ -22,3 +22,11 @@ For real room reconstructions (Phase 4):
   spaces/<space_id>/scenes/<scene_id>/vNNN/manifest.json
   ```
 - Before publishing in Phase 4/6, the manifest loader URL resolution pattern will be reconciled with the production bucket hierarchy (e.g. allowing full hierarchical scene paths `?scene=spaces/<spc>/scenes/<scn>/v001` or structured query parameters `?space=<spc>&scene=<scn>&version=1`).
+
+---
+
+## 3. Removal of Diagnostic Dev Options (?format=ply)
+- Phase 2 acceptance confirmed: the dev scene renders cleanly in Chrome with Spark using SPZ v3.
+- The temporary diagnostic query parameter `?format=ply` (and `?ply=true`) added to `viewer/src/main.ts` during SPZ version debugging allows loading raw PLY assets directly for rendering isolation.
+- **Rule**: This diagnostic option is restricted to development scenes and must be completely removed from `viewer/src/main.ts` before final project submission.
+
