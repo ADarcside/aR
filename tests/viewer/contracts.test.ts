@@ -27,6 +27,42 @@ function loadJson(filename: string): unknown {
   return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 }
 
+interface ExpectedItem {
+  fixture: string;
+  contract: 'Capture' | 'SceneManifest' | 'NavGrid';
+  expected_valid: boolean;
+  check_layer: 'schema' | 'semantic' | null;
+  description: string;
+}
+
+describe('Phase 1 Contracts: Cross-Validator Parity via expected.json', () => {
+  const expectedList = loadJson('expected.json') as ExpectedItem[];
+
+  it('contains expected fixture definitions', () => {
+    expect(expectedList.length).toBeGreaterThanOrEqual(15);
+  });
+
+  expectedList.forEach(item => {
+    it(`evaluates ${item.fixture} as ${item.expected_valid ? 'VALID' : 'INVALID'} (${item.contract})`, () => {
+      const data = loadJson(item.fixture);
+      let isValid = false;
+
+      if (item.contract === 'Capture') {
+        const res = validateCapture(data);
+        isValid = res.valid;
+      } else if (item.contract === 'SceneManifest') {
+        const res = validateSceneManifest(data);
+        isValid = res.valid;
+      } else if (item.contract === 'NavGrid') {
+        const res = validateNavGrid(data);
+        isValid = res.valid;
+      }
+
+      expect(isValid).toBe(item.expected_valid);
+    });
+  });
+});
+
 describe('Phase 1 Contracts: Capture', () => {
   it('validates a correct capture payload', () => {
     const data = loadJson('capture_valid.json');
@@ -34,7 +70,7 @@ describe('Phase 1 Contracts: Capture', () => {
     expect(result.valid).toBe(true);
     if (result.valid) {
       const capture: Capture = result.value;
-      expect(capture.capture_id).toBe('cap_01j7x42k9z8b');
+      expect(capture.capture_id).toBe('cap_23j7x42k7z5b');
       expect(capture.schema_version).toBe(1);
     }
     expect(() => assertValidCapture(data)).not.toThrow();
@@ -49,7 +85,7 @@ describe('Phase 1 Contracts: Capture', () => {
     expect(() => assertValidCapture(data)).toThrow(ValidationError);
   });
 
-  it('rejects capture with malformed capture_id', () => {
+  it('rejects capture with malformed capture_id (characters 0, 1, 8, 9 outside RFC 4648 base32 [a-z2-7])', () => {
     const data = loadJson('capture_invalid_id.json');
     const result = validateCapture(data);
     expect(result.valid).toBe(false);
@@ -73,14 +109,14 @@ describe('Phase 1 Contracts: SceneManifest', () => {
     expect(result.valid).toBe(true);
     if (result.valid) {
       const manifest: SceneManifest = result.value;
-      expect(manifest.scene_id).toBe('scn_01j7x56k3y7a');
-      expect(manifest.assets.full).toBe('ast_01j7x60k4x9c');
+      expect(manifest.scene_id).toBe('scn_23j7x56k3y7a');
+      expect(manifest.assets.full).toBe('ast_23j7x62k4x7c');
       expect(manifest.transform.world_from_splat.length).toBe(16);
     }
     expect(() => assertValidSceneManifest(data)).not.toThrow();
   });
 
-  it('rejects manifest where asset_table is missing referenced assets.full', () => {
+  it('rejects manifest where asset_table is missing referenced assets.full (semantic check)', () => {
     const data = loadJson('manifest_invalid_assets.json');
     const result = validateSceneManifest(data);
     expect(result.valid).toBe(false);
@@ -88,7 +124,15 @@ describe('Phase 1 Contracts: SceneManifest', () => {
     expect(() => assertValidSceneManifest(data)).toThrow(ValidationError);
   });
 
-  it('rejects manifest with non-16 world_from_splat matrix', () => {
+  it('rejects manifest where asset_table is missing referenced assets.lite (semantic check)', () => {
+    const data = loadJson('manifest_invalid_missing_lite_asset.json');
+    const result = validateSceneManifest(data);
+    expect(result.valid).toBe(false);
+    expect(result.errors?.some(e => e.includes('assets.lite'))).toBe(true);
+    expect(() => assertValidSceneManifest(data)).toThrow(ValidationError);
+  });
+
+  it('rejects manifest with non-16 world_from_splat matrix (schema check)', () => {
     const data = loadJson('manifest_invalid_transform.json');
     const result = validateSceneManifest(data);
     expect(result.valid).toBe(false);
@@ -96,11 +140,35 @@ describe('Phase 1 Contracts: SceneManifest', () => {
     expect(() => assertValidSceneManifest(data)).toThrow(ValidationError);
   });
 
-  it('rejects manifest with inverted bounds (minX > maxX)', () => {
+  it('rejects manifest with inverted bounds (semantic check)', () => {
     const data = loadJson('manifest_invalid_bounds.json');
     const result = validateSceneManifest(data);
     expect(result.valid).toBe(false);
     expect(result.errors?.some(e => e.includes('bounds.minX'))).toBe(true);
+    expect(() => assertValidSceneManifest(data)).toThrow(ValidationError);
+  });
+
+  it('rejects manifest with bad sha256 checksum (schema check)', () => {
+    const data = loadJson('manifest_invalid_sha256.json');
+    const result = validateSceneManifest(data);
+    expect(result.valid).toBe(false);
+    expect(result.errors?.some(e => e.includes('sha256'))).toBe(true);
+    expect(() => assertValidSceneManifest(data)).toThrow(ValidationError);
+  });
+
+  it('rejects manifest with bad asset kind (schema check)', () => {
+    const data = loadJson('manifest_invalid_asset_kind.json');
+    const result = validateSceneManifest(data);
+    expect(result.valid).toBe(false);
+    expect(result.errors?.some(e => e.includes('kind'))).toBe(true);
+    expect(() => assertValidSceneManifest(data)).toThrow(ValidationError);
+  });
+
+  it('rejects manifest with start_pose outside bounds (semantic check)', () => {
+    const data = loadJson('manifest_invalid_start_pose_bounds.json');
+    const result = validateSceneManifest(data);
+    expect(result.valid).toBe(false);
+    expect(result.errors?.some(e => e.includes('start_pose.x'))).toBe(true);
     expect(() => assertValidSceneManifest(data)).toThrow(ValidationError);
   });
 });
@@ -112,7 +180,7 @@ describe('Phase 1 Contracts: NavGrid', () => {
     expect(result.valid).toBe(true);
     if (result.valid) {
       const navgrid: NavGrid = result.value;
-      expect(navgrid.nav_id).toBe('nav_01j7x70k1w3c');
+      expect(navgrid.nav_id).toBe('nav_23j7x72k3w3c');
       expect(navgrid.cell_m).toBe(0.05);
     }
     expect(() => assertValidNavGrid(data)).not.toThrow();
@@ -139,13 +207,13 @@ describe('Phase 1 Contracts: Types-Only (ReconJob, POI, Route)', () => {
   it('instantiates valid ReconJob adhering to contract types', () => {
     const job: ReconJob = {
       schema_version: 1,
-      job_id: 'job_01j7x50k8m2b',
-      capture_id: 'cap_01j7x42k9z8b',
+      job_id: 'job_23j7x52k5m2b',
+      capture_id: 'cap_23j7x42k7z5b',
       status: 'success',
       stages_completed: ['s01_validate', 's02_frames', 's03_poses', 's04_train', 's05_export', 's06_normalize', 's07_compress', 's08_manifest', 's09_publish'],
       created_at: '2026-10-17T14:35:00Z',
       updated_at: '2026-10-17T15:05:00Z',
-      scene_id: 'scn_01j7x56k3y7a',
+      scene_id: 'scn_23j7x56k3y7a',
     };
     expect(job.schema_version).toBe(1);
     expect(job.status).toBe('success');
@@ -154,8 +222,8 @@ describe('Phase 1 Contracts: Types-Only (ReconJob, POI, Route)', () => {
   it('instantiates valid POI adhering to contract types', () => {
     const poi: POI = {
       schema_version: 1,
-      poi_id: 'poi_01j7x80k2n4d',
-      scene_id: 'scn_01j7x56k3y7a',
+      poi_id: 'poi_23j7x74k2n4d',
+      scene_id: 'scn_23j7x56k3y7a',
       name: 'Coffee Table Centerpiece',
       category: 'furniture',
       description: 'Center of living room meeting space',
@@ -170,8 +238,8 @@ describe('Phase 1 Contracts: Types-Only (ReconJob, POI, Route)', () => {
   it('instantiates valid Route adhering to contract types', () => {
     const route: Route = {
       schema_version: 1,
-      route_id: 'nav_01j7x90k3p5e',
-      scene_id: 'scn_01j7x56k3y7a',
+      route_id: 'nav_23j7x75k3p5e',
+      scene_id: 'scn_23j7x56k3y7a',
       name: 'Entrance to Desk Walkway',
       waypoints: [
         { x: 0.0, y: 1.5, z: 0.0 },

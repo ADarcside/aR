@@ -11,12 +11,12 @@
 export type IdPrefix = 'spc' | 'flr' | 'rom' | 'cap' | 'job' | 'ast' | 'scn' | 'poi' | 'nav';
 
 /**
- * Unique identifier: prefix + 12 lowercase base32 characters
+ * Unique identifier: prefix + 12 lowercase base32 characters [a-z2-7] (RFC 4648)
  * Valid prefixes: spc_, flr_, rom_, cap_, job_, ast_, scn_, poi_, nav_
  */
 export type Id = string;
 
-export const ID_REGEX = /^(spc|flr|rom|cap|job|ast|scn|poi|nav)_[a-z0-9]{12}$/;
+export const ID_REGEX = /^(spc|flr|rom|cap|job|ast|scn|poi|nav)_[a-z2-7]{12}$/;
 
 /**
  * 4x4 matrix represented as 16 numbers in column-major order.

@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
-  "scene_id": "scn_01j7x56k3y7a",
-  "space_id": "spc_01j7x39m8w1a",
+  "scene_id": "scn_23j7x56k3y7a",
+  "space_id": "spc_23j7x37m5w2a",
   "version": 1,
   "created_at": "2026-10-17T15:00:00Z",
-  "job_id": "job_01j7x50k8m2b",
+  "job_id": "job_23j7x52k5m2b",
   "assets": {
-    "full": "ast_01j7x60k4x9c",
-    "lite": "ast_01j7x61k5y0d",
-    "grid": "ast_01j7x62k6z1e"
+    "full": "ast_23j7x62k4x7c",
+    "lite": "ast_23j7x63k5y2d",
+    "grid": "ast_23j7x64k6z3e"
   },
   "asset_table": {
-    "ast_01j7x60k4x9c": {
+    "ast_23j7x62k4x7c": {
       "schema_version": 1,
-      "asset_id": "ast_01j7x60k4x9c",
+      "asset_id": "ast_23j7x62k4x7c",
       "kind": "splat_full",
       "format": "spz",
       "uri": "https://cdn.nammaspace.org/scenes/v001/splat_full.spz",
@@ -21,9 +21,9 @@
       "bytes": 48201948,
       "gaussians": 1250000
     },
-    "ast_01j7x61k5y0d": {
+    "ast_23j7x63k5y2d": {
       "schema_version": 1,
-      "asset_id": "ast_01j7x61k5y0d",
+      "asset_id": "ast_23j7x63k5y2d",
       "kind": "splat_lite",
       "format": "spz",
       "uri": "https://cdn.nammaspace.org/scenes/v001/splat_lite.spz",
@@ -31,9 +31,9 @@
       "bytes": 18402910,
       "gaussians": 500000
     },
-    "ast_01j7x62k6z1e": {
+    "ast_23j7x64k6z3e": {
       "schema_version": 1,
-      "asset_id": "ast_01j7x62k6z1e",
+      "asset_id": "ast_23j7x64k6z3e",
       "kind": "grid",
       "format": "json",
       "uri": "https://cdn.nammaspace.org/scenes/v001/navgrid.json",

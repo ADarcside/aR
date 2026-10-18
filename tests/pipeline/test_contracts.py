@@ -1,6 +1,7 @@
 """
 Namma Space: Pipeline Contracts & Schema Validation Test Suite (Phase 1)
 Tests Capture, SceneManifest, and NavGrid validation using pytest and jsonschema.
+Includes cross-validator parity verification driven by tests/fixtures/expected.json.
 """
 
 import json
@@ -29,6 +30,39 @@ def load_fixture(name: str) -> dict:
         return json.load(f)
 
 
+def test_cross_validator_parity_all_fixtures():
+    """
+    Parity test: Reads tests/fixtures/expected.json and asserts that pipeline
+    validator yields the exact expected verdict for every single fixture file.
+    """
+    expected_path = FIXTURES_DIR / "expected.json"
+    with open(expected_path, "r", encoding="utf-8") as f:
+        expected_items = json.load(f)
+
+    assert len(expected_items) >= 15, "Expected at least 15 test fixtures in expected.json"
+
+    for item in expected_items:
+        filename = item["fixture"]
+        contract = item["contract"]
+        expected_valid = item["expected_valid"]
+
+        data = load_fixture(filename)
+
+        if contract == "Capture":
+            actual_valid = is_valid_capture(data)
+        elif contract == "SceneManifest":
+            actual_valid = is_valid_manifest(data)
+        elif contract == "NavGrid":
+            actual_valid = is_valid_navgrid(data)
+        else:
+            pytest.fail(f"Unknown contract type in expected.json: {contract}")
+
+        assert actual_valid == expected_valid, (
+            f"Parity mismatch for fixture '{filename}' ({contract}): "
+            f"expected {expected_valid}, got {actual_valid}. Description: {item['description']}"
+        )
+
+
 class TestCaptureContract:
     def test_valid_capture(self):
         data = load_fixture("capture_valid.json")
@@ -39,7 +73,7 @@ class TestCaptureContract:
         file_path = FIXTURES_DIR / "capture_valid.json"
         data = load_and_validate_capture(file_path)
         assert data["schema_version"] == 1
-        assert data["capture_id"] == "cap_01j7x42k9z8b"
+        assert data["capture_id"] == "cap_23j7x42k7z5b"
 
     def test_invalid_schema_version(self):
         data = load_fixture("capture_invalid_version.json")
@@ -73,15 +107,22 @@ class TestSceneManifestContract:
         file_path = FIXTURES_DIR / "manifest_valid.json"
         data = load_and_validate_manifest(file_path)
         assert data["schema_version"] == 1
-        assert data["scene_id"] == "scn_01j7x56k3y7a"
+        assert data["scene_id"] == "scn_23j7x56k3y7a"
         assert len(data["transform"]["world_from_splat"]) == 16
 
-    def test_missing_referenced_asset(self):
+    def test_missing_referenced_full_asset(self):
         data = load_fixture("manifest_invalid_assets.json")
         assert is_valid_manifest(data) is False
         with pytest.raises(ValidationError) as exc_info:
             validate_manifest(data)
         assert any("missing referenced asset" in err or "asset_table" in err for err in exc_info.value.errors)
+
+    def test_missing_referenced_lite_asset(self):
+        data = load_fixture("manifest_invalid_missing_lite_asset.json")
+        assert is_valid_manifest(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_manifest(data)
+        assert any("missing referenced asset 'lite'" in err for err in exc_info.value.errors)
 
     def test_invalid_transform_matrix_length(self):
         data = load_fixture("manifest_invalid_transform.json")
@@ -97,6 +138,27 @@ class TestSceneManifestContract:
             validate_manifest(data)
         assert any("bounds.minX" in err and "greater than" in err for err in exc_info.value.errors)
 
+    def test_invalid_sha256_checksum(self):
+        data = load_fixture("manifest_invalid_sha256.json")
+        assert is_valid_manifest(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_manifest(data)
+        assert any("sha256" in err or "pattern" in err for err in exc_info.value.errors)
+
+    def test_invalid_asset_kind(self):
+        data = load_fixture("manifest_invalid_asset_kind.json")
+        assert is_valid_manifest(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_manifest(data)
+        assert any("kind" in err or "enum" in err for err in exc_info.value.errors)
+
+    def test_start_pose_outside_bounds(self):
+        data = load_fixture("manifest_invalid_start_pose_bounds.json")
+        assert is_valid_manifest(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_manifest(data)
+        assert any("start_pose.x" in err and "outside bounds" in err for err in exc_info.value.errors)
+
 
 class TestNavGridContract:
     def test_valid_navgrid(self):
@@ -109,7 +171,7 @@ class TestNavGridContract:
         data = load_and_validate_navgrid(file_path)
         assert data["schema_version"] == 1
         assert data["cell_m"] == 0.05
-        assert data["nav_id"] == "nav_01j7x70k1w3c"
+        assert data["nav_id"] == "nav_23j7x72k3w3c"
 
     def test_invalid_base64_bitstring(self):
         data = load_fixture("navgrid_invalid_base64.json")

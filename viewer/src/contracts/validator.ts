@@ -59,13 +59,13 @@ export function validateCapture(data: unknown): ValidationResult<Capture> {
     errors.push(`Invalid schema_version: expected 1, got ${data.schema_version}`);
   }
 
-  if (typeof data.capture_id !== 'string' || !/^cap_[a-z0-9]{12}$/.test(data.capture_id)) {
-    errors.push(`Invalid capture_id: expected prefix 'cap_' + 12 lowercase base32 characters, got ${data.capture_id}`);
+  if (typeof data.capture_id !== 'string' || !/^cap_[a-z2-7]{12}$/.test(data.capture_id)) {
+    errors.push(`Invalid capture_id: expected prefix 'cap_' + 12 lowercase base32 characters [a-z2-7], got ${data.capture_id}`);
   }
 
   if (data.space_id !== undefined) {
-    if (typeof data.space_id !== 'string' || !/^spc_[a-z0-9]{12}$/.test(data.space_id)) {
-      errors.push(`Invalid space_id: expected prefix 'spc_' + 12 lowercase base32 characters, got ${data.space_id}`);
+    if (typeof data.space_id !== 'string' || !/^spc_[a-z2-7]{12}$/.test(data.space_id)) {
+      errors.push(`Invalid space_id: expected prefix 'spc_' + 12 lowercase base32 characters [a-z2-7], got ${data.space_id}`);
     }
   }
 
@@ -164,8 +164,8 @@ function validateAsset(asset: unknown, path: string): string[] {
     return [`${path} must be an object`];
   }
   if (asset.schema_version !== 1) errs.push(`${path}.schema_version must be 1`);
-  if (typeof asset.asset_id !== 'string' || !/^ast_[a-z0-9]{12}$/.test(asset.asset_id)) {
-    errs.push(`${path}.asset_id must be 'ast_' + 12 base32 chars`);
+  if (typeof asset.asset_id !== 'string' || !/^ast_[a-z2-7]{12}$/.test(asset.asset_id)) {
+    errs.push(`${path}.asset_id must be 'ast_' + 12 base32 chars [a-z2-7]`);
   }
   const kinds = ['splat_full', 'splat_lite', 'grid', 'video', 'report'];
   if (!kinds.includes(asset.kind as string)) {
@@ -203,16 +203,16 @@ export function validateSceneManifest(data: unknown): ValidationResult<SceneMani
     errors.push(`Invalid schema_version: expected 1, got ${data.schema_version}`);
   }
 
-  if (typeof data.scene_id !== 'string' || !/^scn_[a-z0-9]{12}$/.test(data.scene_id)) {
-    errors.push(`Invalid scene_id: expected prefix 'scn_' + 12 base32 chars, got ${data.scene_id}`);
+  if (typeof data.scene_id !== 'string' || !/^scn_[a-z2-7]{12}$/.test(data.scene_id)) {
+    errors.push(`Invalid scene_id: expected prefix 'scn_' + 12 base32 chars [a-z2-7], got ${data.scene_id}`);
   }
 
-  if (typeof data.space_id !== 'string' || !/^spc_[a-z0-9]{12}$/.test(data.space_id)) {
-    errors.push(`Invalid space_id: expected prefix 'spc_' + 12 base32 chars, got ${data.space_id}`);
+  if (typeof data.space_id !== 'string' || !/^spc_[a-z2-7]{12}$/.test(data.space_id)) {
+    errors.push(`Invalid space_id: expected prefix 'spc_' + 12 base32 chars [a-z2-7], got ${data.space_id}`);
   }
 
-  if (typeof data.job_id !== 'string' || !/^job_[a-z0-9]{12}$/.test(data.job_id)) {
-    errors.push(`Invalid job_id: expected prefix 'job_' + 12 base32 chars, got ${data.job_id}`);
+  if (typeof data.job_id !== 'string' || !/^job_[a-z2-7]{12}$/.test(data.job_id)) {
+    errors.push(`Invalid job_id: expected prefix 'job_' + 12 base32 chars [a-z2-7], got ${data.job_id}`);
   }
 
   if (typeof data.version !== 'number' || !Number.isInteger(data.version) || data.version < 1) {
@@ -227,17 +227,17 @@ export function validateSceneManifest(data: unknown): ValidationResult<SceneMani
   if (!isObject(data.assets)) {
     errors.push("Field 'assets' must be an object with at least 'full'");
   } else {
-    if (typeof data.assets.full !== 'string' || !/^ast_[a-z0-9]{12}$/.test(data.assets.full)) {
-      errors.push("assets.full must be a valid asset id ('ast_' + 12 chars)");
+    if (typeof data.assets.full !== 'string' || !/^ast_[a-z2-7]{12}$/.test(data.assets.full)) {
+      errors.push("assets.full must be a valid asset id ('ast_' + 12 base32 chars [a-z2-7])");
     }
     if (data.assets.lite !== undefined) {
-      if (typeof data.assets.lite !== 'string' || !/^ast_[a-z0-9]{12}$/.test(data.assets.lite)) {
-        errors.push("assets.lite must be a valid asset id ('ast_' + 12 chars)");
+      if (typeof data.assets.lite !== 'string' || !/^ast_[a-z2-7]{12}$/.test(data.assets.lite)) {
+        errors.push("assets.lite must be a valid asset id ('ast_' + 12 base32 chars [a-z2-7])");
       }
     }
     if (data.assets.grid !== undefined) {
-      if (typeof data.assets.grid !== 'string' || !/^ast_[a-z0-9]{12}$/.test(data.assets.grid)) {
-        errors.push("assets.grid must be a valid asset id ('ast_' + 12 chars)");
+      if (typeof data.assets.grid !== 'string' || !/^ast_[a-z2-7]{12}$/.test(data.assets.grid)) {
+        errors.push("assets.grid must be a valid asset id ('ast_' + 12 base32 chars [a-z2-7])");
       }
     }
   }
@@ -324,6 +324,21 @@ export function validateSceneManifest(data: unknown): ValidationResult<SceneMani
     if (typeof minZ === 'number' && typeof maxZ === 'number' && minZ > maxZ) {
       errors.push(`bounds.minZ (${minZ}) cannot be greater than bounds.maxZ (${maxZ})`);
     }
+
+    // Cross-check: start_pose must fall within bounds
+    if (isObject(data.start_pose)) {
+      const { x, z } = data.start_pose;
+      if (typeof minX === 'number' && typeof maxX === 'number' && typeof x === 'number') {
+        if (x < minX || x > maxX) {
+          errors.push(`start_pose.x (${x}) is outside bounds [minX: ${minX}, maxX: ${maxX}]`);
+        }
+      }
+      if (typeof minZ === 'number' && typeof maxZ === 'number' && typeof z === 'number') {
+        if (z < minZ || z > maxZ) {
+          errors.push(`start_pose.z (${z}) is outside bounds [minZ: ${minZ}, maxZ: ${maxZ}]`);
+        }
+      }
+    }
   }
 
   if (errors.length > 0) {
@@ -355,12 +370,12 @@ export function validateNavGrid(data: unknown): ValidationResult<NavGrid> {
     errors.push(`Invalid schema_version: expected 1, got ${data.schema_version}`);
   }
 
-  if (typeof data.nav_id !== 'string' || !/^nav_[a-z0-9]{12}$/.test(data.nav_id)) {
-    errors.push(`Invalid nav_id: expected prefix 'nav_' + 12 base32 chars, got ${data.nav_id}`);
+  if (typeof data.nav_id !== 'string' || !/^nav_[a-z2-7]{12}$/.test(data.nav_id)) {
+    errors.push(`Invalid nav_id: expected prefix 'nav_' + 12 base32 chars [a-z2-7], got ${data.nav_id}`);
   }
 
-  if (typeof data.transform_scene !== 'string' || !/^scn_[a-z0-9]{12}$/.test(data.transform_scene)) {
-    errors.push(`Invalid transform_scene: expected prefix 'scn_' + 12 base32 chars, got ${data.transform_scene}`);
+  if (typeof data.transform_scene !== 'string' || !/^scn_[a-z2-7]{12}$/.test(data.transform_scene)) {
+    errors.push(`Invalid transform_scene: expected prefix 'scn_' + 12 base32 chars [a-z2-7], got ${data.transform_scene}`);
   }
 
   if (typeof data.cell_m !== 'number' || data.cell_m <= 0) {

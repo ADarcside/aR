@@ -1,6 +1,7 @@
 """
 Namma Space: Pipeline Data Contract Validator (Phase 1)
-Validates Capture, SceneManifest, and NavGrid against JSON Schemas generated from TypeScript types.
+Validates Capture, SceneManifest, and NavGrid against JSON Schemas in pipeline/schemas/
+(authored via scripts/generate_schemas.mjs mirroring the TypeScript contract definitions).
 Uses jsonschema library (pinned per Hard Rule 2).
 """
 
@@ -96,6 +97,18 @@ def validate_manifest(data: dict[str, Any]) -> None:
             errors.append(f"bounds.minX ({min_x}) cannot be greater than bounds.maxX ({max_x})")
         if isinstance(min_z, (int, float)) and isinstance(max_z, (int, float)) and min_z > max_z:
             errors.append(f"bounds.minZ ({min_z}) cannot be greater than bounds.maxZ ({max_z})")
+
+        # Cross-check: start_pose must fall within bounds
+        if "start_pose" in data and isinstance(data["start_pose"], dict):
+            start_pose = data["start_pose"]
+            x = start_pose.get("x")
+            z = start_pose.get("z")
+            if isinstance(min_x, (int, float)) and isinstance(max_x, (int, float)) and isinstance(x, (int, float)):
+                if x < min_x or x > max_x:
+                    errors.append(f"start_pose.x ({x}) is outside bounds [minX: {min_x}, maxX: {max_x}]")
+            if isinstance(min_z, (int, float)) and isinstance(max_z, (int, float)) and isinstance(z, (int, float)):
+                if z < min_z or z > max_z:
+                    errors.append(f"start_pose.z ({z}) is outside bounds [minZ: {min_z}, maxZ: {max_z}]")
 
     if "assets" in data and "asset_table" in data:
         assets = data["assets"]

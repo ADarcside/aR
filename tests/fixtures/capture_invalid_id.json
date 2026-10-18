@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "capture_id": "invalid_id_format_too_short",
+  "capture_id": "cap_0123456789ab",
   "space_name": "Living Room 101",
   "device_model": "iPhone 15 Pro",
   "os_version": "iOS 18.0.1",

@@ -22,11 +22,11 @@
     },
     "nav_id": {
       "type": "string",
-      "pattern": "^nav_[a-z0-9]{12}$"
+      "pattern": "^nav_[a-z2-7]{12}$"
     },
     "transform_scene": {
       "type": "string",
-      "pattern": "^scn_[a-z0-9]{12}$"
+      "pattern": "^scn_[a-z2-7]{12}$"
     },
     "cell_m": {
       "type": "number",

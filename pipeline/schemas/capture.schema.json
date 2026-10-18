@@ -27,13 +27,13 @@
     },
     "capture_id": {
       "type": "string",
-      "pattern": "^cap_[a-z0-9]{12}$",
-      "description": "Unique capture ID with cap_ prefix."
+      "pattern": "^cap_[a-z2-7]{12}$",
+      "description": "Unique capture ID with cap_ prefix and 12 base32 [a-z2-7] characters."
     },
     "space_id": {
       "type": "string",
-      "pattern": "^spc_[a-z0-9]{12}$",
-      "description": "Optional associated space ID with spc_ prefix."
+      "pattern": "^spc_[a-z2-7]{12}$",
+      "description": "Optional associated space ID with spc_ prefix and 12 base32 [a-z2-7] characters."
     },
     "space_name": {
       "type": "string",

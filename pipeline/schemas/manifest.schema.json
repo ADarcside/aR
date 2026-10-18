@@ -25,11 +25,11 @@
     },
     "scene_id": {
       "type": "string",
-      "pattern": "^scn_[a-z0-9]{12}$"
+      "pattern": "^scn_[a-z2-7]{12}$"
     },
     "space_id": {
       "type": "string",
-      "pattern": "^spc_[a-z0-9]{12}$"
+      "pattern": "^spc_[a-z2-7]{12}$"
     },
     "version": {
       "type": "integer",
@@ -41,7 +41,7 @@
     },
     "job_id": {
       "type": "string",
-      "pattern": "^job_[a-z0-9]{12}$"
+      "pattern": "^job_[a-z2-7]{12}$"
     },
     "assets": {
       "type": "object",
@@ -51,15 +51,15 @@
       "properties": {
         "full": {
           "type": "string",
-          "pattern": "^ast_[a-z0-9]{12}$"
+          "pattern": "^ast_[a-z2-7]{12}$"
         },
         "lite": {
           "type": "string",
-          "pattern": "^ast_[a-z0-9]{12}$"
+          "pattern": "^ast_[a-z2-7]{12}$"
         },
         "grid": {
           "type": "string",
-          "pattern": "^ast_[a-z0-9]{12}$"
+          "pattern": "^ast_[a-z2-7]{12}$"
         }
       },
       "additionalProperties": false
@@ -67,7 +67,7 @@
     "asset_table": {
       "type": "object",
       "propertyNames": {
-        "pattern": "^(spc|flr|rom|cap|job|ast|scn|poi|nav)_[a-z0-9]{12}$"
+        "pattern": "^(spc|flr|rom|cap|job|ast|scn|poi|nav)_[a-z2-7]{12}$"
       },
       "additionalProperties": {
         "type": "object",
@@ -87,7 +87,7 @@
           },
           "asset_id": {
             "type": "string",
-            "pattern": "^ast_[a-z0-9]{12}$"
+            "pattern": "^ast_[a-z2-7]{12}$"
           },
           "kind": {
             "type": "string",

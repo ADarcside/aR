@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Schema Generator for Namma Space (Phase 1)
- * Generates JSON Schemas into pipeline/schemas/ from TypeScript contracts.
+ * Schema Definition Script for Namma Space (Phase 1)
+ * Writes hand-maintained JSON Schemas into pipeline/schemas/ matching
+ * the canonical TypeScript contract definitions in viewer/src/contracts/types.ts.
  */
 
 import fs from 'node:fs';
@@ -17,7 +18,8 @@ if (!fs.existsSync(schemasDir)) {
   fs.mkdirSync(schemasDir, { recursive: true });
 }
 
-const ID_PATTERN = '^(spc|flr|rom|cap|job|ast|scn|poi|nav)_[a-z0-9]{12}$';
+// 12 lowercase base32 characters (RFC 4648 alphabet: a-z and 2-7)
+const ID_PATTERN = '^(spc|flr|rom|cap|job|ast|scn|poi|nav)_[a-z2-7]{12}$';
 
 const captureSchema = {
   $schema: 'http://json-schema.org/draft-07/schema#',
@@ -48,13 +50,13 @@ const captureSchema = {
     },
     capture_id: {
       type: 'string',
-      pattern: '^cap_[a-z0-9]{12}$',
-      description: 'Unique capture ID with cap_ prefix.'
+      pattern: '^cap_[a-z2-7]{12}$',
+      description: 'Unique capture ID with cap_ prefix and 12 base32 [a-z2-7] characters.'
     },
     space_id: {
       type: 'string',
-      pattern: '^spc_[a-z0-9]{12}$',
-      description: 'Optional associated space ID with spc_ prefix.'
+      pattern: '^spc_[a-z2-7]{12}$',
+      description: 'Optional associated space ID with spc_ prefix and 12 base32 [a-z2-7] characters.'
     },
     space_name: {
       type: 'string',
@@ -173,11 +175,11 @@ const manifestSchema = {
     },
     scene_id: {
       type: 'string',
-      pattern: '^scn_[a-z0-9]{12}$'
+      pattern: '^scn_[a-z2-7]{12}$'
     },
     space_id: {
       type: 'string',
-      pattern: '^spc_[a-z0-9]{12}$'
+      pattern: '^spc_[a-z2-7]{12}$'
     },
     version: {
       type: 'integer',
@@ -189,15 +191,15 @@ const manifestSchema = {
     },
     job_id: {
       type: 'string',
-      pattern: '^job_[a-z0-9]{12}$'
+      pattern: '^job_[a-z2-7]{12}$'
     },
     assets: {
       type: 'object',
       required: ['full'],
       properties: {
-        full: { type: 'string', pattern: '^ast_[a-z0-9]{12}$' },
-        lite: { type: 'string', pattern: '^ast_[a-z0-9]{12}$' },
-        grid: { type: 'string', pattern: '^ast_[a-z0-9]{12}$' }
+        full: { type: 'string', pattern: '^ast_[a-z2-7]{12}$' },
+        lite: { type: 'string', pattern: '^ast_[a-z2-7]{12}$' },
+        grid: { type: 'string', pattern: '^ast_[a-z2-7]{12}$' }
       },
       additionalProperties: false
     },
@@ -211,7 +213,7 @@ const manifestSchema = {
         required: ['schema_version', 'asset_id', 'kind', 'format', 'uri', 'sha256', 'bytes'],
         properties: {
           schema_version: { type: 'integer', const: 1 },
-          asset_id: { type: 'string', pattern: '^ast_[a-z0-9]{12}$' },
+          asset_id: { type: 'string', pattern: '^ast_[a-z2-7]{12}$' },
           kind: {
             type: 'string',
             enum: ['splat_full', 'splat_lite', 'grid', 'video', 'report']
@@ -308,11 +310,11 @@ const navGridSchema = {
     },
     nav_id: {
       type: 'string',
-      pattern: '^nav_[a-z0-9]{12}$'
+      pattern: '^nav_[a-z2-7]{12}$'
     },
     transform_scene: {
       type: 'string',
-      pattern: '^scn_[a-z0-9]{12}$'
+      pattern: '^scn_[a-z2-7]{12}$'
     },
     cell_m: {
       type: 'number',
@@ -348,7 +350,7 @@ fs.writeFileSync(path.join(schemasDir, 'capture.schema.json'), JSON.stringify(ca
 fs.writeFileSync(path.join(schemasDir, 'manifest.schema.json'), JSON.stringify(manifestSchema, null, 2) + '\n');
 fs.writeFileSync(path.join(schemasDir, 'navgrid.schema.json'), JSON.stringify(navGridSchema, null, 2) + '\n');
 
-console.log('Successfully generated JSON schemas into pipeline/schemas/:');
+console.log('Successfully wrote JSON schemas into pipeline/schemas/:');
 console.log(' - capture.schema.json');
 console.log(' - manifest.schema.json');
 console.log(' - navgrid.schema.json');
