@@ -24,7 +24,7 @@ import {
   fetchAssetWithVerification,
 } from './loader/manifest.js';
 import { ViewerError } from './types.js';
-import type { NavGrid, Asset } from './contracts/types.js';
+import type { NavGrid } from './contracts/types.js';
 
 async function bootstrap() {
   const canvas = document.getElementById('viewer-canvas') as HTMLCanvasElement;
@@ -130,12 +130,13 @@ async function bootstrap() {
         ui.showProgress(0.25 + p * 0.65);
       },
       onOfferLite: (error, retryLite) => {
+        (error as unknown as { handledByOffer: boolean }).handledByOffer = true;
         ui.showError(error.code, error.message, async () => {
           try {
             ui.showProgress(0.5);
             const liteResult = await retryLite();
             await renderer.load(
-              { uri: liteResult.asset.uri, sha256: liteResult.asset.sha256 },
+              { uri: liteResult.asset.uri, sha256: liteResult.asset.sha256, buffer: liteResult.buffer },
               p => ui.showProgress(0.5 + p * 0.5)
             );
             ui.showProgress(1.0);
@@ -160,9 +161,10 @@ async function bootstrap() {
         : `/${assetUri}`;
     }
 
-    const assetRef: Asset = {
+    const assetRef = {
       ...loadedAsset.asset,
       uri: assetUri,
+      buffer: loadedAsset.buffer,
     };
 
     await renderer.load(assetRef, p => {
@@ -211,6 +213,9 @@ async function bootstrap() {
       renderer.resize(window.innerWidth, window.innerHeight);
     });
   } catch (err: unknown) {
+    if ((err as unknown as { handledByOffer?: boolean })?.handledByOffer) {
+      return;
+    }
     console.error('[Viewer Error]', err);
     if (err instanceof ViewerError) {
       ui.showError(err.code, err.message);

@@ -259,6 +259,7 @@ export async function loadSceneSplatAsset(
 
       if (options.onOfferLite) {
         options.onOfferLite(err, retryLiteFn);
+        throw err;
       }
 
       // If no interactive handler attached, automatically fallback to lite

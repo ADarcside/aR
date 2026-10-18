@@ -11,6 +11,9 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   parseSceneParam,
   resolveManifestUrl,
@@ -19,8 +22,12 @@ import {
   loadSceneSplatAsset,
   computeSha256Hex,
 } from '../../viewer/src/loader/manifest.js';
+import { validateSceneManifest } from '../../viewer/src/contracts/validator.js';
 import { ViewerError } from '../../viewer/src/types.js';
 import type { SceneManifest, Asset } from '../../viewer/src/contracts/types.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 describe('URL and Manifest Resolution', () => {
   it('parses ?scene= param from full URLs, search strings, and objects', () => {
@@ -37,6 +44,18 @@ describe('URL and Manifest Resolution', () => {
     expect(resolveManifestUrl('v001/', 'https://cdn.nammaspace.org/')).toBe('https://cdn.nammaspace.org/v001/manifest.json');
     expect(resolveManifestUrl('v001')).toBe('v001/manifest.json');
     expect(resolveManifestUrl('', '/scenes')).toBe('/scenes/manifest.json');
+  });
+
+  it('validates generated viewer/public/dev/manifest.json with TypeScript contract validator', () => {
+    const devManifestPath = path.resolve(__dirname, '../../viewer/public/dev/manifest.json');
+    expect(fs.existsSync(devManifestPath)).toBe(true);
+    const data = JSON.parse(fs.readFileSync(devManifestPath, 'utf-8'));
+    const validation = validateSceneManifest(data);
+    expect(validation.valid).toBe(true);
+    expect(validation.errors ?? []).toEqual([]);
+    expect(data.schema_version).toBe(1);
+    expect(data.scene_id).toMatch(/^scn_[a-z2-7]{12}$/);
+    expect(data.assets.full).toMatch(/^ast_[a-z2-7]{12}$/);
   });
 });
 
@@ -299,6 +318,7 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
     };
 
     // Full asset fetch fails with 500, lite asset succeeds
+    let liteFetchCount = 0;
     globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
       if (url.includes('full.spz')) {
         return {
@@ -308,6 +328,7 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
         } as unknown as Response;
       }
       if (url.includes('lite.spz')) {
+        liteFetchCount++;
         return {
           ok: true,
           status: 200,
@@ -319,13 +340,29 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
     });
 
     const offerLiteCallback = vi.fn();
-    const result = await loadSceneSplatAsset(manifest, {
-      onOfferLite: offerLiteCallback,
-    });
+
+    // 1. Path with onOfferLite: offers lite via callback and throws error without auto-loading
+    await expect(
+      loadSceneSplatAsset(manifest, { onOfferLite: offerLiteCallback })
+    ).rejects.toThrowError(ViewerError);
 
     expect(offerLiteCallback).toHaveBeenCalledTimes(1);
-    expect(result.isLite).toBe(true);
-    expect(result.asset.asset_id).toBe('ast_lite1234567');
-    expect(result.buffer.byteLength).toBe(liteData.length);
+    expect(liteFetchCount).toBe(0); // Not loaded automatically!
+
+    // When user triggers the retry action, lite asset loads exactly once
+    const retryLiteFn = offerLiteCallback.mock.calls[0][1];
+    const userResult = await retryLiteFn();
+    expect(userResult.isLite).toBe(true);
+    expect(userResult.asset.asset_id).toBe('ast_lite1234567');
+    expect(userResult.buffer.byteLength).toBe(liteData.length);
+    expect(liteFetchCount).toBe(1); // Loaded exactly once
+
+    // 2. Path without onOfferLite: loads lite automatically exactly once
+    liteFetchCount = 0;
+    const autoResult = await loadSceneSplatAsset(manifest);
+    expect(autoResult.isLite).toBe(true);
+    expect(autoResult.asset.asset_id).toBe('ast_lite1234567');
+    expect(autoResult.buffer.byteLength).toBe(liteData.length);
+    expect(liteFetchCount).toBe(1); // Loaded exactly once
   });
 });

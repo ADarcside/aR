@@ -187,19 +187,14 @@ def convert_ply_to_spz(ply_path: Path, spz_path: Path) -> None:
         rel_in = ply_path
         rel_out = spz_path
 
-    # If running in WSL and npx invokes Windows node, convert to Windows style path if needed
-    cmd = ["npx", "-y", "@playcanvas/splat-transform@3.9.0", str(rel_in), str(rel_out), "-w"]
-    
-    res = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True)
+    if sys.platform == "win32":
+        shell_cmd = f"cmd /c npx -y @playcanvas/splat-transform@3.9.0 {rel_in} {rel_out} -w"
+        res = subprocess.run(shell_cmd, cwd=str(repo_root), shell=True, capture_output=True, text=True)
+    else:
+        cmd = ["npx", "-y", "@playcanvas/splat-transform@3.9.0", str(rel_in), str(rel_out), "-w"]
+        res = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True)
     if res.returncode != 0:
-        # Fallback to shell invocation with cmd /c if on windows host
-        if sys.platform == "win32":
-            shell_cmd = f"cmd /c npx -y @playcanvas/splat-transform@3.9.0 {rel_in} {rel_out} -w"
-            res = subprocess.run(shell_cmd, cwd=str(repo_root), shell=True, capture_output=True, text=True)
-            if res.returncode != 0:
-                raise RuntimeError(f"splat-transform failed:\n{res.stderr}\n{res.stdout}")
-        else:
-            raise RuntimeError(f"splat-transform failed:\n{res.stderr}\n{res.stdout}")
+        raise RuntimeError(f"splat-transform failed:\n{res.stderr}\n{res.stdout}")
 
 
 def compute_sha256(path: Path) -> str:
@@ -241,22 +236,28 @@ def main():
     lite_sha256 = compute_sha256(lite_spz)
     lite_bytes = lite_spz.stat().st_size
 
-    # Build compliant manifest
+    # Build compliant manifest with strictly compliant 12-char RFC 4648 base32 IDs [a-z2-7]
+    scene_id = "scn_23devsynthet"
+    space_id = "spc_23devsynthet"
+    job_id = "job_23devsynthet"
+    full_id = "ast_23devsplatfl"
+    lite_id = "ast_23devsplatlt"
+
     manifest = {
         "schema_version": 1,
-        "scene_id": "scn_devsynthetic",
-        "space_id": "spc_devsynthetic",
+        "scene_id": scene_id,
+        "space_id": space_id,
         "version": 1,
         "created_at": "2026-10-18T00:00:00Z",
-        "job_id": "job_devsynthetic",
+        "job_id": job_id,
         "assets": {
-            "full": "ast_devsplatful",
-            "lite": "ast_devsplatlit",
+            "full": full_id,
+            "lite": lite_id,
         },
         "asset_table": {
-            "ast_devsplatful": {
+            full_id: {
                 "schema_version": 1,
-                "asset_id": "ast_devsplatful",
+                "asset_id": full_id,
                 "kind": "splat_full",
                 "format": "spz",
                 "uri": "dev_full.spz",
@@ -264,9 +265,9 @@ def main():
                 "bytes": full_bytes,
                 "gaussians": len(full_data),
             },
-            "ast_devsplatlit": {
+            lite_id: {
                 "schema_version": 1,
-                "asset_id": "ast_devsplatlit",
+                "asset_id": lite_id,
                 "kind": "splat_lite",
                 "format": "spz",
                 "uri": "dev_lite.spz",

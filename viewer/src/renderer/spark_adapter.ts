@@ -52,7 +52,8 @@ export class SparkSceneRenderer implements SceneRenderer {
       powerPreference: 'high-performance',
       alpha: false,
     });
-    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const pixelRatio = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+    this._renderer.setPixelRatio(Math.min(pixelRatio || 1, 2));
 
     // 3. WebGL Context Loss Handling
     this._onContextLostHandler = (e: Event) => {
@@ -127,6 +128,9 @@ export class SparkSceneRenderer implements SceneRenderer {
 
   /**
    * Loads splat asset into the scene.
+   * Passes verified buffer bytes directly (options.fileBytes) to avoid double download.
+   * Awaits mesh.initialized (found in @sparkjsdev/spark/dist/types/SplatMesh.d.ts)
+   * and maps decode failures to E_SPZ.
    */
   async load(asset: AssetRef, onProgress: (p: number) => void): Promise<void> {
     if (this._isDisposed) {
@@ -141,14 +145,31 @@ export class SparkSceneRenderer implements SceneRenderer {
     }
 
     try {
-      const mesh = new SplatMesh({
-        url: asset.uri,
-        onProgress: (event: ProgressEvent) => {
-          if (event.lengthComputable && event.total > 0) {
-            onProgress(Math.min(1.0, event.loaded / event.total));
-          }
-        },
-      });
+      const meshOptions: {
+        fileBytes?: ArrayBuffer | Uint8Array;
+        fileName?: string;
+        url?: string;
+        onProgress?: (event: ProgressEvent) => void;
+      } = {};
+
+      if (asset.buffer) {
+        // Option 'fileBytes' found in @sparkjsdev/spark/dist/types/SplatMesh.d.ts line 15
+        meshOptions.fileBytes = asset.buffer;
+        meshOptions.fileName = asset.uri || 'splat.spz';
+      } else {
+        meshOptions.url = asset.uri;
+      }
+
+      meshOptions.onProgress = (event: ProgressEvent) => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress(event.loaded / event.total);
+        }
+      };
+
+      const mesh = new SplatMesh(meshOptions);
+
+      // Property 'initialized: Promise<SplatMesh>' found in @sparkjsdev/spark/dist/types/SplatMesh.d.ts line 100
+      await mesh.initialized;
 
       this._splatMesh = mesh;
       this._scene.add(mesh);
@@ -157,11 +178,10 @@ export class SparkSceneRenderer implements SceneRenderer {
       if (this._worldFromSplat) {
         this._applyTransformToMesh(mesh, this._worldFromSplat);
       }
-
-      onProgress(1.0);
     } catch (err: unknown) {
+      if (err instanceof ViewerError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
-      throw new ViewerError('E_SPZ', `Failed to initialize splat mesh: ${msg}`);
+      throw new ViewerError('E_SPZ', `Failed to decode Gaussian splat data: ${msg}`);
     }
   }
 

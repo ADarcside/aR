@@ -22,6 +22,8 @@ This document registers all third-party software components, libraries, and tool
 | **Vite** | MIT | Frontend build tool and development server | https://github.com/vitejs/vite |
 | **Vitest** | MIT | Frontend unit and contract testing | https://github.com/vitest-dev/vitest |
 | **TypeScript** (5.9.3) | Apache-2.0 | Type safety and schema contract generation | https://github.com/microsoft/TypeScript |
+| **@types/three** (0.186.0) | MIT | TypeScript type definitions for Three.js | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| **@types/node** (22.20.5) | MIT | TypeScript type definitions for Node.js | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | **FFmpeg** | LGPL-2.1+ / GPL | Frame extraction & video probing (external CLI) | https://ffmpeg.org |
 | **Brush** | Apache-2.0 | Fallback visual reconstruction engine (F1) | https://github.com/ArthurBrussee/brush |
 | **Recast Navigation** (Round 2+) | zlib / MIT | Navigation mesh generation upgrade | https://github.com/recastnavigation/recastnavigation |

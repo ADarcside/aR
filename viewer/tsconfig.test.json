@@ -2,8 +2,10 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "baseUrl": ".",
+    "typeRoots": ["./node_modules/@types"],
     "paths": {
-      "*": ["*", "./node_modules/*"]
+      "vitest": ["node_modules/vitest"],
+      "@sparkjsdev/spark": ["node_modules/@sparkjsdev/spark"]
     }
   },
   "include": ["src", "../tests/viewer"]

@@ -23,6 +23,7 @@ Audit timestamp: **2026-10-17T15:32:00Z**. Threshold for 14-day rule: published 
 | `vite` | `8.3.4` | 2026-10-08T12:07:04Z | 9 | ⚠️ **FLAG: PROBLEM** (< 14 days) |
 | `vitest` | `5.0.5` | 2026-10-15T14:29:01Z | 2 | ⚠️ **FLAG: PROBLEM** (< 14 days) |
 | `typescript` | `5.9.3` | 2025-09-30T21:19:38Z | 382 | **OK** |
+| `@types/three` | `0.186.0` | 2026-09-11T18:07:29Z | 37 | **OK** (devDependency) |
 | `@playcanvas/splat-transform` | `3.10.1` | 2026-10-09T11:08:38Z | 8 | ⚠️ **FLAG: PROBLEM** (< 14 days) |
 
 ---
@@ -66,4 +67,11 @@ Per user decision enforcing Hard Rule 2, all 4 flagged pins are downgraded to th
 | `numpy` | `2.5.4` | `2.5.3` | 2026-09-06T16:24:29Z | 41 | Verified compatibility with `scipy==1.18.1`, `opencv-python-headless==4.14.0.94`, and `open3d==0.20.0`. |
 
 `SPEC.md` and the initial project report remain unchanged as historical records; the adjusted pins are enforced in `viewer/package.json`, `viewer/package-lock.json`, and `requirements-tools.txt`.
+
+### 4.1 Phase 2 Types Resolution (@types/three)
+During Phase 2, ambient handwritten declarations for Three.js and Spark were replaced with exact-pinned type packages. `@types/three@0.186.0` was audited against the 14-day rule prior to installation:
+- **Version**: `0.186.0` (matching `three@0.186.1`)
+- **Published**: 2026-09-11T18:07:29.669Z (37 days old as of 2026-10-18, published on or before 2026-10-03)
+- **Status**: PASSED 14-day rule. Installed as exact devDependency (`npm install --save-dev --save-exact @types/three@0.186.0`).
+- **Spark Types**: With `@types/three` present, Spark's own bundled types (`@sparkjsdev/spark/dist/types/index.d.ts`) resolve cleanly without requiring ambient module declarations.
 

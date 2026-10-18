@@ -186,6 +186,17 @@ class TestSceneManifestContract:
             validate_manifest(data)
         assert any("start_pose.x" in err and "outside bounds" in err for err in exc_info.value.errors)
 
+    def test_generated_dev_scene_manifest_valid(self):
+        """
+        Validates that viewer/public/dev/manifest.json adheres to schema
+        and semantic validator rules (RFC 4648 12-char base32 IDs, bounds, assets).
+        """
+        dev_manifest_path = Path(__file__).resolve().parent.parent.parent / "viewer" / "public" / "dev" / "manifest.json"
+        assert dev_manifest_path.exists(), "viewer/public/dev/manifest.json should exist"
+        data = load_and_validate_manifest(dev_manifest_path)
+        assert data["schema_version"] == 1
+        assert is_valid_manifest(data) is True
+
 
 class TestNavGridContract:
     def test_valid_navgrid(self):
