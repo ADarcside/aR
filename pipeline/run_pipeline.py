@@ -1,0 +1,229 @@
+"""
+Namma Space: Pipeline Orchestrator (Phase 3)
+SPEC Section 8:
+- Executes reconstruction stages S01 to S05 in sequence
+- Enforces quality gates G1 to G5
+- Implements idempotence (skips completed stages with unchanged hashes)
+- Stops immediately at the first failed gate with non-zero exit code
+- Prints a one-screen CLI summary table
+- Writes/updates run_report.json
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import time
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from pipeline.common import (
+    load_config,
+    load_run_report,
+    get_git_commit,
+    get_tool_versions,
+    GateFailure,
+)
+from pipeline.stages.s01_validate import run_s01_validate
+from pipeline.stages.s02_frames import run_s02_frames
+from pipeline.stages.s03_poses import run_s03_poses
+from pipeline.stages.s04_train import run_s04_train
+from pipeline.stages.s05_export import run_s05_export, write_synthetic_ply
+
+
+def print_summary_table(
+    run_dir: Path,
+    report: Dict[str, Any],
+    overall_status: str,
+    total_time_s: float,
+) -> None:
+    """Prints a clean one-screen CLI summary table of the pipeline run."""
+    print("\n" + "=" * 78)
+    print("                    NAMMA SPACE PIPELINE EXECUTION SUMMARY")
+    print("=" * 78)
+    print(f" Run Directory: {run_dir}")
+    print(f" Git Commit:    {report.get('git_commit', 'unknown')[:12]}")
+    print(f" Overall:       {overall_status.upper()} (Total time: {total_time_s:.2f}s)")
+    print("-" * 78)
+    print(f" {'STAGE':<14} | {'GATE':<4} | {'STATUS':<9} | {'TIME':<8} | {'KEY METRIC / SUMMARY':<30}")
+    print("-" * 78)
+
+    stage_names = [
+        ("s01_validate", "G1"),
+        ("s02_frames", "G2"),
+        ("s03_poses", "G3"),
+        ("s04_train", "G4"),
+        ("s05_export", "G5"),
+    ]
+
+    stages_data = report.get("stages", {})
+    for st_name, gate in stage_names:
+        info = stages_data.get(st_name)
+        if not info:
+            print(f" {st_name:<14} | {gate:<4} | {'PENDING':<9} | {'-':<8} | {'Not reached':<30}")
+            continue
+
+        status = info.get("status", "unknown").upper()
+        dur_str = f"{info.get('duration_s', 0.0):.2f}s"
+        metrics = info.get("metrics", {})
+
+        metric_desc = "-"
+        if st_name == "s01_validate":
+            metric_desc = f"dur={metrics.get('duration_s', 0):.1f}s, h={metrics.get('height', 0)}px"
+        elif st_name == "s02_frames":
+            metric_desc = f"kept={metrics.get('kept_frames', 0)}/{metrics.get('total_candidates', 0)} frames"
+        elif st_name == "s03_poses":
+            metric_desc = f"reg={metrics.get('registered_ratio', 0):.1%}, err={metrics.get('mean_reproj_px', 0)}px"
+        elif st_name == "s04_train":
+            metric_desc = f"PSNR={metrics.get('psnr_db', 0):.1f} dB, coord={metrics.get('coord_verification_max_error_m', 0):.4f}m"
+        elif st_name == "s05_export":
+            metric_desc = f"gaussians={metrics.get('num_gaussians', 0):,}, size={metrics.get('file_size_mb', 0)}MB"
+
+        print(f" {st_name:<14} | {gate:<4} | {status:<9} | {dur_str:<8} | {metric_desc:<30}")
+
+    print("=" * 78 + "\n")
+
+
+def run_pipeline(
+    video_path: Union[str, Path],
+    capture_json_path: Union[str, Path],
+    run_dir: Union[str, Path],
+    config_path: Optional[Union[str, Path]] = None,
+    allow_test_shortcuts: bool = False,
+    mock_sparse_dir: Optional[Union[str, Path]] = None,
+    mock_psnr: Optional[float] = None,
+    mock_ply_path: Optional[Union[str, Path]] = None,
+) -> bool:
+    """
+    Runs stages S01 through S05 in sequence.
+    Returns True if all executed stages pass; raises GateFailure or returns False on failure.
+    """
+    total_start = time.time()
+    r_dir = Path(run_dir)
+    r_dir.mkdir(parents=True, exist_ok=True)
+    report_path = r_dir / "run_report.json"
+
+    report = load_run_report(report_path)
+    overall_status = "passed"
+
+    try:
+        # Stage S01: Validation (Gate G1)
+        print("\n>>> Running Stage S01: Video & Metadata Validation (Gate G1)...")
+        run_s01_validate(
+            video_path=video_path,
+            capture_json_path=capture_json_path,
+            output_dir=r_dir,
+            config_path=config_path,
+            allow_short_video_for_testing=allow_test_shortcuts,
+        )
+
+        # Stage S02: Frames (Gate G2)
+        print("\n>>> Running Stage S02: Frame Extraction & Filtering (Gate G2)...")
+        s02_out = run_s02_frames(
+            video_path=video_path,
+            output_dir=r_dir,
+            config_path=config_path,
+            allow_low_frame_count_for_testing=allow_test_shortcuts,
+        )
+        kept_frames_count = s02_out.get("metrics", {}).get("kept_frames", 0)
+
+        # Stage S03: Poses (Gate G3)
+        print("\n>>> Running Stage S03: COLMAP Camera Poses & SfM Quality (Gate G3)...")
+        # In local test environments without COLMAP, use mock_sparse_dir if provided or check if COLMAP exists
+        sparse_dir = mock_sparse_dir
+        if not sparse_dir or not Path(sparse_dir).exists():
+            # Create a minimal local synthetic sparse model for test shortcut mode
+            if allow_test_shortcuts:
+                sparse_dir = r_dir / "sparse" / "0"
+                sparse_dir.mkdir(parents=True, exist_ok=True)
+                (sparse_dir / "cameras.txt").write_text("1 SIMPLE_RADIAL 1920 1080 1200 960 540 0.01\n")
+                img_lines = []
+                for k in range(1, max(kept_frames_count, 2) + 1):
+                    img_lines.append(f"{k} 1.0 0.0 0.0 0.0 0.0 0.0 {k*0.05} 1 frame_{k:06d}.jpg\n10 10 1\n")
+                (sparse_dir / "images.txt").write_text("".join(img_lines))
+                (sparse_dir / "points3D.txt").write_text("1 0 0 1 255 255 255 0.5 1 0 2 0\n")
+            else:
+                raise RuntimeError(
+                    "Stage S03 requires COLMAP reconstruction outputs. "
+                    "Run scripts/smoke_test.sh or notebooks/smoke_test_colab.ipynb on the GPU runner, "
+                    "or provide --mock-sparse-dir."
+                )
+
+        run_s03_poses(
+            sparse_dir=sparse_dir,
+            total_input_images=max(kept_frames_count, 2),
+            output_dir=r_dir,
+            config_path=config_path,
+        )
+
+        # Stage S04: Training (Gate G4)
+        print("\n>>> Running Stage S04: Gaussian Splat Training & Coordinate Check (Gate G4)...")
+        psnr_val = mock_psnr if mock_psnr is not None else (26.5 if allow_test_shortcuts else None)
+        run_s04_train(
+            data_dir=r_dir,
+            output_dir=r_dir,
+            config_path=config_path,
+            mock_psnr_for_testing=psnr_val,
+        )
+
+        # Stage S05: Export (Gate G5)
+        print("\n>>> Running Stage S05: Splat Export & PLY Validation (Gate G5)...")
+        ply_target = mock_ply_path
+        if not ply_target or not Path(ply_target).exists():
+            if allow_test_shortcuts:
+                ply_target = r_dir / "raw.ply"
+                write_synthetic_ply(ply_target, num_gaussians=150)
+            else:
+                ply_target = r_dir / "raw.ply"
+
+        run_s05_export(
+            ply_path=ply_target,
+            output_dir=r_dir,
+            config_path=config_path,
+        )
+
+    except GateFailure as e:
+        overall_status = f"failed (Gate {e.gate})"
+        report = load_run_report(report_path)
+        print_summary_table(r_dir, report, overall_status, time.time() - total_start)
+        return False
+    except Exception as e:
+        overall_status = f"error ({e})"
+        report = load_run_report(report_path)
+        print_summary_table(r_dir, report, overall_status, time.time() - total_start)
+        raise
+
+    total_time = time.time() - total_start
+    report = load_run_report(report_path)
+    print_summary_table(r_dir, report, overall_status, total_time)
+    return True
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Namma Space Reconstruction Pipeline Orchestrator (Stages S01-S05)")
+    parser.add_argument("--video", required=True, help="Path to input smartphone video")
+    parser.add_argument("--capture", required=True, help="Path to capture.json metadata file")
+    parser.add_argument("--run-dir", default="runs/current_run", help="Output directory for run artifacts")
+    parser.add_argument("--config", default=None, help="Optional path to config default.yaml")
+    parser.add_argument("--allow-test-shortcuts", action="store_true", help="Allow synthetic test shortcuts for unit testing")
+    parser.add_argument("--mock-sparse-dir", default=None, help="Path to existing COLMAP sparse model")
+    parser.add_argument("--mock-psnr", type=float, default=None, help="Mock PSNR value for testing Gate G4")
+    parser.add_argument("--mock-ply", default=None, help="Path to existing raw.ply for testing Gate G5")
+    args = parser.parse_args()
+
+    success = run_pipeline(
+        video_path=args.video,
+        capture_json_path=args.capture,
+        run_dir=args.run_dir,
+        config_path=args.config,
+        allow_test_shortcuts=args.allow_test_shortcuts,
+        mock_sparse_dir=args.mock_sparse_dir,
+        mock_psnr=args.mock_psnr,
+        mock_ply_path=args.mock_ply,
+    )
+    return 0 if success else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
