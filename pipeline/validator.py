@@ -43,6 +43,21 @@ _MANIFEST_VALIDATOR = Draft7Validator(_MANIFEST_SCHEMA)
 _NAVGRID_VALIDATOR = Draft7Validator(_NAVGRID_SCHEMA)
 
 
+def is_valid_schema_capture(data: dict[str, Any]) -> bool:
+    """Return True if data satisfies capture.schema.json alone."""
+    return isinstance(data, dict) and _CAPTURE_VALIDATOR.is_valid(data)
+
+
+def is_valid_schema_manifest(data: dict[str, Any]) -> bool:
+    """Return True if data satisfies manifest.schema.json alone."""
+    return isinstance(data, dict) and _MANIFEST_VALIDATOR.is_valid(data)
+
+
+def is_valid_schema_navgrid(data: dict[str, Any]) -> bool:
+    """Return True if data satisfies navgrid.schema.json alone."""
+    return isinstance(data, dict) and _NAVGRID_VALIDATOR.is_valid(data)
+
+
 def _format_error(e: jsonschema.ValidationError) -> str:
     path = ".".join(str(p) for p in e.path)
     if path:

@@ -12,10 +12,13 @@ from pipeline.validator import (
     ValidationError,
     validate_capture,
     is_valid_capture,
+    is_valid_schema_capture,
     validate_manifest,
     is_valid_manifest,
+    is_valid_schema_manifest,
     validate_navgrid,
     is_valid_navgrid,
+    is_valid_schema_navgrid,
     load_and_validate_capture,
     load_and_validate_manifest,
     load_and_validate_navgrid,
@@ -49,18 +52,42 @@ def test_cross_validator_parity_all_fixtures():
         data = load_fixture(filename)
 
         if contract == "Capture":
-            actual_valid = is_valid_capture(data)
+            schema_valid = is_valid_schema_capture(data)
+            full_valid = is_valid_capture(data)
         elif contract == "SceneManifest":
-            actual_valid = is_valid_manifest(data)
+            schema_valid = is_valid_schema_manifest(data)
+            full_valid = is_valid_manifest(data)
         elif contract == "NavGrid":
-            actual_valid = is_valid_navgrid(data)
+            schema_valid = is_valid_schema_navgrid(data)
+            full_valid = is_valid_navgrid(data)
         else:
             pytest.fail(f"Unknown contract type in expected.json: {contract}")
 
-        assert actual_valid == expected_valid, (
+        assert full_valid == expected_valid, (
             f"Parity mismatch for fixture '{filename}' ({contract}): "
-            f"expected {expected_valid}, got {actual_valid}. Description: {item['description']}"
+            f"expected {expected_valid}, got {full_valid}. Description: {item['description']}"
         )
+
+        check_layer = item.get("check_layer")
+        if check_layer == "semantic":
+            assert schema_valid is True, (
+                f"Fixture '{filename}' is marked 'semantic' check_layer but was rejected by JSON Schema alone."
+            )
+            assert full_valid is False, (
+                f"Fixture '{filename}' is marked 'semantic' check_layer but was accepted by full validator."
+            )
+        elif check_layer == "schema":
+            assert schema_valid is False, (
+                f"Fixture '{filename}' is marked 'schema' check_layer but was accepted by JSON Schema alone."
+            )
+            assert full_valid is False, (
+                f"Fixture '{filename}' is marked 'schema' check_layer but was accepted by full validator."
+            )
+        elif expected_valid is True:
+            assert schema_valid is True, (
+                f"Fixture '{filename}' is valid but was rejected by JSON Schema alone."
+            )
+            assert full_valid is True
 
 
 class TestCaptureContract:
