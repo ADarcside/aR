@@ -1,0 +1,126 @@
+"""
+Namma Space: Pipeline Contracts & Schema Validation Test Suite (Phase 1)
+Tests Capture, SceneManifest, and NavGrid validation using pytest and jsonschema.
+"""
+
+import json
+from pathlib import Path
+import pytest
+
+from pipeline.validator import (
+    ValidationError,
+    validate_capture,
+    is_valid_capture,
+    validate_manifest,
+    is_valid_manifest,
+    validate_navgrid,
+    is_valid_navgrid,
+    load_and_validate_capture,
+    load_and_validate_manifest,
+    load_and_validate_navgrid,
+)
+
+FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures"
+
+
+def load_fixture(name: str) -> dict:
+    file_path = FIXTURES_DIR / name
+    with open(file_path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+class TestCaptureContract:
+    def test_valid_capture(self):
+        data = load_fixture("capture_valid.json")
+        validate_capture(data)
+        assert is_valid_capture(data) is True
+
+    def test_load_and_validate_capture(self):
+        file_path = FIXTURES_DIR / "capture_valid.json"
+        data = load_and_validate_capture(file_path)
+        assert data["schema_version"] == 1
+        assert data["capture_id"] == "cap_01j7x42k9z8b"
+
+    def test_invalid_schema_version(self):
+        data = load_fixture("capture_invalid_version.json")
+        assert is_valid_capture(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_capture(data)
+        assert any("schema_version" in err or "1" in err for err in exc_info.value.errors)
+
+    def test_invalid_capture_id(self):
+        data = load_fixture("capture_invalid_id.json")
+        assert is_valid_capture(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_capture(data)
+        assert any("capture_id" in err or "pattern" in err for err in exc_info.value.errors)
+
+    def test_missing_required_fields(self):
+        data = load_fixture("capture_invalid_missing_fields.json")
+        assert is_valid_capture(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_capture(data)
+        assert len(exc_info.value.errors) > 0
+
+
+class TestSceneManifestContract:
+    def test_valid_manifest(self):
+        data = load_fixture("manifest_valid.json")
+        validate_manifest(data)
+        assert is_valid_manifest(data) is True
+
+    def test_load_and_validate_manifest(self):
+        file_path = FIXTURES_DIR / "manifest_valid.json"
+        data = load_and_validate_manifest(file_path)
+        assert data["schema_version"] == 1
+        assert data["scene_id"] == "scn_01j7x56k3y7a"
+        assert len(data["transform"]["world_from_splat"]) == 16
+
+    def test_missing_referenced_asset(self):
+        data = load_fixture("manifest_invalid_assets.json")
+        assert is_valid_manifest(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_manifest(data)
+        assert any("missing referenced asset" in err or "asset_table" in err for err in exc_info.value.errors)
+
+    def test_invalid_transform_matrix_length(self):
+        data = load_fixture("manifest_invalid_transform.json")
+        assert is_valid_manifest(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_manifest(data)
+        assert any("world_from_splat" in err or "items" in err for err in exc_info.value.errors)
+
+    def test_inverted_bounds(self):
+        data = load_fixture("manifest_invalid_bounds.json")
+        assert is_valid_manifest(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_manifest(data)
+        assert any("bounds.minX" in err and "greater than" in err for err in exc_info.value.errors)
+
+
+class TestNavGridContract:
+    def test_valid_navgrid(self):
+        data = load_fixture("navgrid_valid.json")
+        validate_navgrid(data)
+        assert is_valid_navgrid(data) is True
+
+    def test_load_and_validate_navgrid(self):
+        file_path = FIXTURES_DIR / "navgrid_valid.json"
+        data = load_and_validate_navgrid(file_path)
+        assert data["schema_version"] == 1
+        assert data["cell_m"] == 0.05
+        assert data["nav_id"] == "nav_01j7x70k1w3c"
+
+    def test_invalid_base64_bitstring(self):
+        data = load_fixture("navgrid_invalid_base64.json")
+        assert is_valid_navgrid(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_navgrid(data)
+        assert any("free_bits_b64" in err or "pattern" in err for err in exc_info.value.errors)
+
+    def test_invalid_origin_dimension(self):
+        data = load_fixture("navgrid_invalid_origin.json")
+        assert is_valid_navgrid(data) is False
+        with pytest.raises(ValidationError) as exc_info:
+            validate_navgrid(data)
+        assert any("origin" in err or "items" in err for err in exc_info.value.errors)
