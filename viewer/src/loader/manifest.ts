@@ -1,0 +1,269 @@
+/**
+ * Namma Space: Scene Manifest & Asset Loader
+ * Follows SPEC.md Section 7:
+ * - Reads ?scene= from URL
+ * - Fetches manifest.json from configurable base URL
+ * - Validates schema with TS validator (rejects unknown schema_version)
+ * - Verifies asset SHA-256 checksum on load
+ * - Maps errors to E_MANIFEST, E_ASSET, E_WEBGL, E_SPZ with human-readable messages
+ * - Offers lite asset fallback when full asset fails
+ */
+
+import { validateSceneManifest } from '../contracts/validator.js';
+import type { SceneManifest, Asset } from '../contracts/types.js';
+import { ViewerError } from '../types.js';
+
+export function parseSceneParam(searchOrUrl?: string): string | null {
+  try {
+    let search = searchOrUrl;
+    if (!search && typeof window !== 'undefined' && window.location) {
+      search = window.location.search;
+    }
+    if (!search) return null;
+
+    if (search.startsWith('http://') || search.startsWith('https://') || search.includes('?')) {
+      const parsedUrl = new URL(search, 'http://localhost');
+      return parsedUrl.searchParams.get('scene') || null;
+    }
+
+    const params = new URLSearchParams(search);
+    return params.get('scene') || null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveManifestUrl(sceneId: string, baseUrl = ''): string {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanScene = sceneId.replace(/^\/+|\/+$/g, '');
+
+  if (!cleanScene) {
+    return cleanBase ? `${cleanBase}/manifest.json` : 'manifest.json';
+  }
+
+  return cleanBase ? `${cleanBase}/${cleanScene}/manifest.json` : `${cleanScene}/manifest.json`;
+}
+
+export async function fetchAndValidateManifest(
+  sceneId: string,
+  baseUrl = ''
+): Promise<SceneManifest> {
+  const url = resolveManifestUrl(sceneId, baseUrl);
+
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ViewerError(
+      'E_MANIFEST',
+      `Failed to connect to manifest server at "${url}": ${msg}`
+    );
+  }
+
+  if (!response.ok) {
+    throw new ViewerError(
+      'E_MANIFEST',
+      `Failed to fetch manifest from "${url}": HTTP ${response.status} (${response.statusText})`
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ViewerError(
+      'E_MANIFEST',
+      `Manifest at "${url}" contains invalid JSON: ${msg}`
+    );
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new ViewerError(
+      'E_MANIFEST',
+      `Manifest at "${url}" must be a JSON object`
+    );
+  }
+
+  const raw = data as Record<string, unknown>;
+  if (raw.schema_version !== 1) {
+    throw new ViewerError(
+      'E_MANIFEST',
+      `Unsupported schema version: ${String(raw.schema_version)}. Only schema_version 1 is supported.`
+    );
+  }
+
+  const validation = validateSceneManifest(data);
+  if (!validation.valid) {
+    throw new ViewerError(
+      'E_MANIFEST',
+      `Manifest validation failed for "${url}": ${validation.errors.join('; ')}`
+    );
+  }
+
+  return data as SceneManifest;
+}
+
+export async function computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('Web Cryptography API (crypto.subtle) is not available');
+  }
+
+  const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function fetchAssetWithVerification(
+  asset: Asset,
+  onProgress?: (progress: number) => void,
+  canFallbackToLite = false
+): Promise<ArrayBuffer> {
+  let response: Response;
+  try {
+    response = await fetch(asset.uri);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ViewerError(
+      'E_ASSET',
+      `Network failure loading asset "${asset.asset_id}" (${asset.uri}): ${msg}`,
+      canFallbackToLite
+    );
+  }
+
+  if (!response.ok) {
+    throw new ViewerError(
+      'E_ASSET',
+      `Failed to download asset "${asset.asset_id}" from "${asset.uri}": HTTP ${response.status} (${response.statusText})`,
+      canFallbackToLite
+    );
+  }
+
+  let buffer: ArrayBuffer;
+
+  // Stream with progress if body reader is available
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const totalBytes = Number(response.headers.get('content-length')) || asset.bytes || 0;
+    const chunks: Uint8Array[] = [];
+    let receivedBytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        receivedBytes += value.length;
+        if (totalBytes > 0 && onProgress) {
+          onProgress(Math.min(1.0, receivedBytes / totalBytes));
+        }
+      }
+    }
+
+    const merged = new Uint8Array(receivedBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.length;
+    }
+    buffer = merged.buffer;
+  } else {
+    buffer = await response.arrayBuffer();
+    if (onProgress) onProgress(1.0);
+  }
+
+  // Verify SHA-256 checksum
+  const calculatedHex = await computeSha256Hex(buffer);
+  const expectedHex = asset.sha256.toLowerCase();
+
+  if (calculatedHex !== expectedHex) {
+    throw new ViewerError(
+      'E_ASSET',
+      `SHA-256 checksum mismatch for asset "${asset.asset_id}". Expected ${expectedHex}, got ${calculatedHex}`,
+      canFallbackToLite
+    );
+  }
+
+  return buffer;
+}
+
+export function checkWebGL2Support(canvas?: HTMLCanvasElement): boolean {
+  try {
+    const c = canvas || (typeof document !== 'undefined' ? document.createElement('canvas') : null);
+    if (!c) return false;
+    const gl = c.getContext('webgl2');
+    return Boolean(gl);
+  } catch {
+    return false;
+  }
+}
+
+export function assertWebGL2(canvas?: HTMLCanvasElement): void {
+  if (!checkWebGL2Support(canvas)) {
+    throw new ViewerError(
+      'E_WEBGL',
+      'WebGL 2.0 is not supported or is disabled in your browser. A WebGL2-compatible GPU/driver is required.'
+    );
+  }
+}
+
+export interface LoadedSceneAsset {
+  asset: Asset;
+  buffer: ArrayBuffer;
+  isLite: boolean;
+}
+
+export interface LoadSceneOptions {
+  preferLite?: boolean;
+  onProgress?: (progress: number) => void;
+  onOfferLite?: (error: ViewerError, retryLite: () => Promise<LoadedSceneAsset>) => void;
+}
+
+/**
+ * Loads scene splat asset (full by default), with graceful fallback to lite asset.
+ */
+export async function loadSceneSplatAsset(
+  manifest: SceneManifest,
+  options: LoadSceneOptions = {}
+): Promise<LoadedSceneAsset> {
+  const fullAssetId = manifest.assets.full;
+  const liteAssetId = manifest.assets.lite;
+  const hasLite = Boolean(liteAssetId && manifest.asset_table[liteAssetId]);
+
+  // If user requested lite directly and lite exists:
+  if (options.preferLite && hasLite && liteAssetId) {
+    const liteAsset = manifest.asset_table[liteAssetId];
+    const buffer = await fetchAssetWithVerification(liteAsset, options.onProgress, false);
+    return { asset: liteAsset, buffer, isLite: true };
+  }
+
+  const fullAsset = manifest.asset_table[fullAssetId];
+  if (!fullAsset) {
+    throw new ViewerError(
+      'E_MANIFEST',
+      `Full asset ID "${fullAssetId}" declared in assets not found in asset_table.`
+    );
+  }
+
+  try {
+    const buffer = await fetchAssetWithVerification(fullAsset, options.onProgress, hasLite);
+    return { asset: fullAsset, buffer, isLite: false };
+  } catch (err: unknown) {
+    if (err instanceof ViewerError && err.code === 'E_ASSET' && hasLite && liteAssetId) {
+      const liteAsset = manifest.asset_table[liteAssetId];
+      const retryLiteFn = async () => {
+        const liteBuf = await fetchAssetWithVerification(liteAsset, options.onProgress, false);
+        return { asset: liteAsset, buffer: liteBuf, isLite: true };
+      };
+
+      if (options.onOfferLite) {
+        options.onOfferLite(err, retryLiteFn);
+      }
+
+      // If no interactive handler attached, automatically fallback to lite
+      return await retryLiteFn();
+    }
+    throw err;
+  }
+}

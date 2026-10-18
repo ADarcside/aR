@@ -1,0 +1,325 @@
+/**
+ * Namma Space: Movement Controller & Wall-Sliding Step
+ * Implements SPEC.md Section 7:
+ * - Frame-independent movement with dt clamped to 0.05s
+ * - Wall sliding movement step
+ * - Yaw/pitch look with pitch clamped to +/- 85 degrees
+ * - Speeds 1.4 m/s (walk) and 2.5 m/s (sprint) with 0.15s smoothing
+ * - Camera Y locked to eye_height_m
+ * - Position clamped to bounds
+ * - Reset to start_pose
+ * - Key state cleared on blur or pointer-lock loss
+ */
+
+import type { CollisionProvider, MovementController, Pose3D, Vec2, Bounds } from '../types.js';
+import type { Pose2D } from '../contracts/types.js';
+
+export const WALK_SPEED = 1.4;
+export const SPRINT_SPEED = 2.5;
+export const MAX_DT = 0.05;
+export const SMOOTHING_TIME_S = 0.15;
+export const MAX_PITCH_RAD = (85 * Math.PI) / 180;
+
+/**
+ * Pure wall-sliding movement step function per SPEC.md Section 7 line 139:
+ * 1. Clamps dt to max 0.05s.
+ * 2. Evaluates combined diagonal move.
+ * 3. Falls back to sliding along X or Z if diagonal is blocked.
+ * 4. Stays in place if both axes are blocked.
+ */
+export function step(
+  p: Pose3D,
+  wish: Vec2,
+  speed: number,
+  dt: number,
+  col: CollisionProvider
+): Pose3D {
+  const d = Math.max(0, Math.min(dt, MAX_DT));
+  const nx = p.x + wish.x * speed * d;
+  const nz = p.z + wish.z * speed * d;
+
+  if (col.isFree(nx, nz)) {
+    return { ...p, x: nx, z: nz };
+  }
+  if (col.isFree(nx, p.z)) {
+    return { ...p, x: nx };
+  }
+  if (col.isFree(p.x, nz)) {
+    return { ...p, z: nz };
+  }
+  return p;
+}
+
+export function clampToBounds(p: Pose3D, bounds: Bounds): Pose3D {
+  return {
+    ...p,
+    x: Math.max(bounds.minX, Math.min(bounds.maxX, p.x)),
+    z: Math.max(bounds.minZ, Math.min(bounds.maxZ, p.z)),
+  };
+}
+
+export interface KeyState {
+  forward: boolean;
+  backward: boolean;
+  left: boolean;
+  right: boolean;
+  sprint: boolean;
+}
+
+export interface MovementControllerOptions {
+  startPose: Pose2D;
+  eyeHeightM: number;
+  collision: CollisionProvider;
+  mouseSensitivity?: number;
+}
+
+export class FirstPersonMovementController implements MovementController {
+  private readonly _startPose: Pose2D;
+  private readonly _eyeHeight: number;
+  private _collision: CollisionProvider;
+  private _mouseSensitivity: number;
+
+  private _pose: Pose3D;
+  private _currentSpeed = 0;
+
+  private _keys: KeyState = {
+    forward: false,
+    backward: false,
+    left: false,
+    right: false,
+    sprint: false,
+  };
+
+  private _cleanupFns: (() => void)[] = [];
+
+  constructor(options: MovementControllerOptions) {
+    this._startPose = options.startPose;
+    this._eyeHeight = options.eyeHeightM;
+    this._collision = options.collision;
+    this._mouseSensitivity = options.mouseSensitivity ?? 0.002;
+
+    this._pose = {
+      x: this._startPose.x,
+      y: this._eyeHeight,
+      z: this._startPose.z,
+      yaw: (this._startPose.yaw_deg * Math.PI) / 180,
+      pitch: 0,
+    };
+
+    // Clamp initial pose to bounds
+    this._pose = clampToBounds(this._pose, this._collision.bounds());
+  }
+
+  get pose(): Pose3D {
+    return { ...this._pose };
+  }
+
+  get currentSpeed(): number {
+    return this._currentSpeed;
+  }
+
+  get keys(): Readonly<KeyState> {
+    return { ...this._keys };
+  }
+
+  setCollision(col: CollisionProvider): void {
+    this._collision = col;
+  }
+
+  getCollision(): CollisionProvider {
+    return this._collision;
+  }
+
+  clearKeys(): void {
+    this._keys.forward = false;
+    this._keys.backward = false;
+    this._keys.left = false;
+    this._keys.right = false;
+    this._keys.sprint = false;
+  }
+
+  reset(): void {
+    this.clearKeys();
+    this._currentSpeed = 0;
+    this._pose = {
+      x: this._startPose.x,
+      y: this._eyeHeight,
+      z: this._startPose.z,
+      yaw: (this._startPose.yaw_deg * Math.PI) / 180,
+      pitch: 0,
+    };
+    this._pose = clampToBounds(this._pose, this._collision.bounds());
+  }
+
+  handleKeyDown(code: string): void {
+    switch (code) {
+      case 'KeyW':
+      case 'ArrowUp':
+        this._keys.forward = true;
+        break;
+      case 'KeyS':
+      case 'ArrowDown':
+        this._keys.backward = true;
+        break;
+      case 'KeyA':
+      case 'ArrowLeft':
+        this._keys.left = true;
+        break;
+      case 'KeyD':
+      case 'ArrowRight':
+        this._keys.right = true;
+        break;
+      case 'ShiftLeft':
+      case 'ShiftRight':
+        this._keys.sprint = true;
+        break;
+      case 'KeyR':
+        this.reset();
+        break;
+    }
+  }
+
+  handleKeyUp(code: string): void {
+    switch (code) {
+      case 'KeyW':
+      case 'ArrowUp':
+        this._keys.forward = false;
+        break;
+      case 'KeyS':
+      case 'ArrowDown':
+        this._keys.backward = false;
+        break;
+      case 'KeyA':
+      case 'ArrowLeft':
+        this._keys.left = false;
+        break;
+      case 'KeyD':
+      case 'ArrowRight':
+        this._keys.right = false;
+        break;
+      case 'ShiftLeft':
+      case 'ShiftRight':
+        this._keys.sprint = false;
+        break;
+    }
+  }
+
+  handleMouseMove(deltaX: number, deltaY: number): void {
+    // Mouse X controls horizontal yaw
+    this._pose.yaw -= deltaX * this._mouseSensitivity;
+
+    // Mouse Y controls vertical pitch
+    this._pose.pitch -= deltaY * this._mouseSensitivity;
+
+    // Clamp pitch to [-85 deg, +85 deg]
+    this._pose.pitch = Math.max(-MAX_PITCH_RAD, Math.min(MAX_PITCH_RAD, this._pose.pitch));
+  }
+
+  attachDomListeners(targetElement: HTMLElement): void {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Don't intercept browser shortcuts if modifier keys other than Shift are held
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      this.handleKeyDown(e.code);
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      this.handleKeyUp(e.code);
+    };
+
+    const onBlur = () => {
+      this.clearKeys();
+    };
+
+    const onPointerLockChange = () => {
+      if (document.pointerLockElement !== targetElement) {
+        this.clearKeys();
+      }
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (document.pointerLockElement === targetElement) {
+        this.handleMouseMove(e.movementX, e.movementY);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    document.addEventListener('mousemove', onMouseMove);
+
+    this._cleanupFns.push(() => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      document.removeEventListener('mousemove', onMouseMove);
+    });
+  }
+
+  dispose(): void {
+    for (const cleanup of this._cleanupFns) {
+      cleanup();
+    }
+    this._cleanupFns = [];
+    this.clearKeys();
+  }
+
+  update(dt: number): void {
+    const effectiveDt = Math.max(0, Math.min(dt, MAX_DT));
+
+    // Calculate movement intent along camera axes
+    let moveForward = 0;
+    let moveRight = 0;
+
+    if (this._keys.forward) moveForward += 1;
+    if (this._keys.backward) moveForward -= 1;
+    if (this._keys.right) moveRight += 1;
+    if (this._keys.left) moveRight -= 1;
+
+    const isMoving = moveForward !== 0 || moveRight !== 0;
+    const targetSpeed = isMoving ? (this._keys.sprint ? SPRINT_SPEED : WALK_SPEED) : 0;
+
+    // 0.15s smoothing filter
+    if (effectiveDt > 0) {
+      const alpha = 1 - Math.exp(-effectiveDt / SMOOTHING_TIME_S);
+      this._currentSpeed += (targetSpeed - this._currentSpeed) * alpha;
+      if (targetSpeed === 0 && this._currentSpeed < 0.005) {
+        this._currentSpeed = 0;
+      }
+    }
+
+    if (this._currentSpeed > 0.001 && isMoving) {
+      // In Three.js coordinates, camera forward at yaw=0 is (0, 0, -1) and right is (1, 0, 0)
+      const sinYaw = Math.sin(this._pose.yaw);
+      const cosYaw = Math.cos(this._pose.yaw);
+
+      const fwdX = -sinYaw;
+      const fwdZ = -cosYaw;
+      const rgtX = cosYaw;
+      const rgtZ = -sinYaw;
+
+      let wishX = fwdX * moveForward + rgtX * moveRight;
+      let wishZ = fwdZ * moveForward + rgtZ * moveRight;
+
+      const len = Math.hypot(wishX, wishZ);
+      if (len > 0) {
+        wishX /= len;
+        wishZ /= len;
+      }
+
+      const wish: Vec2 = { x: wishX, z: wishZ };
+      const newPose = step(this._pose, wish, this._currentSpeed, effectiveDt, this._collision);
+      this._pose.x = newPose.x;
+      this._pose.z = newPose.z;
+    }
+
+    // Always keep position clamped to bounds
+    const clamped = clampToBounds(this._pose, this._collision.bounds());
+    this._pose.x = clamped.x;
+    this._pose.z = clamped.z;
+
+    // Camera Y is strictly locked to eye_height_m
+    this._pose.y = this._eyeHeight;
+  }
+}
