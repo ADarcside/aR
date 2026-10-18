@@ -24,6 +24,7 @@ train:
   iterations: 30000
   holdout_every: 8
   psnr_target_db: 24
+  psnr_gate: warn
 
 normalize:
   floor_band_fraction: 0.25

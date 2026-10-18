@@ -21,7 +21,7 @@ FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures"
 
 @pytest.fixture
 def temp_run_dir():
-    tmp = tempfile.mkdtemp(prefix="namma_test_orch_")
+    tmp = tempfile.mkdtemp(prefix="test_orch_")
     yield Path(tmp)
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -62,6 +62,9 @@ class TestPipelineOrchestrator:
         assert report_path.is_file()
         report = load_run_report(report_path)
 
+        # Item 8: Must record synthetic: true
+        assert report.get("synthetic") is True
+
         stages = report.get("stages", {})
         assert "s01_validate" in stages
         assert "s02_frames" in stages
@@ -100,6 +103,7 @@ class TestPipelineOrchestrator:
         assert success is False
 
         report = load_run_report(temp_run_dir / "run_report.json")
+        assert report.get("synthetic") is True
         stages = report.get("stages", {})
         assert stages["s01_validate"]["status"] == "failed"
         # Subsequent stages must not have executed
@@ -107,3 +111,19 @@ class TestPipelineOrchestrator:
         assert "s03_poses" not in stages
         assert "s04_train" not in stages
         assert "s05_export" not in stages
+
+    def test_shortcuts_refused_without_test_dir_prefix(self, synthetic_video, temp_run_dir):
+        # Item 8: Refuse test shortcut flags unless run directory starts with "test_"
+        non_test_dir = temp_run_dir.parent / "production_run_dir"
+        non_test_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            with pytest.raises(ValueError) as exc:
+                run_pipeline(
+                    video_path=synthetic_video,
+                    capture_json_path=FIXTURES_DIR / "capture_valid.json",
+                    run_dir=non_test_dir,
+                    allow_test_shortcuts=True,
+                )
+            assert "starts with 'test_'" in str(exc.value)
+        finally:
+            shutil.rmtree(non_test_dir, ignore_errors=True)

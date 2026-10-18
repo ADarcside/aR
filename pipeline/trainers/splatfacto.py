@@ -75,7 +75,7 @@ class SplatfactoTrainer:
                     data = json.load(f)
                     psnr = data.get("psnr") or data.get("eval_psnr") or data.get("results", {}).get("psnr")
                     return {
-                        "psnr": float(psnr) if psnr is not None else 0.0,
+                        "psnr": float(psnr) if psnr is not None else None,
                         "raw_metrics": data,
                         "metrics_file": str(metrics_candidates[0]),
                     }
@@ -96,7 +96,7 @@ class SplatfactoTrainer:
                 continue
 
         return {
-            "psnr": psnr_val if psnr_val is not None else 0.0,
+            "psnr": psnr_val,
             "raw_metrics": {},
             "metrics_file": None,
         }

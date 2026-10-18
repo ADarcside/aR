@@ -17,7 +17,9 @@ SPEC Section 8 & Project Hard Rules:
 import argparse
 import json
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -62,6 +64,32 @@ def build_ns_export_command(
         "--output-dir",
         str(Path(output_dir).resolve()),  # [U]
     ]
+
+
+def execute_ns_export(
+    cmd: List[str],
+    log_dir: Path,
+    timeout_s: int = 1800,
+) -> Tuple[bool, int]:
+    """
+    Executes ns-export CLI command logging stdout/stderr to runs/<id>/logs/ns_export.log.
+    """
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "ns_export.log"
+    print(f"[s05_export] Running ns-export: {' '.join(cmd)}")
+    with open(log_file, "w", encoding="utf-8") as lf:
+        res = subprocess.run(
+            cmd,
+            stdout=lf,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+        if res.returncode != 0:
+            print(f"[s05_export] ns-export failed with code {res.returncode}. See {log_file}")
+            return False, res.returncode
+    return True, 0
 
 
 def read_ply_gaussian_header(file_path: Union[str, Path]) -> Dict[str, Any]:
@@ -225,19 +253,53 @@ def run_s05_export(
     ply_path: Union[str, Path],
     output_dir: Union[str, Path],
     config_path: Optional[Union[str, Path]] = None,
+    nerfstudio_config_yml: Optional[Union[str, Path]] = None,
+    log_dir: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
     """
-    Executes Stage S05: validates exported raw.ply and enforces Gate G5.
+    Executes Stage S05: runs export (if ns-export is available) or validates
+    an exported raw.ply and enforces Gate G5.
     """
     start_time = time.time()
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     report_path = out_dir / "run_report.json"
     export_json_path = out_dir / "export.json"
+    logs = Path(log_dir) if log_dir else out_dir / "logs"
 
     config, config_hash = load_config(config_path)
 
     p_path = Path(ply_path)
+
+    # Real Executor: if PLY doesn't exist yet, check if ns-export is available
+    if not p_path.is_file() and shutil.which("ns-export"):
+        # Look for nerfstudio config.yml
+        cfg_yml = nerfstudio_config_yml
+        if not cfg_yml:
+            found = list(out_dir.glob("**/config.yml"))
+            if found:
+                cfg_yml = found[0]
+
+        if cfg_yml and Path(cfg_yml).is_file():
+            export_target_dir = p_path.parent
+            export_target_dir.mkdir(parents=True, exist_ok=True)
+            cmd = build_ns_export_command(config_yml=cfg_yml, output_dir=export_target_dir)
+            ok, retcode = execute_ns_export(cmd, log_dir=logs)
+            if not ok:
+                fail_gate(
+                    gate="G5",
+                    stage="s05_export",
+                    measured=f"ns-export returned code {retcode}",
+                    threshold="Clean exit code 0",
+                    message=f"ns-export execution failed. See {logs / 'ns_export.log'}",
+                    report_path=report_path,
+                )
+            # If exported splat is named differently (e.g. splat.ply instead of raw.ply), check or rename
+            if not p_path.is_file():
+                exported_candidates = list(export_target_dir.glob("*.ply"))
+                if exported_candidates:
+                    p_path = exported_candidates[0]
+
     if not p_path.is_file():
         fail_gate(
             gate="G5",

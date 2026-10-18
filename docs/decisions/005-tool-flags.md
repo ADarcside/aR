@@ -58,13 +58,38 @@
   - Retries if incremental mapper yields < 95% registered images [U]
 
 ### D. Stage S04 (Gaussian Splat Training) - `ns-train splatfacto`
-*Note: Flags marked [U] until verified on GPU machine.*
+*Note: Flags marked [U] until verified on GPU machine via Step 0 help probe.*
 
+#### Nerfstudio COLMAP Data Layout Requirement
+Per Nerfstudio's `colmap` dataparser specification, the reconstruction input directory `<data_dir>` must be arranged as:
+```text
+<data_dir>/
+├── images/
+│   ├── frame_000001.jpg
+│   ├── frame_000002.jpg
+│   └── ...
+└── colmap/
+    └── sparse/
+        └── 0/
+            ├── cameras.bin (or cameras.txt)
+            ├── images.bin (or images.txt)
+            └── points3D.bin (or points3D.txt)
+```
+*Note: Some Nerfstudio versions accept `<data_dir>/sparse/0/` directly. The pipeline establishes a symlink/mirror between `sparse/0` and `colmap/sparse/0` to guarantee parser resolution.*
+
+#### Step 0 Help Probes on GPU Machine
+Before launching training on the cloud GPU runner, Step 0 runs:
+1. `ns-train splatfacto --help`
+2. `ns-train splatfacto colmap --help`
+3. `ns-export gaussian-splat --help`
+All three outputs are saved to `smoke_report.json`. The final command is built only from verified flags that appear in those outputs. If `--pipeline.model.disable-auto-scale` or `--pipeline.datamanager.dataparser.eval-interval` do not exist in that exact syntax, they are replaced with their verified equivalents.
+
+#### Training Command Structure:
 - `ns-train splatfacto --data <data_dir> --output-dir <out_dir>`:
   - `--max-num-iterations 30000` [U]
   - `--pipeline.model.disable-auto-scale True` [U]
   - `--pipeline.datamanager.camera-optimizer.mode off` [U]
-  - Orientation, centering, and auto-scale disabled:
+  - Orientation, centering, and auto-scale disabled (to maintain coordinate alignment with COLMAP):
     - `--pipeline.datamanager.dataparser.orientation-method none` [U]
     - `--pipeline.datamanager.dataparser.center-method none` [U]
     - `--pipeline.datamanager.dataparser.auto-scale-poses False` [U]
@@ -73,3 +98,4 @@
 
 ### E. Stage S05 (Export) - `ns-export gaussian-splat`
 - `ns-export gaussian-splat --load-config <config.yml> --output-dir <out_dir>` [U]
+

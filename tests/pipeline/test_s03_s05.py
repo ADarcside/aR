@@ -27,6 +27,7 @@ from pipeline.stages.s04_train import (
     verify_coordinate_frame,
     run_s04_train,
 )
+from pipeline.trainers.base import MockTrainer
 from pipeline.trainers.splatfacto import SplatfactoTrainer
 from pipeline.stages.s05_export import (
     build_ns_export_command,
@@ -158,22 +159,71 @@ class TestStage03Poses:
         )
         assert passed_fail_reg is False
 
-    def test_run_s03_poses_end_to_end(self, temp_dir):
-        sparse_dir = temp_dir / "sparse" / "0"
-        sparse_dir.mkdir(parents=True)
-        (sparse_dir / "cameras.txt").write_text("1 SIMPLE_RADIAL 1920 1080 1200 960 540 0.01\n")
-        (sparse_dir / "images.txt").write_text(
-            "1 1.0 0.0 0.0 0.0 0.0 0.0 0.0 1 frame_001.jpg\n10 10 1\n"
-            "2 1.0 0.0 0.0 0.0 0.1 0.0 0.0 1 frame_002.jpg\n10 10 1\n"
-        )
-        (sparse_dir / "points3D.txt").write_text("1 0 0 1 255 255 255 0.5 1 0 2 0\n")
+    def test_gate_g3_multi_component_evaluations(self):
+        # Brief 9: Test 1 component, 2 components with largest at 90%, and 2 components with largest at 60%
+        # 1 component: 100/100 (100% >= 95% threshold)
+        m_1comp = {
+            "num_components": 1,
+            "registered_ratio": 1.0,
+            "largest_component_ratio": 1.0,
+            "discarded_frames": 0,
+            "mean_reproj_px": 0.5,
+        }
+        passed_1, errs_1 = evaluate_gate_g3(m_1comp, min_registered_ratio=0.95, min_largest_component_ratio=0.8, max_reproj_px=1.0)
+        assert passed_1 is True
+        assert len(errs_1) == 0
+
+        # 2 components: largest holds 90% (>= 80% threshold)
+        m_2comp_90 = {
+            "num_components": 2,
+            "registered_ratio": 1.0,
+            "largest_component_ratio": 0.90,
+            "discarded_frames": 10,
+            "mean_reproj_px": 0.5,
+        }
+        passed_90, errs_90 = evaluate_gate_g3(m_2comp_90, min_registered_ratio=0.95, min_largest_component_ratio=0.8, max_reproj_px=1.0)
+        assert passed_90 is True
+        assert len(errs_90) == 0
+
+        # 2 components: largest holds 60% (< 80% threshold -> fails Gate G3)
+        m_2comp_60 = {
+            "num_components": 2,
+            "registered_ratio": 1.0,
+            "largest_component_ratio": 0.60,
+            "discarded_frames": 40,
+            "mean_reproj_px": 0.5,
+        }
+        passed_60, errs_60 = evaluate_gate_g3(m_2comp_60, min_registered_ratio=0.95, min_largest_component_ratio=0.8, max_reproj_px=1.0)
+        assert passed_60 is False
+        assert len(errs_60) == 1
+        assert "60.0%" in errs_60[0]
+        assert "Discarded 40 frames" in errs_60[0]
+
+    def test_run_s03_poses_end_to_end_multi_component(self, temp_dir):
+        # Component 0: 9 images
+        s0 = temp_dir / "sparse" / "0"
+        s0.mkdir(parents=True)
+        (s0 / "cameras.txt").write_text("1 SIMPLE_RADIAL 1920 1080 1200 960 540 0.01\n")
+        lines_0 = [f"{i} 1.0 0.0 0.0 0.0 0.0 0.0 0.0 1 frame_{i:03d}.jpg\n10 10 1\n" for i in range(1, 10)]
+        (s0 / "images.txt").write_text("".join(lines_0))
+        (s0 / "points3D.txt").write_text("1 0 0 1 255 255 255 0.5 1 0 2 0\n")
+
+        # Component 1: 1 image
+        s1 = temp_dir / "sparse" / "1"
+        s1.mkdir(parents=True)
+        (s1 / "cameras.txt").write_text("1 SIMPLE_RADIAL 1920 1080 1200 960 540 0.01\n")
+        (s1 / "images.txt").write_text("10 1.0 0.0 0.0 0.0 0.0 0.0 0.0 1 frame_010.jpg\n10 10 1\n")
+        (s1 / "points3D.txt").write_text("2 0 0 1 255 255 255 0.5 10 0\n")
 
         out = run_s03_poses(
             sparse_dir=temp_dir / "sparse",
-            total_input_images=2,
+            total_input_images=10,
             output_dir=temp_dir / "out",
         )
         assert out["gate_g3"]["passed"] is True
+        assert out["gate_g3"]["num_components"] == 2
+        assert out["gate_g3"]["largest_component_ratio"] == 0.9
+        assert out["gate_g3"]["discarded_frames"] == 1
         assert (temp_dir / "out" / "poses.json").is_file()
 
 
@@ -247,25 +297,74 @@ class TestStage04Train:
         assert passed_drift is False
         assert max_err_drift >= 0.02
 
-    def test_run_s04_train_gate_evaluation(self, temp_dir):
-        # Test pass with mock PSNR 26.5 dB (>= 24.0)
+    def test_run_s04_train_dependency_injection_success(self, temp_dir):
+        # Pass using dependency injection with MockTrainer
+        mock_trainer = MockTrainer(psnr=26.5)
         out = run_s04_train(
             data_dir=temp_dir,
             output_dir=temp_dir / "train_out",
-            mock_psnr_for_testing=26.5,
+            trainer=mock_trainer,
         )
         assert out["gate_g4"]["passed"] is True
         assert out["gate_g4"]["psnr_db"] == 26.5
+        assert out["gate_g4"]["psnr_warning"] is False
 
-        # Test failure with mock PSNR 21.0 dB (< 24.0)
+    def test_run_s04_train_missing_metric_fails_with_exact_message(self, temp_dir):
+        # Item 10: If no PSNR metric can be found, fail with "metric not found" (never convert to 0.0)
+        mock_trainer = MockTrainer(psnr=None)
         with pytest.raises(GateFailure) as exc:
             run_s04_train(
                 data_dir=temp_dir,
                 output_dir=temp_dir / "train_out",
-                mock_psnr_for_testing=21.0,
+                trainer=mock_trainer,
             )
         assert exc.value.gate == "G4"
-        assert "PSNR" in exc.value.message
+        assert exc.value.message == "metric not found"
+
+    def test_run_s04_train_psnr_warning_mode(self, temp_dir):
+        # Item 10: Make PSNR threshold a warning, not a failure, when train.psnr_gate: warn
+        mock_trainer = MockTrainer(psnr=21.0)
+        out = run_s04_train(
+            data_dir=temp_dir,
+            output_dir=temp_dir / "train_out",
+            trainer=mock_trainer,
+        )
+        assert out["gate_g4"]["passed"] is True
+        assert out["gate_g4"]["psnr_db"] == 21.0
+        assert out["gate_g4"]["psnr_warning"] is True
+
+    def test_run_s04_train_psnr_hard_gate_mode(self, temp_dir):
+        # When train.psnr_gate is 'hard', low PSNR fails Gate G4
+        cfg_file = temp_dir / "hard_config.yaml"
+        cfg_file.write_text("train:\n  psnr_target_db: 24.0\n  psnr_gate: hard\n")
+        mock_trainer = MockTrainer(psnr=21.0)
+        with pytest.raises(GateFailure) as exc:
+            run_s04_train(
+                data_dir=temp_dir,
+                output_dir=temp_dir / "train_out",
+                trainer=mock_trainer,
+                config_path=cfg_file,
+            )
+        assert exc.value.gate == "G4"
+        assert "below threshold" in exc.value.message
+
+    def test_run_s04_train_coordinate_frame_hard_gate(self, temp_dir):
+        # Item 10: Coordinate-frame check stays a hard gate
+        mock_trainer = MockTrainer(psnr=28.0)
+        bad_coord_data = {
+            "colmap_centers": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            "transformed_centers": [[0.0, 0.0, 0.0], [1.05, 0.0, 0.0], [0.0, 1.0, 0.0]], # 5cm error > 1cm
+            "matrix": np.eye(4),
+        }
+        with pytest.raises(GateFailure) as exc:
+            run_s04_train(
+                data_dir=temp_dir,
+                output_dir=temp_dir / "train_out",
+                trainer=mock_trainer,
+                coordinate_test_data=bad_coord_data,
+            )
+        assert exc.value.gate == "G4"
+        assert "Coordinate verification failed" in exc.value.message
 
 
 class TestStage05Export:

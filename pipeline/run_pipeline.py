@@ -30,6 +30,8 @@ from pipeline.stages.s02_frames import run_s02_frames
 from pipeline.stages.s03_poses import run_s03_poses
 from pipeline.stages.s04_train import run_s04_train
 from pipeline.stages.s05_export import run_s05_export, write_synthetic_ply
+from pipeline.trainers.base import MockTrainer
+from pipeline.trainers.splatfacto import SplatfactoTrainer
 
 
 def print_summary_table(
@@ -39,6 +41,14 @@ def print_summary_table(
     total_time_s: float,
 ) -> None:
     """Prints a clean one-screen CLI summary table of the pipeline run."""
+    if report.get("synthetic"):
+        print("\n" + "*" * 78)
+        print("*" + " " * 76 + "*")
+        print("*" + " " * 27 + "! ! ! SYNTHETIC RUN ! ! !" + " " * 24 + "*")
+        print("*" + " " * 9 + "TEST SHORTCUTS / MOCKS WERE USED. NOT A REAL RECONSTRUCTION." + " " * 7 + "*")
+        print("*" + " " * 76 + "*")
+        print("*" * 78)
+
     print("\n" + "=" * 78)
     print("                    NAMMA SPACE PIPELINE EXECUTION SUMMARY")
     print("=" * 78)
@@ -74,7 +84,8 @@ def print_summary_table(
         elif st_name == "s02_frames":
             metric_desc = f"kept={metrics.get('kept_frames', 0)}/{metrics.get('total_candidates', 0)} frames"
         elif st_name == "s03_poses":
-            metric_desc = f"reg={metrics.get('registered_ratio', 0):.1%}, err={metrics.get('mean_reproj_px', 0)}px"
+            reg_ratio = metrics.get('largest_component_ratio', metrics.get('registered_ratio', 0))
+            metric_desc = f"comp={metrics.get('num_components', 1)}, kept={reg_ratio:.1%}, err={metrics.get('mean_reproj_px', 0)}px"
         elif st_name == "s04_train":
             metric_desc = f"PSNR={metrics.get('psnr_db', 0):.1f} dB, coord={metrics.get('coord_verification_max_error_m', 0):.4f}m"
         elif st_name == "s05_export":
@@ -103,8 +114,29 @@ def run_pipeline(
     r_dir = Path(run_dir)
     r_dir.mkdir(parents=True, exist_ok=True)
     report_path = r_dir / "run_report.json"
+    logs_dir = r_dir / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+
+    is_synthetic = bool(
+        allow_test_shortcuts
+        or (mock_sparse_dir is not None)
+        or (mock_psnr is not None)
+        or (mock_ply_path is not None)
+    )
+
+    # Item 8: Refuse test shortcuts unless run directory starts with "test_"
+    if is_synthetic and not r_dir.name.startswith("test_"):
+        raise ValueError(
+            f"Test shortcut flags (--allow-test-shortcuts, --mock-psnr, --mock-sparse-dir, --mock-ply) "
+            f"are strictly refused unless run directory starts with 'test_'. Run directory was: '{r_dir.name}'"
+        )
 
     report = load_run_report(report_path)
+    if is_synthetic:
+        report["synthetic"] = True
+        with open(report_path, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+
     overall_status = "passed"
 
     try:
@@ -127,13 +159,12 @@ def run_pipeline(
             allow_low_frame_count_for_testing=allow_test_shortcuts,
         )
         kept_frames_count = s02_out.get("metrics", {}).get("kept_frames", 0)
+        frames_dir = r_dir / "frames"
 
         # Stage S03: Poses (Gate G3)
         print("\n>>> Running Stage S03: COLMAP Camera Poses & SfM Quality (Gate G3)...")
-        # In local test environments without COLMAP, use mock_sparse_dir if provided or check if COLMAP exists
         sparse_dir = mock_sparse_dir
         if not sparse_dir or not Path(sparse_dir).exists():
-            # Create a minimal local synthetic sparse model for test shortcut mode
             if allow_test_shortcuts:
                 sparse_dir = r_dir / "sparse" / "0"
                 sparse_dir.mkdir(parents=True, exist_ok=True)
@@ -143,11 +174,12 @@ def run_pipeline(
                     img_lines.append(f"{k} 1.0 0.0 0.0 0.0 0.0 0.0 {k*0.05} 1 frame_{k:06d}.jpg\n10 10 1\n")
                 (sparse_dir / "images.txt").write_text("".join(img_lines))
                 (sparse_dir / "points3D.txt").write_text("1 0 0 1 255 255 255 0.5 1 0 2 0\n")
+            elif shutil.which("colmap"):
+                sparse_dir = r_dir / "colmap" / "sparse"
             else:
                 raise RuntimeError(
                     "Stage S03 requires COLMAP reconstruction outputs. "
-                    "Run scripts/smoke_test.sh or notebooks/smoke_test_colab.ipynb on the GPU runner, "
-                    "or provide --mock-sparse-dir."
+                    "Run on a machine with colmap installed, or provide --mock-sparse-dir in a test_ run."
                 )
 
         run_s03_poses(
@@ -155,16 +187,24 @@ def run_pipeline(
             total_input_images=max(kept_frames_count, 2),
             output_dir=r_dir,
             config_path=config_path,
+            image_dir=frames_dir if (frames_dir.is_dir() and shutil.which("colmap")) else None,
+            log_dir=logs_dir,
         )
 
         # Stage S04: Training (Gate G4)
         print("\n>>> Running Stage S04: Gaussian Splat Training & Coordinate Check (Gate G4)...")
-        psnr_val = mock_psnr if mock_psnr is not None else (26.5 if allow_test_shortcuts else None)
+        if is_synthetic:
+            # Dependency injection of MockTrainer for synthetic test runs
+            trainer = MockTrainer(psnr=mock_psnr if mock_psnr is not None else 26.5)
+        else:
+            trainer = SplatfactoTrainer()
+
         run_s04_train(
             data_dir=r_dir,
             output_dir=r_dir,
             config_path=config_path,
-            mock_psnr_for_testing=psnr_val,
+            trainer=trainer,
+            log_dir=logs_dir,
         )
 
         # Stage S05: Export (Gate G5)
@@ -181,6 +221,7 @@ def run_pipeline(
             ply_path=ply_target,
             output_dir=r_dir,
             config_path=config_path,
+            log_dir=logs_dir,
         )
 
     except GateFailure as e:
@@ -212,17 +253,21 @@ def main() -> int:
     parser.add_argument("--mock-ply", default=None, help="Path to existing raw.ply for testing Gate G5")
     args = parser.parse_args()
 
-    success = run_pipeline(
-        video_path=args.video,
-        capture_json_path=args.capture,
-        run_dir=args.run_dir,
-        config_path=args.config,
-        allow_test_shortcuts=args.allow_test_shortcuts,
-        mock_sparse_dir=args.mock_sparse_dir,
-        mock_psnr=args.mock_psnr,
-        mock_ply_path=args.mock_ply,
-    )
-    return 0 if success else 1
+    try:
+        success = run_pipeline(
+            video_path=args.video,
+            capture_json_path=args.capture,
+            run_dir=args.run_dir,
+            config_path=args.config,
+            allow_test_shortcuts=args.allow_test_shortcuts,
+            mock_sparse_dir=args.mock_sparse_dir,
+            mock_psnr=args.mock_psnr,
+            mock_ply_path=args.mock_ply,
+        )
+        return 0 if success else 1
+    except ValueError as ve:
+        print(f"[run_pipeline ERROR] {ve}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
