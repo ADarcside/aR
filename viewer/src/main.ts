@@ -1,0 +1,224 @@
+/**
+ * Namma Space: Viewer Main Orchestrator
+ * Follows SPEC.md Section 7:
+ * - Reads ?scene= from URL (defaults to 'dev' synthetic scene if not specified)
+ * - Fetches manifest.json from configurable base URL and validates schema
+ * - Checks WebGL2, initializes Three.js PerspectiveCamera & SparkSceneRenderer
+ * - Default collision provider is GhostCollisionProvider (with optional GridCollisionProvider toggle)
+ * - FirstPersonMovementController with wall sliding, bounds clamping, 0.15s smoothing, pitch clamping
+ * - Real FPS measurement and performance display
+ * - Offers lite asset fallback when full asset fails
+ * - Permanent "DEV SYNTHETIC SCENE" label when running synthetic dev scene
+ */
+
+import * as THREE from 'three';
+import { SparkSceneRenderer } from './renderer/spark_adapter.js';
+import { GhostCollisionProvider } from './collision/ghost.js';
+import { GridCollisionProvider } from './collision/grid.js';
+import { FirstPersonMovementController } from './controls/movement.js';
+import { VanillaAppUI } from './ui/app_ui.js';
+import {
+  parseSceneParam,
+  fetchAndValidateManifest,
+  loadSceneSplatAsset,
+  fetchAssetWithVerification,
+} from './loader/manifest.js';
+import { ViewerError } from './types.js';
+import type { NavGrid, Asset } from './contracts/types.js';
+
+async function bootstrap() {
+  const canvas = document.getElementById('viewer-canvas') as HTMLCanvasElement;
+  if (!canvas) {
+    throw new Error('Canvas element #viewer-canvas not found');
+  }
+
+  // 1. Scene URL parameter & DEV detection
+  const sceneParam = parseSceneParam() || 'dev';
+  const isDevScene = sceneParam === 'dev' || sceneParam.startsWith('scn_dev');
+
+  // Configurable base URL
+  const baseUrl = (import.meta.env.VITE_PUBLIC_BASE_URL as string) || '';
+
+  // 2. UI Initialization
+  let activeMode: 'Ghost' | 'Grid' = 'Ghost';
+  let ghostProvider: GhostCollisionProvider | null = null;
+  let gridProvider: GridCollisionProvider | null = null;
+  let movementController: FirstPersonMovementController | null = null;
+
+  const ui = new VanillaAppUI({
+    isDevScene,
+    initialMode: 'Ghost',
+    onReset: () => {
+      movementController?.reset();
+    },
+    onModeToggle: () => {
+      if (!gridProvider) {
+        alert('Grid collision data is not available for this scene. Running in Ghost mode.');
+        return;
+      }
+      activeMode = activeMode === 'Ghost' ? 'Grid' : 'Ghost';
+      const provider = activeMode === 'Grid' ? gridProvider : ghostProvider!;
+      movementController?.setCollision(provider);
+      ui.setMode(activeMode);
+    },
+  });
+
+  try {
+    ui.showProgress(0.1);
+
+    // 3. Fetch and Validate Manifest
+    const manifest = await fetchAndValidateManifest(sceneParam, baseUrl);
+    ui.showProgress(0.25);
+
+    // 4. Set up Camera and Renderer
+    const camera = new THREE.PerspectiveCamera(
+      60,
+      window.innerWidth / window.innerHeight,
+      0.01,
+      1000
+    );
+
+    const renderer = new SparkSceneRenderer({
+      canvas,
+      onContextLost: () => {
+        ui.showError('E_WEBGL', 'WebGL context was lost. Please reload the page.');
+      },
+      onContextRestored: () => {
+        console.info('Context restored, re-initializing scene');
+      },
+    });
+
+    // Apply transform at runtime on splat object (never rewriting file per Hard Rule 8)
+    renderer.setWorldFromSplat(manifest.transform.world_from_splat);
+
+    // 5. Collision Providers (Ghost is default)
+    ghostProvider = new GhostCollisionProvider(manifest.bounds);
+
+    // If grid asset is defined in manifest, attempt to load it in background
+    if (manifest.assets.grid && manifest.asset_table[manifest.assets.grid]) {
+      const gridAsset = manifest.asset_table[manifest.assets.grid];
+      fetchAssetWithVerification(gridAsset)
+        .then(buf => {
+          const text = new TextDecoder().decode(buf);
+          const gridData = JSON.parse(text) as NavGrid;
+          gridProvider = new GridCollisionProvider(gridData);
+        })
+        .catch(err => {
+          console.warn('[Viewer] Optional NavGrid could not be loaded:', err);
+        });
+    }
+
+    // 6. Movement Controller
+    movementController = new FirstPersonMovementController({
+      startPose: manifest.start_pose,
+      eyeHeightM: manifest.eye_height_m,
+      collision: ghostProvider,
+    });
+    movementController.attachDomListeners(canvas);
+
+    // Pointer Lock click-to-lock
+    canvas.addEventListener('click', () => {
+      if (document.pointerLockElement !== canvas) {
+        canvas.requestPointerLock();
+      }
+    });
+
+    // 7. Load Scene Asset (with lite fallback support)
+    const loadedAsset = await loadSceneSplatAsset(manifest, {
+      onProgress: p => {
+        // Map 0.25 -> 0.90 for download progress
+        ui.showProgress(0.25 + p * 0.65);
+      },
+      onOfferLite: (error, retryLite) => {
+        ui.showError(error.code, error.message, async () => {
+          try {
+            ui.showProgress(0.5);
+            const liteResult = await retryLite();
+            await renderer.load(
+              { uri: liteResult.asset.uri, sha256: liteResult.asset.sha256 },
+              p => ui.showProgress(0.5 + p * 0.5)
+            );
+            ui.showProgress(1.0);
+          } catch (retryErr: unknown) {
+            const msg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+            ui.showError('E_ASSET', `Failed to load lite asset: ${msg}`);
+          }
+        });
+      },
+    });
+
+    // Pass resolved asset to renderer
+    // Resolve relative URI against scene base URL if needed
+    let assetUri = loadedAsset.asset.uri;
+    if (!assetUri.startsWith('http://') && !assetUri.startsWith('https://') && !assetUri.startsWith('/')) {
+      const sceneDir = sceneParam.replace(/^\/+|\/+$/g, '');
+      const cleanBase = baseUrl.replace(/\/+$/, '');
+      assetUri = cleanBase
+        ? `${cleanBase}/${sceneDir}/${assetUri}`
+        : sceneDir
+        ? `/${sceneDir}/${assetUri}`
+        : `/${assetUri}`;
+    }
+
+    const assetRef: Asset = {
+      ...loadedAsset.asset,
+      uri: assetUri,
+    };
+
+    await renderer.load(assetRef, p => {
+      ui.showProgress(0.9 + p * 0.1);
+    });
+
+    ui.showProgress(1.0);
+
+    // 8. Animation & Render Loop with Real FPS Counter
+    let lastTime = performance.now();
+    let frameCount = 0;
+    let lastFpsUpdate = performance.now();
+
+    const animate = (currentTime: number) => {
+      requestAnimationFrame(animate);
+
+      const dt = Math.max(0, (currentTime - lastTime) / 1000);
+      lastTime = currentTime;
+
+      // Real FPS measurement (measured, never asserted)
+      frameCount++;
+      if (currentTime - lastFpsUpdate >= 500) {
+        const measuredFps = (frameCount * 1000) / (currentTime - lastFpsUpdate);
+        ui.setFps(measuredFps);
+        frameCount = 0;
+        lastFpsUpdate = currentTime;
+      }
+
+      // Update movement physics & camera
+      if (movementController) {
+        movementController.update(dt);
+        const pose = movementController.pose;
+        camera.position.set(pose.x, pose.y, pose.z);
+        camera.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
+      }
+
+      renderer.render(camera);
+    };
+
+    requestAnimationFrame(animate);
+
+    // 9. Window Resize Handling
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.resize(window.innerWidth, window.innerHeight);
+    });
+  } catch (err: unknown) {
+    console.error('[Viewer Error]', err);
+    if (err instanceof ViewerError) {
+      ui.showError(err.code, err.message);
+    } else {
+      const msg = err instanceof Error ? err.message : String(err);
+      ui.showError('E_MANIFEST', `Viewer failed to start: ${msg}`);
+    }
+  }
+}
+
+window.addEventListener('DOMContentLoaded', bootstrap);

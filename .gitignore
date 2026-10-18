@@ -8,6 +8,7 @@ venv/
 dist/
 build/
 *.egg-info/
+viewer/public/dev/
 
 # Rule 10: Forbidden Git artifacts (large media, runs, temp data, databases)
 *.mp4

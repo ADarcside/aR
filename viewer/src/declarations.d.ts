@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 /**
  * Ambient type declarations for three and @sparkjsdev/spark
  * (satisfies Hard Rule 2 by avoiding unapproved/unpinned dependencies)
@@ -29,6 +31,7 @@ declare module 'three' {
     w: number;
     constructor(x?: number, y?: number, z?: number, w?: number);
     setFromEuler(euler: Euler): this;
+    copy(q: Quaternion): this;
   }
 
   export class Matrix4 {
@@ -83,14 +86,27 @@ declare module 'three' {
 }
 
 declare module '@sparkjsdev/spark' {
-  import type { Object3D } from 'three';
+  import type { Object3D, WebGLRenderer } from 'three';
 
-  export class SparkLoader {
-    loadAsync(url: string, onProgress?: (event: ProgressEvent) => void): Promise<Object3D>;
-    parseAsync(data: ArrayBuffer): Promise<Object3D>;
+  export interface SparkRendererOptions {
+    renderer: WebGLRenderer;
+    [key: string]: unknown;
+  }
+
+  export class SparkRenderer extends Object3D {
+    constructor(options: SparkRendererOptions);
+    dispose(): void;
+  }
+
+  export interface SplatMeshOptions {
+    url?: string;
+    fileBytes?: Uint8Array | ArrayBuffer;
+    onProgress?: (event: ProgressEvent) => void;
+    [key: string]: unknown;
   }
 
   export class SplatMesh extends Object3D {
+    constructor(options?: SplatMeshOptions);
     dispose(): void;
   }
 }

@@ -9,7 +9,8 @@
     "build:schemas": "node ../scripts/generate_schemas.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "make:dev-scene": "python ../scripts/make_dev_scene.py"
   },
   "dependencies": {
     "@sparkjsdev/spark": "2.3.1",
