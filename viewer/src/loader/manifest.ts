@@ -34,6 +34,10 @@ export function parseSceneParam(searchOrUrl?: string): string | null {
 }
 
 export function resolveManifestUrl(sceneId: string, baseUrl = ''): string {
+  if (sceneId.startsWith('http://') || sceneId.startsWith('https://')) {
+    return sceneId;
+  }
+
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const cleanScene = sceneId.replace(/^\/+|\/+$/g, '');
 
@@ -41,7 +45,47 @@ export function resolveManifestUrl(sceneId: string, baseUrl = ''): string {
     return cleanBase ? `${cleanBase}/manifest.json` : 'manifest.json';
   }
 
+  if (cleanScene.endsWith('.json')) {
+    return cleanBase ? `${cleanBase}/${cleanScene}` : (sceneId.startsWith('/') ? `/${cleanScene}` : cleanScene);
+  }
+
   return cleanBase ? `${cleanBase}/${cleanScene}/manifest.json` : `${cleanScene}/manifest.json`;
+}
+
+/**
+ * Resolves a relative asset URI against the manifest URL directory.
+ * Absolute http(s) URIs stay as they are.
+ */
+export function resolveAssetUrl(assetUri: string, manifestUrl: string): string {
+  if (assetUri.startsWith('http://') || assetUri.startsWith('https://')) {
+    return assetUri;
+  }
+
+  const isAbsolute = manifestUrl.startsWith('http://') || manifestUrl.startsWith('https://');
+  const base = isAbsolute
+    ? new URL(manifestUrl)
+    : new URL(manifestUrl.startsWith('/') ? manifestUrl : `/${manifestUrl}`, 'http://localhost');
+
+  const resolved = new URL(assetUri, base);
+
+  if (isAbsolute) {
+    return resolved.href;
+  }
+  return resolved.pathname + resolved.search;
+}
+
+/**
+ * Resolves all asset URIs in a manifest asset_table in-place against the manifest URL.
+ */
+export function resolveManifestAssetUris(manifest: SceneManifest, manifestUrl: string): SceneManifest {
+  if (manifest.asset_table) {
+    for (const asset of Object.values(manifest.asset_table)) {
+      if (asset && typeof asset.uri === 'string') {
+        asset.uri = resolveAssetUrl(asset.uri, manifestUrl);
+      }
+    }
+  }
+  return manifest;
 }
 
 export async function fetchAndValidateManifest(
@@ -102,7 +146,9 @@ export async function fetchAndValidateManifest(
     );
   }
 
-  return data as SceneManifest;
+  const manifest = data as SceneManifest;
+  resolveManifestAssetUris(manifest, url);
+  return manifest;
 }
 
 export async function computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
@@ -140,6 +186,16 @@ export async function fetchAssetWithVerification(
     );
   }
 
+  // Defensive check 1: Response Content-Type header is text/html
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('text/html')) {
+    throw new ViewerError(
+      'E_ASSET',
+      `Server returned an HTML page instead of the asset (wrong URL?): "${asset.uri}"`,
+      canFallbackToLite
+    );
+  }
+
   let buffer: ArrayBuffer;
 
   // Stream with progress if body reader is available
@@ -171,6 +227,17 @@ export async function fetchAssetWithVerification(
   } else {
     buffer = await response.arrayBuffer();
     if (onProgress) onProgress(1.0);
+  }
+
+  // Defensive check 2: First bytes look like HTML (<!doctype or <html)
+  const headLength = Math.min(buffer.byteLength, 128);
+  const headText = new TextDecoder().decode(new Uint8Array(buffer, 0, headLength)).trim().toLowerCase();
+  if (headText.startsWith('<!doctype') || headText.startsWith('<html')) {
+    throw new ViewerError(
+      'E_ASSET',
+      `Server returned an HTML page instead of the asset (wrong URL?): "${asset.uri}"`,
+      canFallbackToLite
+    );
   }
 
   // Verify SHA-256 checksum
@@ -218,6 +285,7 @@ export interface LoadSceneOptions {
   preferLite?: boolean;
   onProgress?: (progress: number) => void;
   onOfferLite?: (error: ViewerError, retryLite: () => Promise<LoadedSceneAsset>) => void;
+  manifestUrl?: string;
 }
 
 /**
@@ -227,6 +295,10 @@ export async function loadSceneSplatAsset(
   manifest: SceneManifest,
   options: LoadSceneOptions = {}
 ): Promise<LoadedSceneAsset> {
+  if (options.manifestUrl) {
+    resolveManifestAssetUris(manifest, options.manifestUrl);
+  }
+
   const fullAssetId = manifest.assets.full;
   const liteAssetId = manifest.assets.lite;
   const hasLite = Boolean(liteAssetId && manifest.asset_table[liteAssetId]);

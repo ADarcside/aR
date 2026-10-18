@@ -148,22 +148,9 @@ async function bootstrap() {
       },
     });
 
-    // Pass resolved asset to renderer
-    // Resolve relative URI against scene base URL if needed
-    let assetUri = loadedAsset.asset.uri;
-    if (!assetUri.startsWith('http://') && !assetUri.startsWith('https://') && !assetUri.startsWith('/')) {
-      const sceneDir = sceneParam.replace(/^\/+|\/+$/g, '');
-      const cleanBase = baseUrl.replace(/\/+$/, '');
-      assetUri = cleanBase
-        ? `${cleanBase}/${sceneDir}/${assetUri}`
-        : sceneDir
-        ? `/${sceneDir}/${assetUri}`
-        : `/${assetUri}`;
-    }
-
+    // Pass resolved asset to renderer (URI already resolved inside loader)
     const assetRef = {
       ...loadedAsset.asset,
-      uri: assetUri,
       buffer: loadedAsset.buffer,
     };
 

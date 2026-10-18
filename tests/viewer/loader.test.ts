@@ -11,12 +11,16 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   parseSceneParam,
   resolveManifestUrl,
+  resolveAssetUrl,
+  resolveManifestAssetUris,
   fetchAndValidateManifest,
   fetchAssetWithVerification,
   loadSceneSplatAsset,
@@ -365,4 +369,215 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
     expect(autoResult.buffer.byteLength).toBe(liteData.length);
     expect(liteFetchCount).toBe(1); // Loaded exactly once
   });
+
+  describe('Asset URL Resolution & HTML Response Handling', () => {
+    const originalFetch = globalThis.fetch;
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    it('(a) resolves relative asset URIs to /dev/dev_full.spz when manifest is at /dev/manifest.json, leaving absolute URIs untouched', async () => {
+      const requestedUrls: string[] = [];
+      const dummyBuffer = new Uint8Array([10, 20, 30, 40]);
+      const dummyHash = await computeSha256Hex(dummyBuffer.buffer);
+
+      const mockManifest: SceneManifest = {
+        schema_version: 1,
+        scene_id: 'scn_23devsynthet',
+        space_id: 'spc_23devsynthet',
+        version: 1,
+        created_at: '2026-10-18T00:00:00Z',
+        job_id: 'job_23devsynthet',
+        assets: {
+          full: 'ast_23devsplatfl',
+          lite: 'ast_23devsplatlt',
+        },
+        asset_table: {
+          ast_23devsplatfl: {
+            schema_version: 1,
+            asset_id: 'ast_23devsplatfl',
+            kind: 'splat_full',
+            format: 'spz',
+            uri: 'dev_full.spz',
+            sha256: dummyHash,
+            bytes: dummyBuffer.length,
+          },
+          ast_23devsplatlt: {
+            schema_version: 1,
+            asset_id: 'ast_23devsplatlt',
+            kind: 'splat_lite',
+            format: 'spz',
+            uri: 'https://cdn.nammaspace.org/absolute_lite.spz',
+            sha256: dummyHash,
+            bytes: dummyBuffer.length,
+          },
+        },
+        transform: {
+          world_from_splat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+          scale: 1.0,
+          method: 'floor_ransac+tape_pair',
+          residuals: { floor_rms_m: 0.02, scale_check_error_pct: 1.0 },
+        },
+        start_pose: { x: 0, z: 0, yaw_deg: 0 },
+        eye_height_m: 1.5,
+        bounds: { minX: -5, maxX: 5, minZ: -5, maxZ: 5 },
+      };
+
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+        requestedUrls.push(url);
+        if (url === '/dev/manifest.json') {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => JSON.parse(JSON.stringify(mockManifest)),
+          } as unknown as Response;
+        }
+        if (url === '/dev/dev_full.spz' || url === 'https://cdn.nammaspace.org/absolute_lite.spz') {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-type': 'application/octet-stream' }),
+            arrayBuffer: async () => dummyBuffer.buffer,
+          } as unknown as Response;
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      });
+
+      // Verify standalone helper functions
+      expect(resolveAssetUrl('dev_full.spz', '/dev/manifest.json')).toBe('/dev/dev_full.spz');
+      expect(resolveAssetUrl('https://cdn.nammaspace.org/abs.spz', '/dev/manifest.json')).toBe('https://cdn.nammaspace.org/abs.spz');
+      const cloned = JSON.parse(JSON.stringify(mockManifest)) as SceneManifest;
+      resolveManifestAssetUris(cloned, '/dev/manifest.json');
+      expect(cloned.asset_table.ast_23devsplatfl.uri).toBe('/dev/dev_full.spz');
+
+      // 1. Fetch manifest from /dev/manifest.json
+      const manifest = await fetchAndValidateManifest('/dev/manifest.json');
+
+      // Assert that the relative asset URI was resolved against /dev/
+      expect(manifest.asset_table.ast_23devsplatfl.uri).toBe('/dev/dev_full.spz');
+      // Assert that the absolute URI remained completely untouched
+      expect(manifest.asset_table.ast_23devsplatlt.uri).toBe('https://cdn.nammaspace.org/absolute_lite.spz');
+
+      // 2. Load the full asset through loadSceneSplatAsset
+      const fullLoaded = await loadSceneSplatAsset(manifest);
+      expect(fullLoaded.asset.uri).toBe('/dev/dev_full.spz');
+      expect(requestedUrls).toContain('/dev/dev_full.spz');
+
+      // 3. Load the lite asset through loadSceneSplatAsset
+      const liteLoaded = await loadSceneSplatAsset(manifest, { preferLite: true });
+      expect(liteLoaded.asset.uri).toBe('https://cdn.nammaspace.org/absolute_lite.spz');
+      expect(requestedUrls).toContain('https://cdn.nammaspace.org/absolute_lite.spz');
+    });
+
+    it('(b) throws E_ASSET with clear wrong-URL message when server returns an HTML page with status 200', async () => {
+      const htmlContent = '<!doctype html>\n<html><head><title>Vite SPA</title></head><body><div id="app"></div></body></html>';
+      const htmlBytes = new TextEncoder().encode(htmlContent);
+
+      const asset: Asset = {
+        schema_version: 1,
+        asset_id: 'ast_23devsplatfl',
+        kind: 'splat_full',
+        format: 'spz',
+        uri: '/dev_full.spz',
+        sha256: 'f4915c30afae5d1a67571d6551460997924d765fa476a810c7daa1c70d143704',
+        bytes: 3392,
+      };
+
+      // Case 1: Response header Content-Type is text/html
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+        arrayBuffer: async () => htmlBytes.buffer,
+      } as unknown as Response);
+
+      await expect(fetchAssetWithVerification(asset)).rejects.toSatisfy((err: unknown) => {
+        const vErr = err as ViewerError;
+        return (
+          vErr.code === 'E_ASSET' &&
+          vErr.message.includes('Server returned an HTML page instead of the asset (wrong URL?)') &&
+          vErr.message.includes('/dev_full.spz') &&
+          !vErr.message.includes('checksum mismatch')
+        );
+      });
+
+      // Case 2: Content-Type header missing/octet-stream, but first bytes look like <!doctype html>
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/octet-stream' }),
+        arrayBuffer: async () => htmlBytes.buffer,
+      } as unknown as Response);
+
+      await expect(fetchAssetWithVerification(asset)).rejects.toSatisfy((err: unknown) => {
+        const vErr = err as ViewerError;
+        return (
+          vErr.code === 'E_ASSET' &&
+          vErr.message.includes('Server returned an HTML page instead of the asset (wrong URL?)') &&
+          vErr.message.includes('/dev_full.spz') &&
+          !vErr.message.includes('checksum mismatch')
+        );
+      });
+    });
+
+    it('(c) end-to-end: loads and verifies real full and lite assets from local static HTTP server', async () => {
+      const devDir = path.resolve(__dirname, '../../viewer/public/dev');
+      expect(fs.existsSync(devDir)).toBe(true);
+
+      // Simple local static HTTP server using Node http (no extra dependencies)
+      const server = http.createServer((req, res) => {
+        const reqPath = (req.url || '').split('?')[0].replace(/^\/+/, '');
+        const filePath = path.join(devDir, reqPath);
+        if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+          const ext = path.extname(filePath);
+          const contentType = ext === '.json' ? 'application/json' : 'application/octet-stream';
+          res.writeHead(200, { 'Content-Type': contentType });
+          res.end(fs.readFileSync(filePath));
+        } else {
+          res.writeHead(404, { 'Content-Type': 'text/plain' });
+          res.end('Not Found');
+        }
+      });
+
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address() as AddressInfo;
+      const baseUrl = `http://127.0.0.1:${address.port}`;
+
+      try {
+        // Restore real Node/global fetch so requests go to the running HTTP server
+        globalThis.fetch = originalFetch;
+
+        // 1. Fetch and validate manifest from local static server
+        const manifest = await fetchAndValidateManifest('manifest.json', baseUrl);
+        expect(manifest.schema_version).toBe(1);
+
+        // Verify that asset URIs were resolved to the static server URL
+        const fullAsset = manifest.asset_table[manifest.assets.full];
+        const liteAsset = manifest.asset_table[manifest.assets.lite!];
+        expect(fullAsset.uri).toBe(`${baseUrl}/dev_full.spz`);
+        expect(liteAsset.uri).toBe(`${baseUrl}/dev_lite.spz`);
+
+        // 2. Load full asset and assert real SHA-256 verifies
+        const fullLoaded = await loadSceneSplatAsset(manifest);
+        expect(fullLoaded.isLite).toBe(false);
+        expect(fullLoaded.buffer.byteLength).toBe(fullAsset.bytes);
+        expect(fullLoaded.asset.asset_id).toBe(manifest.assets.full);
+        const computedFullHash = await computeSha256Hex(fullLoaded.buffer);
+        expect(computedFullHash).toBe(fullAsset.sha256);
+
+        // 3. Load lite asset and assert real SHA-256 verifies
+        const liteLoaded = await loadSceneSplatAsset(manifest, { preferLite: true });
+        expect(liteLoaded.isLite).toBe(true);
+        expect(liteLoaded.buffer.byteLength).toBe(liteAsset.bytes);
+        expect(liteLoaded.asset.asset_id).toBe(manifest.assets.lite);
+        const computedLiteHash = await computeSha256Hex(liteLoaded.buffer);
+        expect(computedLiteHash).toBe(liteAsset.sha256);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+  });
 });
+
