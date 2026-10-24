@@ -276,9 +276,9 @@ def run_s05_export(
         # Look for nerfstudio config.yml
         cfg_yml = nerfstudio_config_yml
         if not cfg_yml:
-            found = list(out_dir.glob("**/config.yml"))
+            found = sorted(out_dir.glob("**/config.yml"), key=lambda p: p.stat().st_mtime)
             if found:
-                cfg_yml = found[0]
+                cfg_yml = found[-1]
 
         if cfg_yml and Path(cfg_yml).is_file():
             export_target_dir = p_path.parent

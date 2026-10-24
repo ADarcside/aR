@@ -108,6 +108,33 @@ def execute_ns_train(
     return True, 0, output_sample
 
 
+def latest_nerfstudio_config(output_dir: Union[str, Path]) -> Optional[Path]:
+    """Returns the newest Nerfstudio config.yml under output_dir, or None."""
+    found = sorted(Path(output_dir).glob("**/config.yml"), key=lambda p: p.stat().st_mtime)
+    return found[-1] if found else None
+
+
+def execute_ns_eval(
+    config_yml: Path,
+    metrics_path: Path,
+    log_dir: Path,
+    timeout_s: int = 1800,
+) -> bool:
+    """
+    Runs ns-eval on the held-out frames so S04 has a PSNR to gate on.
+    ns-train does not write metrics.json itself.
+    """
+    log_dir.mkdir(parents=True, exist_ok=True)
+    cmd = ["ns-eval", "--load-config", str(config_yml.resolve()), "--output-path", str(metrics_path.resolve())]
+    print(f"[s04_train] Running ns-eval: {' '.join(cmd)}")
+    with open(log_dir / "ns_eval.log", "w", encoding="utf-8") as lf:
+        res = subprocess.run(cmd, stdout=lf, stderr=subprocess.STDOUT, text=True, timeout=timeout_s, check=False)
+    if res.returncode != 0:
+        print(f"[s04_train] ns-eval failed with return code {res.returncode}. See {log_dir / 'ns_eval.log'}")
+        return False
+    return True
+
+
 def run_s04_train(
     data_dir: Union[str, Path],
     output_dir: Union[str, Path],
@@ -158,6 +185,9 @@ def run_s04_train(
                 message=f"ns-train command failed with code {retcode}. See {logs / 'ns_train.log'}",
                 report_path=report_path,
             )
+        cfg_yml = latest_nerfstudio_config(out_dir)
+        if cfg_yml and shutil.which("ns-eval"):
+            execute_ns_eval(cfg_yml, out_dir / "metrics.json", log_dir=logs)
 
     # 1. PSNR evaluation
     metrics = active_trainer.parse_metrics(output_dir)
