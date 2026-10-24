@@ -238,14 +238,18 @@ class TestStage04Train:
         )
         assert cmd[0] == "ns-train"
         assert cmd[1] == "splatfacto"
-        # Check orientation, centering, and auto-scale are disabled:
-        assert "--pipeline.datamanager.dataparser.orientation-method" in cmd
-        assert "none" in cmd
-        assert "--pipeline.datamanager.dataparser.center-method" in cmd
-        assert "--pipeline.datamanager.dataparser.auto-scale-poses" in cmd
-        assert "False" in cmd
-        assert "--pipeline.model.disable-auto-scale" in cmd
-        assert "True" in cmd
+        # Dataparser options must follow the colmap subcommand
+        ci = cmd.index("colmap")
+        dp = cmd[ci + 1:]
+        assert dp[dp.index("--orientation-method") + 1] == "none"
+        assert dp[dp.index("--center-method") + 1] == "none"
+        assert dp[dp.index("--auto-scale-poses") + 1] == "False"
+        assert dp[dp.index("--images-path") + 1] == "frames"
+        assert dp[dp.index("--colmap-path") + 1] == "colmap/sparse/0"
+        assert dp[dp.index("--eval-interval") + 1] == "8"
+        assert "--max-num-iterations" in cmd[:ci]
+        assert "--pipeline.model.disable-auto-scale" not in cmd
+        assert not any(a.startswith("--pipeline.datamanager.dataparser") for a in cmd)
 
     def test_cuda_oom_detection(self):
         trainer = SplatfactoTrainer()

@@ -36,6 +36,7 @@ def build_colmap_commands(
     camera_model: str = "SIMPLE_RADIAL",
     matcher: str = "exhaustive",
     use_global_mapper: bool = False,
+    sequential_overlap: int = 10,
 ) -> Dict[str, List[str]]:
     """
     Builds the complete set of COLMAP CLI commands.
@@ -69,7 +70,7 @@ def build_colmap_commands(
             "--database_path",
             db,
             "--SequentialMatching.overlap",
-            "10",
+            str(sequential_overlap),
         ]
     else:
         match_cmd = [
@@ -405,6 +406,7 @@ def run_s03_poses(
     min_comp_ratio = float(c_cfg.get("min_largest_component_ratio", 0.8))
     camera_model = str(c_cfg.get("camera_model", "SIMPLE_RADIAL"))
     matcher = str(c_cfg.get("matcher", "exhaustive"))
+    sequential_overlap = int(c_cfg.get("sequential_overlap", 10))
 
     s_dir = Path(sparse_dir)
 
@@ -417,6 +419,7 @@ def run_s03_poses(
             output_path=s_dir,
             camera_model=camera_model,
             matcher=matcher,
+            sequential_overlap=sequential_overlap,
         )
         ok = execute_colmap(cmds, log_dir=logs)
         if not ok:
