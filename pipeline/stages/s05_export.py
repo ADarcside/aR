@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import shutil
 import struct
+import os
 import subprocess
 import sys
 import time
@@ -77,9 +78,13 @@ def execute_ns_export(
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "ns_export.log"
     print(f"[s05_export] Running ns-export: {' '.join(cmd)}")
+    # ns-export imports pymeshlab, which breaks when LD_LIBRARY_PATH points at the
+    # CUDA toolkit env (Qt_5 symbol clash). Splat export needs neither, so drop it.
+    env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
     with open(log_file, "w", encoding="utf-8") as lf:
         res = subprocess.run(
             cmd,
+            env=env,
             stdout=lf,
             stderr=subprocess.STDOUT,
             text=True,
@@ -276,9 +281,9 @@ def run_s05_export(
         # Look for nerfstudio config.yml
         cfg_yml = nerfstudio_config_yml
         if not cfg_yml:
-            found = list(out_dir.glob("**/config.yml"))
+            found = sorted(out_dir.glob("**/config.yml"), key=lambda p: p.stat().st_mtime)
             if found:
-                cfg_yml = found[0]
+                cfg_yml = found[-1]
 
         if cfg_yml and Path(cfg_yml).is_file():
             export_target_dir = p_path.parent

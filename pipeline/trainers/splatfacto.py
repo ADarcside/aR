@@ -25,40 +25,56 @@ class SplatfactoTrainer:
         iterations: int = 30000,
         holdout_every: int = 8,
         experiment_name: str = "splatfacto_run",
+        images_path: str = "frames",
+        colmap_path: str = "colmap/sparse/0",
         **kwargs: Any,
     ) -> List[str]:
         """
         Builds the ns-train splatfacto command.
         Orientation, centering and auto-scale are explicitly disabled to preserve
         the exact COLMAP coordinate frame for Stage S06 alignment.
-        All unverified Nerfstudio CLI flags are marked [U].
+        Flags checked against Nerfstudio 1.1.5 ColmapDataParserConfig.
         """
         data_p = Path(data_dir).resolve()
         out_p = Path(output_dir).resolve()
 
+        # Nerfstudio 1.1.5 layout: ns-train splatfacto [trainer/model opts] colmap [dataparser opts].
+        # Dataparser options go after the `colmap` subcommand, without the --pipeline prefix.
+        # Run dir layout from S02/S03: <run>/frames and <run>/colmap/sparse/0.
         cmd = [
             "ns-train",
             "splatfacto",
-            "--data",
-            str(data_p),
             "--output-dir",
             str(out_p),
             "--experiment-name",
             experiment_name,
             "--max-num-iterations",
-            str(iterations),  # [U]
+            str(iterations),
+            "--vis",
+            "tensorboard",
+            "--viewer.quit-on-train-completion",
+            "True",
+            "colmap",
+            "--data",
+            str(data_p),
+            "--images-path",
+            images_path,
+            "--colmap-path",
+            colmap_path,
+            "--downscale-factor",
+            "1",
             # Turn off coordinate centering and orientation transforms:
-            "--pipeline.datamanager.dataparser.orientation-method",
-            "none",  # [U]
-            "--pipeline.datamanager.dataparser.center-method",
-            "none",  # [U]
-            "--pipeline.datamanager.dataparser.auto-scale-poses",
-            "False",  # [U]
-            "--pipeline.model.disable-auto-scale",
-            "True",  # [U]
+            "--orientation-method",
+            "none",
+            "--center-method",
+            "none",
+            "--auto-scale-poses",
+            "False",
             # Held-out evaluation configuration:
-            "--pipeline.datamanager.dataparser.eval-interval",
-            str(holdout_every),  # [U]
+            "--eval-mode",
+            "interval",
+            "--eval-interval",
+            str(holdout_every),
         ]
 
         return cmd
