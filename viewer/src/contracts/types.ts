@@ -95,7 +95,7 @@ export interface SpatialTransform {
   method: 'floor_ransac+tape_pair';
   residuals: {
     floor_rms_m: number;
-    scale_check_error_pct: number;
+    scale_check_error_pct: number | null;
   };
 }
 

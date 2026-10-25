@@ -165,7 +165,10 @@
               "minimum": 0
             },
             "scale_check_error_pct": {
-              "type": "number",
+              "type": [
+                "number",
+                "null"
+              ],
               "minimum": 0
             }
           },

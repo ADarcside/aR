@@ -343,3 +343,38 @@ def fail_gate(
         )
 
     raise GateFailure(gate=gate, stage=stage, measured=measured, threshold=threshold, message=message)
+
+
+def derive_ids(
+    capture_id: Optional[str] = None,
+    space_id: Optional[str] = None,
+) -> Tuple[str, str, str, str, str]:
+    """
+    Derives (scene_id, space_id, job_id, full_asset_id, lite_asset_id).
+    All IDs follow prefix + 12 lowercase RFC 4648 base32 characters [a-z2-7].
+    """
+    body = None
+    if capture_id and capture_id.startswith("cap_") and len(capture_id) == 16:
+        candidate = capture_id[4:].lower()
+        if re.match(r"^[a-z2-7]{12}$", candidate):
+            body = candidate
+
+    if not body:
+        seed = capture_id or "default_seed"
+        digest = hashlib.sha256(seed.encode("utf-8")).digest()
+        import base64
+        b32 = base64.b32encode(digest).decode("ascii").lower()
+        # Filter to RFC 4648 base32 characters [a-z2-7]
+        clean = "".join(c for c in b32 if ('a' <= c <= 'z') or ('2' <= c <= '7'))
+        body = (clean + "222222222222")[:12]
+
+    scene_id = f"scn_{body}"
+    if space_id and space_id.startswith("spc_") and len(space_id) == 16 and re.match(r"^[a-z2-7]{12}$", space_id[4:].lower()):
+        derived_space_id = space_id
+    else:
+        derived_space_id = f"spc_{body}"
+    job_id = f"job_{body}"
+    full_asset_id = f"ast_{body[:10]}fl"
+    lite_asset_id = f"ast_{body[:10]}lt"
+    return scene_id, derived_space_id, job_id, full_asset_id, lite_asset_id
+
