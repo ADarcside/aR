@@ -139,7 +139,7 @@ def test_s06_recovers_floor_scale_and_origin_with_tape(synthetic_run):
     tr = run_s06_normalize(run, run / "capture.json")
     m = world_matrix(tr)
     assert tr["scale_method"] == "tape_pair"
-    assert tr["metrics"]["colmap_world_flip"] is True
+    assert tr["metrics"]["colmap_frame"] in ("dataparser+flip", "flip_only")  # identity dataparser here
     assert tr["scale"] / nz.COLMAP_WORLD_FLIP[0, 0] == pytest.approx(TRUE_SCALE, rel=0.01)
     assert tr["residuals"]["floor_rms_m"] < 0.01
     assert tr["residuals"]["scale_check_error_pct"] < 1.0

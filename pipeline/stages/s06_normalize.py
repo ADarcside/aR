@@ -112,9 +112,12 @@ def run_s06_normalize(
     sparse_xyz = np.asarray([p["xyz"] for p in parse_points3D_txt(sparse / "points3D.txt").values()])
     if len(sparse_xyz) < 100:
         fail(len(sparse_xyz), ">= 100 COLMAP points", "points3D.txt missing or too small")
-    t_dp, s_dp, flipped, frame_err = nz.choose_colmap_frame(json.loads(dp_path.read_text()), sparse_xyz, xyz[opacity >= 0.5])
-    if frame_err > 0.1:
-        fail(frame_err, "<= 0.1", "COLMAP points do not line up with the splat; cannot map poses into the splat frame")
+    t_dp, s_dp, frame_name, frame_errs = nz.choose_colmap_frame(json.loads(dp_path.read_text()), sparse_xyz, xyz[opacity >= 0.5])
+    frame_err = frame_errs[frame_name]
+    other_err = min(v for k, v in frame_errs.items() if k != frame_name)
+    if frame_err > 0.02 or frame_err > 0.5 * other_err:
+        fail(frame_errs, "best <= 0.02 and clearly better than the alternative",
+             "COLMAP points do not line up with the splat; cannot map poses into the splat frame")
     centers_c, ups_c, _ = nz.camera_centers_and_ups(images)
     centers = nz.colmap_to_splat_points(centers_c, t_dp, s_dp)
     up = nz.colmap_to_splat_dirs(ups_c, t_dp).mean(axis=0)
@@ -200,8 +203,8 @@ def run_s06_normalize(
         "floor_band_points": floor["band_count"],
         "scale_check_error_pct": None if scale_check_error_pct is None else round(scale_check_error_pct, 3),
         "origin": origin_source,
-        "colmap_world_flip": flipped,
-        "colmap_to_splat_mismatch": round(frame_err, 4),
+        "colmap_frame": frame_name,
+        "colmap_to_splat_mismatch": {k: round(v, 5) for k, v in frame_errs.items()},
         "camera_height_median_m": round(float(np.median(world_cams[:, 1])), 3),
         "gaussians_in": int(len(data)),
         **clean_stats,

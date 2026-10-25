@@ -101,26 +101,6 @@ def dataparser_matrix(dp: Dict[str, Any], flip: bool = False) -> Tuple[np.ndarra
     return t, float(dp.get("scale", 1.0))
 
 
-def frame_mismatch(mapped_sparse: np.ndarray, splat_xyz: np.ndarray) -> float:
-    """Distance between per-axis 10/50/90th percentiles, relative to the splat extent."""
-    q = [10, 50, 90]
-    a = np.percentile(mapped_sparse, q, axis=0)
-    b = np.percentile(splat_xyz, q, axis=0)
-    extent = np.linalg.norm(np.percentile(splat_xyz, 90, axis=0) - np.percentile(splat_xyz, 10, axis=0))
-    return float(np.abs(a - b).max() / max(extent, 1e-9))
-
-
-def choose_colmap_frame(dp: Dict[str, Any], sparse_xyz: np.ndarray, splat_xyz: np.ndarray) -> Tuple[np.ndarray, float, bool, float]:
-    """Picks the COLMAP->splat mapping (with or without the world flip) that matches the trained splat."""
-    best = None
-    for flip in (True, False):
-        t, s = dataparser_matrix(dp, flip)
-        err = frame_mismatch(colmap_to_splat_points(sparse_xyz, t, s), splat_xyz)
-        if best is None or err < best[3]:
-            best = (t, s, flip, err)
-    return best
-
-
 def colmap_to_splat_points(p: np.ndarray, t: np.ndarray, s: float) -> np.ndarray:
     return s * (p @ t[:, :3].T + t[:, 3])
 
@@ -128,6 +108,48 @@ def colmap_to_splat_points(p: np.ndarray, t: np.ndarray, s: float) -> np.ndarray
 def colmap_to_splat_dirs(d: np.ndarray, t: np.ndarray) -> np.ndarray:
     out = d @ t[:, :3].T
     return out / np.linalg.norm(out, axis=-1, keepdims=True)
+
+
+def frame_mismatch(mapped_sparse: np.ndarray, splat_xyz: np.ndarray, n_sparse: int = 1500, n_splat: int = 40000) -> float:
+    """
+    Median nearest-splat distance of the mapped COLMAP points, relative to the splat extent.
+    Splatfacto starts from the SfM points, so the right mapping puts most of them on a Gaussian.
+    """
+    rng = np.random.default_rng(0)
+    a = mapped_sparse[rng.choice(len(mapped_sparse), min(n_sparse, len(mapped_sparse)), replace=False)]
+    b = splat_xyz[rng.choice(len(splat_xyz), min(n_splat, len(splat_xyz)), replace=False)]
+    best = np.full(len(a), np.inf)
+    for i in range(0, len(b), 4000):
+        chunk = b[i:i + 4000]
+        d2 = ((a[:, None, :] - chunk[None, :, :]) ** 2).sum(axis=2)
+        best = np.minimum(best, d2.min(axis=1))
+    extent = np.linalg.norm(np.percentile(splat_xyz, 95, axis=0) - np.percentile(splat_xyz, 5, axis=0))
+    return float(np.median(np.sqrt(best)) / max(extent, 1e-9))
+
+
+def choose_colmap_frame(dp: Dict[str, Any], sparse_xyz: np.ndarray, splat_xyz: np.ndarray) -> Tuple[np.ndarray, float, str, Dict[str, float]]:
+    """
+    Picks the COLMAP->splat mapping that matches the trained splat: Nerfstudio's dataparser
+    transform with or without the COLMAP world flip, or (if an exporter undid the dataparser
+    transform) the flip alone or the raw COLMAP frame.
+    """
+    ident = {"transform": np.eye(4)[:3].tolist(), "scale": 1.0}
+    candidates = {
+        "dataparser+flip": dataparser_matrix(dp, True),
+        "dataparser": dataparser_matrix(dp, False),
+        "flip_only": dataparser_matrix(ident, True),
+        "colmap_raw": dataparser_matrix(ident, False),
+    }
+    # Drop candidates that are the same mapping (e.g. an identity dataparser transform)
+    unique: Dict[str, Tuple[np.ndarray, float]] = {}
+    for k, (t, s) in candidates.items():
+        if not any(np.allclose(t, t2) and np.isclose(s, s2) for t2, s2 in unique.values()):
+            unique[k] = (t, s)
+    candidates = unique
+    errs = {k: frame_mismatch(colmap_to_splat_points(sparse_xyz, t, s), splat_xyz) for k, (t, s) in candidates.items()}
+    name = min(errs, key=errs.get)
+    t, s = candidates[name]
+    return t, s, name, errs
 
 
 # ---------------------------------------------------------------- floor
