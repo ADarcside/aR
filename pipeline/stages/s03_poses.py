@@ -412,6 +412,8 @@ def run_s03_poses(
 
     # Real Executor: If colmap is installed and image_dir is given, run colmap
     if image_dir and Path(image_dir).is_dir() and shutil.which("colmap"):
+        # colmap mapper refuses an output_path that does not exist yet
+        s_dir.mkdir(parents=True, exist_ok=True)
         db_path = out_dir / "colmap.db"
         cmds = build_colmap_commands(
             database_path=db_path,

@@ -192,6 +192,11 @@ def run_pipeline(
             return True
 
         frames_dir = r_dir / "frames"
+        # When S02 ran in an earlier invocation, count its kept frames so G3's ratio is real
+        if kept_frames_count == 0 and frames_dir.is_dir():
+            kept_frames_count = sum(
+                1 for p in frames_dir.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png")
+            )
 
         # Stage S03: Poses (Gate G3)
         if "s03" in selected_stages:
