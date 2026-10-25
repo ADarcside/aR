@@ -407,6 +407,9 @@ def run_s03_poses(
     camera_model = str(c_cfg.get("camera_model", "SIMPLE_RADIAL"))
     matcher = str(c_cfg.get("matcher", "exhaustive"))
     sequential_overlap = int(c_cfg.get("sequential_overlap", 10))
+    # "global" = COLMAP 4.x global_mapper (GLOMAP), much faster than incremental on 400+ frames
+    use_global_mapper = str(c_cfg.get("mapper", "incremental")).lower() == "global"
+    colmap_timeout_s = int(c_cfg.get("timeout_s", 1800))
 
     s_dir = Path(sparse_dir)
 
@@ -422,8 +425,9 @@ def run_s03_poses(
             camera_model=camera_model,
             matcher=matcher,
             sequential_overlap=sequential_overlap,
+            use_global_mapper=use_global_mapper,
         )
-        ok = execute_colmap(cmds, log_dir=logs)
+        ok = execute_colmap(cmds, log_dir=logs, timeout_s=colmap_timeout_s)
         if not ok:
             fail_gate(
                 gate="G3",
