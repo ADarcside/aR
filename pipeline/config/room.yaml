@@ -1,4 +1,4 @@
-# Namma Space - Large room configuration (13 min walkthrough, 400-600 frames)
+# Namma Space - Large room configuration (8-15 min walkthrough, 400-600 frames)
 # Use: --config pipeline/config/room.yaml
 # Hash of this file is recorded in every run_report.json
 
@@ -17,8 +17,8 @@ colmap:
   camera_model: SIMPLE_RADIAL
   mapper: global          # global (COLMAP 4.x global_mapper) or incremental
   timeout_s: 7200         # per COLMAP command
-  matcher: sequential
-  sequential_overlap: 20
+  matcher: exhaustive      # table test: 466 frames matched in ~5 min on the A4000; robust to revisited walls
+  sequential_overlap: 20   # used only if matcher: sequential
   min_registered_ratio: 0.95
   max_reproj_px: 1.0
   min_largest_component_ratio: 0.8
