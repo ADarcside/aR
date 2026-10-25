@@ -261,6 +261,7 @@ def cleanup_mask(
     scale_outlier_multiple: float,
     room_box_pad_m: float,
     room_box: Optional[Dict[str, float]] = None,
+    room_height_m: Optional[float] = None,
 ) -> Tuple[np.ndarray, Dict[str, int]]:
     """Keep mask: opacity, scale outliers, and outside the room box + pad (world metres)."""
     idx = {n: i for i, n in enumerate(names)}
@@ -273,10 +274,13 @@ def cleanup_mask(
     if room_box is None:
         lo = np.percentile(world_xyz[keep_op], 0.5, axis=0)
         hi = np.percentile(world_xyz[keep_op], 99.5, axis=0)
-        lo[1] = min(lo[1], 0.0)
         room_box = {"min": lo.tolist(), "max": hi.tolist()}
-    lo = np.asarray(room_box["min"]) - room_box_pad_m
-    hi = np.asarray(room_box["max"]) + room_box_pad_m
+    lo = np.asarray(room_box["min"], dtype=np.float64) - room_box_pad_m
+    hi = np.asarray(room_box["max"], dtype=np.float64) + room_box_pad_m
+    # Nothing real sits under the floor: keep only a thin band below y=0
+    lo[1] = -0.1
+    if room_height_m:
+        hi[1] = min(hi[1], room_height_m + room_box_pad_m)
     keep_box = np.all((world_xyz >= lo) & (world_xyz <= hi), axis=1)
 
     keep = keep_op & keep_sc & keep_box

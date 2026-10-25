@@ -67,6 +67,10 @@ def write_ply_subset(src_ply: Path, dst_ply: Path, data: np.ndarray, keep: np.nd
         f.write(kept.tobytes())
 
 
+def metrics_scale_is_approx(scale_method: str) -> bool:
+    return scale_method.startswith("camera_height_prior")
+
+
 def run_s06_normalize(
     run_dir: Union[str, Path],
     capture_json_path: Optional[Union[str, Path]] = None,
@@ -186,6 +190,7 @@ def run_s06_normalize(
         min_opacity=float(n_cfg.get("min_opacity", 0.05)),
         scale_outlier_multiple=float(n_cfg.get("scale_outlier_multiple", 6.0)),
         room_box_pad_m=float(n_cfg.get("room_box_pad_m", 0.3)),
+        room_height_m=(capture.get("room_dims_m") or {}).get("height") if not metrics_scale_is_approx(scale_method) else None,
     )
     clean_path = r_dir / CLEAN_PLY_NAME
     write_ply_subset(ply_path, clean_path, data, keep)
@@ -197,7 +202,7 @@ def run_s06_normalize(
         "clean_ply": str(clean_path),
         "scale": scale,
         "scale_method": scale_method,
-        "approximate_scale": scale_method.startswith("camera_height_prior"),
+        "approximate_scale": metrics_scale_is_approx(scale_method),
         "floor_rms_m": round(floor_rms_m, 4),
         "floor_inliers": floor["inlier_count"],
         "floor_band_points": floor["band_count"],
