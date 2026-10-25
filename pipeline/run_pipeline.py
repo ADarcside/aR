@@ -29,6 +29,7 @@ from pipeline.stages.s01_validate import run_s01_validate
 from pipeline.stages.s02_frames import run_s02_frames
 from pipeline.stages.s03_poses import run_s03_poses
 from pipeline.stages.s04_train import run_s04_train
+from pipeline.stages.s06_normalize import run_s06_normalize
 from pipeline.stages.s05_export import run_s05_export, write_synthetic_ply
 from pipeline.trainers.base import MockTrainer
 from pipeline.trainers.splatfacto import SplatfactoTrainer
@@ -65,6 +66,7 @@ def print_summary_table(
         ("s03_poses", "G3"),
         ("s04_train", "G4"),
         ("s05_export", "G5"),
+        ("s06_normalize", "G6"),
     ]
 
     stages_data = report.get("stages", {})
@@ -90,6 +92,9 @@ def print_summary_table(
             metric_desc = f"PSNR={metrics.get('psnr_db', 0):.1f} dB, coord={metrics.get('coord_verification_max_error_m', 0):.4f}m"
         elif st_name == "s05_export":
             metric_desc = f"gaussians={metrics.get('num_gaussians', 0):,}, size={metrics.get('file_size_mb', 0)}MB"
+        elif st_name == "s06_normalize":
+            approx = " approx" if metrics.get("approximate_scale") else ""
+            metric_desc = f"floor={metrics.get('floor_rms_m', 0) * 100:.1f}cm, scale={metrics.get('scale', 0):.3f}{approx}"
 
         print(f" {st_name:<14} | {gate:<4} | {status:<9} | {dur_str:<8} | {metric_desc:<30}")
 
@@ -108,6 +113,7 @@ def run_pipeline(
     stop_after: Optional[str] = None,
     stages: Optional[Union[str, List[str]]] = None,
     max_width: Optional[int] = None,
+    scale_override: Optional[float] = None,
 ) -> bool:
     """
     Runs stages S01 through S05 in sequence (or up to stop_after / stages).
@@ -121,7 +127,7 @@ def run_pipeline(
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     # Resolve stage filter
-    ordered_stages = ["s01", "s02", "s03", "s04", "s05"]
+    ordered_stages = ["s01", "s02", "s03", "s04", "s05", "s06"]
     if stages:
         if isinstance(stages, str):
             selected_stages = set(s.strip().lower() for s in stages.split(",") if s.strip())
@@ -143,6 +149,10 @@ def run_pipeline(
         or (mock_psnr is not None)
         or (mock_ply_path is not None)
     )
+
+    # S06 needs a real splat, COLMAP model and Nerfstudio transforms; synthetic runs stop at S05 unless asked
+    if is_synthetic and not stages:
+        selected_stages.discard("s06")
 
     # Item 8: Refuse test shortcuts unless run directory starts with "test_"
     if is_synthetic and not r_dir.name.startswith("test_"):
@@ -275,6 +285,16 @@ def run_pipeline(
                 log_dir=logs_dir,
             )
 
+        # Stage S06: Normalize (Gate G6)
+        if "s06" in selected_stages:
+            print("\n>>> Running Stage S06: Floor Alignment, Scale & Cleanup (Gate G6)...")
+            run_s06_normalize(
+                run_dir=r_dir,
+                capture_json_path=capture_json_path,
+                config_path=config_path,
+                scale_override=scale_override,
+            )
+
     except GateFailure as e:
         overall_status = f"failed (Gate {e.gate})"
         report = load_run_report(report_path)
@@ -302,8 +322,9 @@ def main() -> int:
     parser.add_argument("--mock-sparse-dir", default=None, help="Path to existing COLMAP sparse model")
     parser.add_argument("--mock-psnr", type=float, default=None, help="Mock PSNR value for testing Gate G4")
     parser.add_argument("--mock-ply", default=None, help="Path to existing raw.ply for testing Gate G5")
-    parser.add_argument("--stop-after", choices=["s01", "s02", "s03", "s04", "s05"], default=None, help="Stop pipeline after stage (e.g. s02)")
+    parser.add_argument("--stop-after", choices=["s01", "s02", "s03", "s04", "s05", "s06"], default=None, help="Stop pipeline after stage (e.g. s02)")
     parser.add_argument("--stages", default=None, help="Comma-separated stages to run (e.g. s01,s02)")
+    parser.add_argument("--scale", type=float, default=None, help="S06 manual scale override (metres per splat unit)")
     parser.add_argument("--max-width", type=int, default=None, help="Optionally downscale kept frames to max_width (e.g. 1600)")
     args = parser.parse_args()
 
@@ -320,6 +341,7 @@ def main() -> int:
             stop_after=args.stop_after,
             stages=args.stages,
             max_width=args.max_width,
+            scale_override=args.scale,
         )
         return 0 if success else 1
     except ValueError as ve:
