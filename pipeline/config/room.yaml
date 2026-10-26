@@ -1,4 +1,4 @@
-# Namma Space - Large room configuration (8-15 min walkthrough, 400-600 frames)
+# Namma Space - Large room configuration (8-20 min walkthrough, 600-800 frames)
 # Use: --config pipeline/config/room.yaml
 # Hash of this file is recorded in every run_report.json
 
@@ -10,8 +10,8 @@ frames:
   candidate_fps: 4
   blur_factor: 0.6
   keep_min: 150
-  keep_max: 600
-  keep_target: [400, 600]
+  keep_max: 800
+  keep_target: [600, 800]   # long walkthroughs: more views, better quality
 
 colmap:
   camera_model: SIMPLE_RADIAL
