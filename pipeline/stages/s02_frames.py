@@ -63,6 +63,11 @@ def extract_candidate_frames(
     out_dir = Path(extract_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    candidates = sorted(out_dir.glob("cand_*.jpg"))
+    if candidates:
+        print(f"[s02_frames] Found {len(candidates)} existing candidate frames in {out_dir}, reusing...")
+        return candidates
+
     pattern = str(out_dir / "cand_%06d.jpg")
     cmd = [
         "ffmpeg",
@@ -112,13 +117,11 @@ def filter_frames(
     # Compute sharpness for all candidates
     frame_records: List[Dict[str, Any]] = []
     sharpness_scores: List[float] = []
-    loaded_images: List[Optional[np.ndarray]] = []
 
     for idx, path in enumerate(candidate_paths):
         img = cv2.imread(str(path))
         if img is None:
             sharpness_scores.append(0.0)
-            loaded_images.append(None)
             frame_records.append({
                 "index": idx,
                 "candidate_path": str(path),
@@ -130,7 +133,6 @@ def filter_frames(
 
         score = compute_laplacian_sharpness(img)
         sharpness_scores.append(score)
-        loaded_images.append(img)
         frame_records.append({
             "index": idx,
             "candidate_path": str(path),
@@ -146,7 +148,7 @@ def filter_frames(
     # Pass 1: Sharpness thresholding
     pass1_indices: List[int] = []
     for idx in range(total):
-        if loaded_images[idx] is None:
+        if sharpness_scores[idx] <= 0.0:
             continue
         if sharpness_scores[idx] < sharpness_threshold:
             frame_records[idx]["drop_reason"] = "blurry"
@@ -158,7 +160,9 @@ def filter_frames(
     prev_img: Optional[np.ndarray] = None
 
     for idx in pass1_indices:
-        curr_img = loaded_images[idx]
+        curr_img = cv2.imread(str(candidate_paths[idx]))
+        if curr_img is None:
+            continue
         if prev_img is None:
             pass2_indices.append(idx)
             prev_img = curr_img
