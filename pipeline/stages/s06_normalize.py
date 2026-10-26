@@ -340,6 +340,21 @@ def run_s06_normalize(
     }
     (r_dir / "transform.json").write_text(json.dumps(transform, indent=2))
 
+    # Small sample of the raw splat (splat frame) + cameras, so S06 can be tuned off the GPU machine
+    rng = np.random.default_rng(0)
+    pick = np.flatnonzero(opacity >= 0.05)
+    pick = rng.choice(pick, min(400_000, len(pick)), replace=False)
+    np.savez_compressed(
+        r_dir / "s06_sample.npz",
+        xyz=xyz[pick].astype(np.float32),
+        opacity=opacity[pick].astype(np.float16),
+        log_scales=data[pick][:, [idx["scale_0"], idx["scale_1"], idx["scale_2"]]].astype(np.float16),
+        f_dc=data[pick][:, [idx["f_dc_0"], idx["f_dc_1"], idx["f_dc_2"]]].astype(np.float16),
+        cameras=centers.astype(np.float32),
+        up=up.astype(np.float32),
+        world_from_splat=m.astype(np.float64),
+    )
+
     errors: List[str] = []
     if floor_rms_m > max_rms:
         errors.append(f"Floor RMS {floor_rms_m:.4f} m > {max_rms} m")
