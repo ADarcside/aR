@@ -143,7 +143,9 @@ def run_s06_normalize(
 
     # Scale and origin
     capture = json.loads(Path(capture_json_path).read_text()) if capture_json_path else {}
-    dims = capture.get("room_dims_m")
+    # room_dims_mode: walls (scale from ceiling + wall crop/bounds), scale (ceiling scale only), off
+    dims_mode = str(n_cfg.get("room_dims_mode", "walls"))
+    dims = capture.get("room_dims_m") if dims_mode in ("walls", "scale") else None
     area_w = nz.gaussian_area_weights(data, names)
     h_all = xyz @ n + d
     surface = opacity >= 0.1
@@ -217,7 +219,7 @@ def run_s06_normalize(
     # Walls: only when the scale is real, so the measured length/width mean something in this frame
     room_box: Optional[Dict[str, Any]] = None
     walls_xz: Optional[Dict[str, Dict[str, float]]] = None
-    if dims and not metrics_scale_is_approx(scale_method):
+    if dims and dims_mode == "walls" and not metrics_scale_is_approx(scale_method):
         world_xyz = nz.apply(m, xyz)
         height_m = float(dims["height"])
         mid = surface & (world_xyz[:, 1] > 0.3) & (world_xyz[:, 1] < height_m - 0.3)

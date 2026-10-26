@@ -38,6 +38,7 @@ normalize:
   scale_outlier_multiple: 6.0
   scale_outlier_min_m: 1.0     # only drop a big Gaussian if it is also over this size: plain floors/ceilings use large ones
   room_dims_warn_pct: 5.0      # warn when wall-to-wall distance disagrees with capture room_dims_m
+  room_dims_mode: off          # walls | scale | off. Off until the K-720 debug views confirm ceiling/walls (26 Oct: wall crop cut real room)
   room_box_pad_m: 0.15         # with room_dims_m the box is wall-to-wall, so keep the pad tight
 
 compress:
