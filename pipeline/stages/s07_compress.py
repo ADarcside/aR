@@ -112,7 +112,7 @@ def convert_ply_to_spz(
     spz_path: Path,
     spz_version: int = DEFAULT_SPZ_VERSION,
     tool_version: str = SPLAT_TRANSFORM_VERSION,
-    timeout_s: int = 600,
+    timeout_s: int = 2 * 3600,
 ) -> None:
     """
     Invokes @playcanvas/splat-transform CLI via npx to convert PLY to SPZ.

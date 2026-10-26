@@ -57,7 +57,7 @@ def validate_with_ts_validator(manifest_path: Path) -> Tuple[bool, Optional[str]
     )
     cmd = ["npx", "-y", "tsx@4.19.2", "-e", js_code]  # pinned (Hard Rule 2)
     try:
-        res = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, timeout=30)
+        res = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, timeout=600)
         if res.returncode == 0 and "TS_VALIDATOR_OK" in res.stdout:
             return True, None
         return False, res.stderr or res.stdout

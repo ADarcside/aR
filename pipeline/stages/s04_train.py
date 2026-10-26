@@ -80,7 +80,7 @@ def verify_coordinate_frame(
 def execute_ns_train(
     cmd: List[str],
     log_dir: Path,
-    timeout_s: int = 7200,
+    timeout_s: int = 6 * 3600,
 ) -> Tuple[bool, int, str]:
     """
     Executes ns-train CLI command logging stdout/stderr to runs/<id>/logs/ns_train.log.
@@ -118,7 +118,7 @@ def execute_ns_eval(
     config_yml: Path,
     metrics_path: Path,
     log_dir: Path,
-    timeout_s: int = 1800,
+    timeout_s: int = 3 * 3600,
 ) -> bool:
     """
     Runs ns-eval on the held-out frames so S04 has a PSNR to gate on.

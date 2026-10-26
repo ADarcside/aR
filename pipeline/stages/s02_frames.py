@@ -77,7 +77,7 @@ def extract_candidate_frames(
     ]
 
     try:
-        subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=120)
+        subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=4 * 3600)
     except subprocess.CalledProcessError as e:
         raise RuntimeError(f"ffmpeg frame extraction failed: {e.stderr}")
     except FileNotFoundError:
