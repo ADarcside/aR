@@ -71,7 +71,7 @@ def measured_room_points_world(rng):
         add(np.c_[rng.uniform(-2, 2, 3000), rng.uniform(0, 2.8, 3000), np.full(3000, z)], 0.03)
     for x0 in (-1.95, 1.05):  # top bunks at 1.7 m, small textured Gaussians
         add(np.c_[rng.uniform(x0, x0 + 0.9, 6000), np.full(6000, 1.7), rng.uniform(-2.5, -0.5, 6000)], 0.01)
-    add(np.c_[rng.uniform(2.3, 3.5, 800), rng.uniform(0.3, 2.5, 800), rng.uniform(-3, 3, 800)], 0.05)
+    add(np.c_[rng.uniform(2.9, 3.9, 800), rng.uniform(0.3, 2.5, 800), rng.uniform(-3, 3, 800)], 0.05)
     pts = np.vstack(parts) @ rot.T
     return pts, np.concatenate(sizes)
 
