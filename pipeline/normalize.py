@@ -317,31 +317,34 @@ def gaussian_area_weights(data: np.ndarray, names: List[str]) -> np.ndarray:
     return sigmoid(data[:, idx["opacity"]].astype(np.float64)) * np.exp(s[:, 1] + s[:, 2])
 
 
-def ceiling_height(h: np.ndarray, w: np.ndarray, h_min: float, bin_size: float, min_peak_fraction: float = 0.3) -> Optional[float]:
+def ceiling_height(
+    h: np.ndarray, w: np.ndarray, h_lo: float, h_hi: float, bin_size: float, min_peak_fraction: float = 0.3,
+) -> Tuple[Optional[float], List[float]]:
     """
-    Height of the ceiling above the floor (same units as h): the highest strong layer of
-    horizontal surface above h_min (the cameras). Top bunks and shelves are lower layers;
-    floaters are spread out and never form a strong layer.
+    Height of the ceiling above the floor (same units as h), searched in [h_lo, h_hi]: the
+    highest strong layer of horizontal surface. The window comes from the plausible camera
+    height, which keeps out top bunks (just above the cameras) and floaters far overhead.
+    Returns (height or None, all strong layer heights found).
     """
-    sel = h > h_min
+    sel = (h > h_lo) & (h < h_hi)
     if sel.sum() < 100:
-        return None
+        return None, []
     hs, ws = h[sel], w[sel]
-    hi = float(np.percentile(hs, 99.9))
-    edges = np.arange(h_min, hi + bin_size, bin_size)
+    edges = np.arange(h_lo, h_hi + bin_size, bin_size)
     if len(edges) < 4:
-        return None
+        return None, []
     hist, _ = np.histogram(hs, bins=edges, weights=ws)
     hist = np.convolve(hist, [0.25, 0.5, 0.25], mode="same")
     strong = hist >= min_peak_fraction * hist.max()
     peaks = [i for i in range(len(hist)) if strong[i] and hist[i] >= hist[max(i - 1, 0)] and hist[i] >= hist[min(i + 1, len(hist) - 1)]]
     if not peaks:
-        return None
+        return None, []
+    layers = [float((edges[i] + edges[i + 1]) / 2) for i in peaks]
     top = peaks[-1]
     near = (hs >= edges[max(top - 1, 0)]) & (hs < edges[min(top + 2, len(edges) - 1)])
     order = np.argsort(hs[near])
     cw = np.cumsum(ws[near][order])
-    return float(hs[near][order][np.searchsorted(cw, cw[-1] / 2)])
+    return float(hs[near][order][np.searchsorted(cw, cw[-1] / 2)]), layers
 
 
 def _peakiness(v: np.ndarray, w: np.ndarray, bin_m: float) -> float:

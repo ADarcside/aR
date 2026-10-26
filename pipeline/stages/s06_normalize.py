@@ -150,10 +150,15 @@ def run_s06_normalize(
     room_metrics: Dict[str, Any] = {}
     ceiling_su: Optional[float] = None
     if dims:
-        ceiling_su = nz.ceiling_height(
+        # The camera was held 0.9-1.9 m above the floor, so the ceiling sits within
+        # height/1.9 .. height/0.9 camera heights
+        cam_su = float(np.median(cam_heights))
+        ratio_lo, ratio_hi = float(dims["height"]) / 1.9, float(dims["height"]) / 0.9
+        ceiling_su, layers = nz.ceiling_height(
             h_all[surface], area_w[surface],
-            h_min=1.05 * float(np.percentile(cam_heights, 90)), bin_size=floor["threshold"],
+            h_lo=ratio_lo * cam_su, h_hi=ratio_hi * cam_su, bin_size=floor["threshold"],
         )
+        room_metrics["ceiling_layers_in_camera_heights"] = [round(v / cam_su, 3) for v in layers]
         if ceiling_su:
             implied_cam_m = float(dims["height"]) / ceiling_su * float(np.median(cam_heights))
             room_metrics["ceiling_implied_camera_height_m"] = round(implied_cam_m, 3)
