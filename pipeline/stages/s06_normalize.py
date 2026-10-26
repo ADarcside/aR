@@ -247,7 +247,11 @@ def run_s06_normalize(
             })
             if any(v is None or v > float(n_cfg.get("room_dims_warn_pct", 5.0)) for v in check.values()):
                 room_metrics["room_dims_warning"] = "measured wall-to-wall distance differs from room_dims_m; check the scale"
-            room_box = {"min": [walls_xz[0]["lo"], 0.0, walls_xz[2]["lo"]], "max": [walls_xz[0]["hi"], height_m, walls_xz[2]["hi"]]}
+            # Crop to whichever is wider, the wall peaks or the measured-size window, so a
+            # cupboard face mistaken for a wall never cuts real room off
+            def outer(ax: int) -> List[float]:
+                return [min(walls_xz[ax]["lo"], walls_xz[ax]["window_lo"]), max(walls_xz[ax]["hi"], walls_xz[ax]["window_hi"])]
+            room_box = {"min": [outer(0)[0], 0.0, outer(2)[0]], "max": [outer(0)[1], height_m, outer(2)[1]]}
 
     floor_rms_m = floor["rms"] * scale
     world_xyz = nz.apply(m, xyz)

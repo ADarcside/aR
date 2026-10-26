@@ -378,7 +378,8 @@ def locate_walls(v: np.ndarray, w: np.ndarray, length_m: float, bin_m: float = 0
     n = int(round(length_m / bin_m))
     if n >= len(hist):
         lo_edge = float(edges[0])
-        return {"lo": lo_edge, "hi": lo_edge + length_m, "measured": float("nan")}
+        return {"lo": lo_edge, "hi": lo_edge + length_m, "measured": float("nan"),
+                "window_lo": lo_edge, "window_hi": lo_edge + length_m}
     csum = np.concatenate([[0.0], np.cumsum(hist)])
     win = csum[n + 1:] - csum[:len(csum) - n - 1]
     start = int(np.argmax(win))
@@ -388,7 +389,8 @@ def locate_walls(v: np.ndarray, w: np.ndarray, length_m: float, bin_m: float = 0
     b0, b1 = max(start + n - k, 0), min(start + n + k + 1, len(hist))
     lo = float(edges[a0 + int(np.argmax(smooth[a0:a1]))] + bin_m / 2)
     hi = float(edges[b0 + int(np.argmax(smooth[b0:b1]))] + bin_m / 2)
-    return {"lo": lo, "hi": hi, "measured": hi - lo}
+    return {"lo": lo, "hi": hi, "measured": hi - lo,
+            "window_lo": float(edges[start]), "window_hi": float(edges[start] + length_m)}
 
 
 def yaw_rotation(a: float) -> np.ndarray:
