@@ -225,6 +225,19 @@ def ransac_floor(
     }
 
 
+def surface_layers(h: np.ndarray, w: np.ndarray, bin_size: float, min_peak_fraction: float = 0.3) -> List[float]:
+    """Heights of the strong horizontal layers (area-weighted histogram peaks), lowest first."""
+    lo, hi = np.percentile(h, 0.5), np.percentile(h, 99.5)
+    edges = np.arange(lo, hi + bin_size, bin_size)
+    if len(edges) < 4:
+        return []
+    hist, _ = np.histogram(h, bins=edges, weights=w)
+    hist = np.convolve(hist, [0.25, 0.5, 0.25], mode="same")
+    strong = hist >= min_peak_fraction * hist.max()
+    return [float((edges[i] + edges[i + 1]) / 2) for i in range(len(hist))
+            if strong[i] and hist[i] >= hist[max(i - 1, 0)] and hist[i] >= hist[min(i + 1, len(hist) - 1)]]
+
+
 def rotation_to_y_up(n: np.ndarray, floor_pts: np.ndarray) -> np.ndarray:
     """Rotation R (rows = world X, Y, Z axes in splat frame) with n -> +Y and the dominant floor axis -> +X."""
     y = n / np.linalg.norm(n)
@@ -355,8 +368,11 @@ def _peakiness(v: np.ndarray, w: np.ndarray, bin_m: float) -> float:
     return float((hist ** 2).sum() / max(hist.sum(), 1e-12) ** 2)
 
 
-def wall_yaw(xz: np.ndarray, w: np.ndarray, max_deg: float = 15.0, step_deg: float = 0.5, bin_m: float = 0.02) -> float:
-    """Yaw (radians, about +Y) that lines walls up with the X and Z axes: walls become the sharpest histogram peaks."""
+def wall_yaw(xz: np.ndarray, w: np.ndarray, max_deg: float = 45.0, step_deg: float = 0.5, bin_m: float = 0.02) -> float:
+    """
+    Yaw (radians, about +Y) that lines walls up with the X and Z axes: walls become the sharpest
+    histogram peaks. +-45 degrees covers every wall direction (walls repeat every 90 degrees).
+    """
     best, best_a = -1.0, 0.0
     for a in np.radians(np.arange(-max_deg, max_deg + 1e-9, step_deg)):
         c, s = np.cos(a), np.sin(a)

@@ -60,7 +60,10 @@ def measured_room_points_world(rng):
         parts.append(p)
         sizes.append(np.full(len(p), size))
 
-    add(np.c_[rng.uniform(-2, 2, 3000), rng.normal(0, 0.004, 3000), rng.uniform(-3, 3, 3000)], 0.3)
+    # Plain floor: few large Gaussians. Lower-bunk mattresses at 0.45 m: many small ones.
+    add(np.c_[rng.uniform(-2, 2, 1200), rng.normal(0, 0.004, 1200), rng.uniform(-3, 3, 1200)], 0.3)
+    for x0 in (-1.95, 1.05):
+        add(np.c_[rng.uniform(x0, x0 + 0.9, 8000), rng.normal(0.45, 0.004, 8000), rng.uniform(-2.5, -0.5, 8000)], 0.01)
     add(np.c_[rng.uniform(-2, 2, 3000), np.full(3000, 2.8), rng.uniform(-3, 3, 3000)], 0.15)
     for x in (-2, 2):
         add(np.c_[np.full(4000, x), rng.uniform(0, 2.8, 4000), rng.uniform(-3, 3, 4000)], 0.03)
@@ -214,7 +217,10 @@ def test_s06_fails_when_tape_required(synthetic_run, tmp_path):
 
 
 def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
-    """SYNTHETIC: no tape marks; room_dims_m sets the scale from the ceiling and the walls bound the room."""
+    """
+    SYNTHETIC: no tape marks; room_dims_m sets the scale from the ceiling and the walls bound the room.
+    The floor must be the plain floor, not the more numerous lower-bunk mattress Gaussians.
+    """
     pts, sizes = measured_room_points_world(np.random.default_rng(2))
     run, _, _ = build_run(tmp_path, pts, sizes, cam_radius=(0.4, 2.0))
     (run / "marks_2d.json").unlink()

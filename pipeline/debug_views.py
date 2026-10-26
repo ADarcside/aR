@@ -130,13 +130,29 @@ def main(argv: Optional[list] = None) -> int:
     overlays(img, top, 0, 2)
     cv2.imwrite(str(out / "topdown_density.png"), img)
 
-    y_lo, y_hi = -0.5, max(ceiling + 1.0, 3.5)
+    y_lo = float(max(np.percentile(xyz[:, 1], 0.5) - 0.5, -6.0))
+    y_hi = float(min(np.percentile(xyz[:, 1], 99.5) + 0.5, 10.0))
     for ax, name in ((0, "x"), (2, "z")):
         cv = Canvas((lo[ax], hi[ax]), (y_lo, y_hi), flip_v=True)
         img = density_image(cv, xyz[:, ax], xyz[:, 1], area)
         cv.grid(img, name, "y")
         overlays(img, cv, ax, 1)
         cv2.imwrite(str(out / f"side_{name}.png"), img)
+
+    # Height profile: surface area at each height (floor, mattresses, tables, ceiling show as peaks)
+    edges = np.arange(y_lo, y_hi + 0.02, 0.02)
+    hist, _ = np.histogram(xyz[:, 1], bins=edges, weights=area)
+    hist = np.log1p(hist / max(np.percentile(hist[hist > 0], 50), 1e-12)) if (hist > 0).any() else hist
+    h_img, w_img = len(hist), 600
+    img = np.zeros((h_img, w_img, 3), dtype=np.uint8)
+    top_v = max(hist.max(), 1e-12)
+    for i, v in enumerate(hist):
+        cv2.line(img, (0, h_img - 1 - i), (int(v / top_v * (w_img - 80)), h_img - 1 - i), (80, 180, 255), 1)
+    for yv in range(int(np.ceil(y_lo)), int(np.floor(y_hi)) + 1):
+        r = h_img - 1 - int((yv - y_lo) / 0.02)
+        cv2.line(img, (0, r), (w_img - 1, r), (255, 255, 255) if yv == 0 else (90, 90, 90), 1)
+        cv2.putText(img, f"y={yv}", (w_img - 70, r - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+    cv2.imwrite(str(out / "height_profile.png"), img)
 
     print(f"[debug_views] wrote {sorted(p.name for p in out.glob('*.png'))} to {out}")
     return 0

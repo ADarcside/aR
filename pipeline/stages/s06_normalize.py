@@ -132,6 +132,22 @@ def run_s06_normalize(
 
     # Floor
     solid = xyz[opacity >= 0.5]
+    floor_metrics: Dict[str, Any] = {}
+    if str(n_cfg.get("floor_mode", "lowest_layer")) == "lowest_layer":
+        # Bunk mattresses and tables are many small textured Gaussians; a plain floor is a few large
+        # ones. Weight by surface area and take the lowest strong layer, then fit the plane there.
+        surf = opacity >= 0.3
+        h_up = xyz[surf] @ up
+        w_up = nz.gaussian_area_weights(data[surf], names)
+        ext = float(np.percentile(h_up, 90) - np.percentile(h_up, 2)) / 0.88
+        layers = nz.surface_layers(h_up, w_up, bin_size=0.01 * ext)
+        if layers:
+            h_solid = solid @ up
+            near = np.abs(h_solid - layers[0]) < 0.05 * ext
+            if near.sum() >= 200:
+                solid = solid[near]
+            floor_metrics = {"floor_layer": "lowest_area_layer",
+                             "surface_layers_rel": [round((v - layers[0]) / ext, 3) for v in layers[:8]]}
     try:
         floor = nz.ransac_floor(solid, up, band)
     except ValueError as e:
@@ -300,6 +316,7 @@ def run_s06_normalize(
         "camera_height_median_m": round(float(np.median(world_cams[:, 1])), 3),
         "gaussians_in": int(len(data)),
         **clean_stats,
+        **floor_metrics,
         **room_metrics,
         "bounds_xz": bounds_xz,
     }
