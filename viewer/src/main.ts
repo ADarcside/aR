@@ -88,6 +88,10 @@ async function bootstrap() {
       },
     });
 
+    // Size the drawing buffer to the window now; otherwise it stays at the 300x150 canvas default
+    // and is stretched by CSS until the first window resize (blurry, blocky render)
+    renderer.resize(window.innerWidth, window.innerHeight);
+
     // Apply transform at runtime on splat object (never rewriting file per Hard Rule 8)
     renderer.setWorldFromSplat(manifest.transform.world_from_splat);
 

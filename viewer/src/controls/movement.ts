@@ -17,6 +17,10 @@ import type { Pose2D } from '../contracts/types.js';
 export const WALK_SPEED = 1.4;
 export const SPRINT_SPEED = 2.5;
 export const MAX_DT = 0.05;
+/** Q/E change camera height (m/s), kept between MIN_EYE_M and MAX_EYE_M above the floor */
+export const VERTICAL_SPEED = 0.8;
+export const MIN_EYE_M = 0.3;
+export const MAX_EYE_M = 3.0;
 export const SMOOTHING_TIME_S = 0.15;
 export const MAX_PITCH_RAD = (85 * Math.PI) / 180;
 
@@ -91,6 +95,9 @@ export class FirstPersonMovementController implements MovementController {
   };
 
   private _cleanupFns: (() => void)[] = [];
+  private _rise = false;
+  private _sink = false;
+  private _heightOffset = 0;
 
   constructor(options: MovementControllerOptions) {
     this._startPose = options.startPose;
@@ -136,11 +143,14 @@ export class FirstPersonMovementController implements MovementController {
     this._keys.left = false;
     this._keys.right = false;
     this._keys.sprint = false;
+    this._rise = false;
+    this._sink = false;
   }
 
   reset(): void {
     this.clearKeys();
     this._currentSpeed = 0;
+    this._heightOffset = 0;
     this._pose = {
       x: this._startPose.x,
       y: this._eyeHeight,
@@ -173,6 +183,12 @@ export class FirstPersonMovementController implements MovementController {
       case 'ShiftRight':
         this._keys.sprint = true;
         break;
+      case 'KeyE':
+        this._rise = true;
+        break;
+      case 'KeyQ':
+        this._sink = true;
+        break;
       case 'KeyR':
         this.reset();
         break;
@@ -200,6 +216,12 @@ export class FirstPersonMovementController implements MovementController {
       case 'ShiftLeft':
       case 'ShiftRight':
         this._keys.sprint = false;
+        break;
+      case 'KeyE':
+        this._rise = false;
+        break;
+      case 'KeyQ':
+        this._sink = false;
         break;
     }
   }
@@ -319,7 +341,10 @@ export class FirstPersonMovementController implements MovementController {
     this._pose.x = clamped.x;
     this._pose.z = clamped.z;
 
-    // Camera Y is strictly locked to eye_height_m
-    this._pose.y = this._eyeHeight;
+    // Camera Y is eye_height_m plus the Q/E offset, kept within [MIN_EYE_M, MAX_EYE_M]
+    const vertical = (this._rise ? 1 : 0) - (this._sink ? 1 : 0);
+    this._heightOffset += vertical * VERTICAL_SPEED * effectiveDt;
+    this._heightOffset = Math.max(MIN_EYE_M - this._eyeHeight, Math.min(MAX_EYE_M - this._eyeHeight, this._heightOffset));
+    this._pose.y = this._eyeHeight + this._heightOffset;
   }
 }
