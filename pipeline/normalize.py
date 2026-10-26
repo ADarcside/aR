@@ -168,6 +168,7 @@ def ransac_floor(
     max_tilt_deg: float = 25.0,
     iterations: int = 600,
     seed: int = 0,
+    thresh: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     RANSAC floor plane among points in the bottom band along `up`.
@@ -175,13 +176,15 @@ def ransac_floor(
     """
     up = up / np.linalg.norm(up)
     h = points @ up
-    lo, hi = np.percentile(h, 1), np.percentile(h, 99)
-    extent = max(hi - lo, 1e-9)
+    lo_rob, hi_rob = float(np.percentile(h, 2)), float(np.percentile(h, 90))
+    extent = max((hi_rob - lo_rob) / 0.88, 1e-9)
+    lo = lo_rob
     band = (h >= lo - 0.05 * extent) & (h <= lo + band_fraction * extent)
     cand = points[band]
     if len(cand) < 50:
         raise ValueError(f"Too few floor candidates ({len(cand)}) in the bottom band")
-    thresh = 0.01 * extent
+    if thresh is None:
+        thresh = 0.01 * extent
     cos_max = np.cos(np.radians(max_tilt_deg))
     rng = np.random.default_rng(seed)
 
