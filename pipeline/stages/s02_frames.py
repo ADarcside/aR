@@ -63,8 +63,10 @@ def extract_candidate_frames(
     out_dir = Path(extract_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    # Reuse only a finished extraction: a run killed mid-ffmpeg leaves a partial set
+    done_marker = out_dir / ".extraction_complete"
     candidates = sorted(out_dir.glob("cand_*.jpg"))
-    if candidates:
+    if candidates and done_marker.is_file():
         print(f"[s02_frames] Found {len(candidates)} existing candidate frames in {out_dir}, reusing...")
         return candidates
 
@@ -91,6 +93,7 @@ def extract_candidate_frames(
     candidates = sorted(out_dir.glob("cand_*.jpg"))
     if not candidates:
         raise RuntimeError(f"ffmpeg extracted 0 frames from '{video}'")
+    done_marker.write_text(str(len(candidates)))
 
     return candidates
 

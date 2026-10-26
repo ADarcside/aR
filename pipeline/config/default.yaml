@@ -34,6 +34,8 @@ normalize:
   max_scale_error_pct: 2.0
   min_opacity: 0.05
   scale_outlier_multiple: 6.0
+  scale_outlier_min_m: 1.0     # only drop a big Gaussian if it is also over this size: plain floors/ceilings use large ones
+  room_dims_warn_pct: 5.0      # warn when wall-to-wall distance disagrees with capture room_dims_m
   room_box_pad_m: 0.3
 
 compress:

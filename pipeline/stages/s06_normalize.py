@@ -2,7 +2,10 @@
 Namma Space: Pipeline Stage S06 - Normalize and clean (Gate G6)
 SPEC Section 6 (S6):
 - world_from_splat: right-handed, +Y up, metres, floor at y=0
-- Floor RANSAC on the bottom height band; scale from the 2.000 m tape pair, checked by the 1.000 m pair
+- Floor RANSAC on the bottom height band; scale from the 2.000 m tape pair, checked by the 1.000 m pair,
+  else from the measured ceiling height (capture room_dims_m), checked against the measured length/width
+- With a measured room size the walls are found, yaw is snapped to them, and cleanup + viewer bounds
+  stop at the walls
 - Cleanup removes Gaussians only (opacity, scale outliers, outside room box + pad); never rotates the PLY
 - Gate G6: floor RMS <= max_floor_rms_m and scale check error <= max_scale_error_pct
 Inputs found in the run dir: newest exported PLY, colmap/sparse/0/*.txt,
@@ -140,6 +143,25 @@ def run_s06_normalize(
 
     # Scale and origin
     capture = json.loads(Path(capture_json_path).read_text()) if capture_json_path else {}
+    dims = capture.get("room_dims_m")
+    area_w = nz.gaussian_area_weights(data, names)
+    h_all = xyz @ n + d
+    surface = opacity >= 0.1
+    room_metrics: Dict[str, Any] = {}
+    ceiling_su: Optional[float] = None
+    if dims:
+        ceiling_su = nz.ceiling_height(
+            h_all[surface], area_w[surface],
+            h_min=1.05 * float(np.percentile(cam_heights, 90)), bin_size=floor["threshold"],
+        )
+        if ceiling_su:
+            implied_cam_m = float(dims["height"]) / ceiling_su * float(np.median(cam_heights))
+            room_metrics["ceiling_implied_camera_height_m"] = round(implied_cam_m, 3)
+            if not 0.8 <= implied_cam_m <= 2.0:
+                room_metrics["ceiling_rejected"] = "implied camera height outside 0.8-2.0 m"
+                ceiling_su = None
+        else:
+            room_metrics["ceiling_rejected"] = "no ceiling layer found above the cameras"
     pairs = capture.get("scale_pairs", [])
     marks_file = Path(marks_path) if marks_path else r_dir / "marks_2d.json"
     marks_world: Dict[str, np.ndarray] = {}
@@ -166,6 +188,9 @@ def run_s06_normalize(
             scale_check_error_pct = float(abs(measured - check_pair["distance_m"]) / check_pair["distance_m"] * 100)
     elif scale_override:
         scale, scale_method = float(scale_override), "manual_override"
+    elif ceiling_su:
+        scale = float(dims["height"]) / ceiling_su
+        scale_method = "room_height_ceiling"
     else:
         if require_tape:
             fail("no tape marks", "marks_2d.json with the scale pair", "normalize.require_tape is set but no tape marks were given")
@@ -182,6 +207,42 @@ def run_s06_normalize(
         origin = c - (c @ n + d) * n
         origin_source = "median camera position on floor"
     m = nz.build_world_from_splat(r, scale, origin)
+    world_cams = nz.apply(m, centers)
+
+    # Walls: only when the scale is real, so the measured length/width mean something in this frame
+    room_box: Optional[Dict[str, Any]] = None
+    walls_xz: Optional[Dict[str, Dict[str, float]]] = None
+    if dims and not metrics_scale_is_approx(scale_method):
+        world_xyz = nz.apply(m, xyz)
+        height_m = float(dims["height"])
+        mid = surface & (world_xyz[:, 1] > 0.3) & (world_xyz[:, 1] < height_m - 0.3)
+        sub = np.flatnonzero(mid)
+        if len(sub) > 300_000:
+            sub = np.random.default_rng(0).choice(sub, 300_000, replace=False)
+        if len(sub) >= 1000:
+            yaw = nz.wall_yaw(world_xyz[sub][:, [0, 2]], area_w[sub])
+            r = nz.yaw_rotation(yaw) @ r
+            m = nz.build_world_from_splat(r, scale, origin)
+            world_cams = nz.apply(m, centers)
+            wv = nz.apply(m, xyz[sub])
+            spread = np.percentile(world_cams, 95, axis=0) - np.percentile(world_cams, 5, axis=0)
+            length_axis = 0 if spread[0] >= spread[2] else 2
+            dim_of = {length_axis: float(dims["length"]), 2 - length_axis: float(dims["width"])}
+            walls_xz = {ax: nz.locate_walls(wv[:, ax], area_w[sub], dim_of[ax]) for ax in (0, 2)}
+            check = {}
+            for ax, key in ((length_axis, "length"), (2 - length_axis, "width")):
+                meas = walls_xz[ax]["measured"]
+                check[key] = None if not np.isfinite(meas) else round(abs(meas - dim_of[ax]) / dim_of[ax] * 100, 2)
+            room_metrics.update({
+                "wall_yaw_deg": round(float(np.degrees(yaw)), 2),
+                "length_axis": "x" if length_axis == 0 else "z",
+                "walls_x": [round(walls_xz[0]["lo"], 3), round(walls_xz[0]["hi"], 3)],
+                "walls_z": [round(walls_xz[2]["lo"], 3), round(walls_xz[2]["hi"], 3)],
+                "room_dims_check_pct": check,
+            })
+            if any(v is None or v > float(n_cfg.get("room_dims_warn_pct", 5.0)) for v in check.values()):
+                room_metrics["room_dims_warning"] = "measured wall-to-wall distance differs from room_dims_m; check the scale"
+            room_box = {"min": [walls_xz[0]["lo"], 0.0, walls_xz[2]["lo"]], "max": [walls_xz[0]["hi"], height_m, walls_xz[2]["hi"]]}
 
     floor_rms_m = floor["rms"] * scale
     world_xyz = nz.apply(m, xyz)
@@ -190,13 +251,28 @@ def run_s06_normalize(
         min_opacity=float(n_cfg.get("min_opacity", 0.05)),
         scale_outlier_multiple=float(n_cfg.get("scale_outlier_multiple", 6.0)),
         room_box_pad_m=float(n_cfg.get("room_box_pad_m", 0.3)),
-        room_height_m=(capture.get("room_dims_m") or {}).get("height") if not metrics_scale_is_approx(scale_method) else None,
+        room_box=room_box,
+        room_height_m=(dims or {}).get("height") if not metrics_scale_is_approx(scale_method) else None,
+        world_scale=scale,
+        scale_outlier_min_m=float(n_cfg.get("scale_outlier_min_m", 1.0)),
     )
     clean_path = r_dir / CLEAN_PLY_NAME
     write_ply_subset(ply_path, clean_path, data, keep)
 
-    world_cams = nz.apply(m, centers)
     kept_world = world_xyz[keep]
+    if walls_xz:
+        inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
+        bounds_xz = {
+            "minX": round(walls_xz[0]["lo"] + inset, 3), "maxX": round(walls_xz[0]["hi"] - inset, 3),
+            "minZ": round(walls_xz[2]["lo"] + inset, 3), "maxZ": round(walls_xz[2]["hi"] - inset, 3),
+        }
+    else:
+        bounds_xz = {
+            "minX": round(float(np.percentile(kept_world[:, 0], 1)), 3),
+            "maxX": round(float(np.percentile(kept_world[:, 0], 99)), 3),
+            "minZ": round(float(np.percentile(kept_world[:, 2], 1)), 3),
+            "maxZ": round(float(np.percentile(kept_world[:, 2], 99)), 3),
+        }
     metrics = {
         "input_ply": str(ply_path),
         "clean_ply": str(clean_path),
@@ -213,12 +289,8 @@ def run_s06_normalize(
         "camera_height_median_m": round(float(np.median(world_cams[:, 1])), 3),
         "gaussians_in": int(len(data)),
         **clean_stats,
-        "bounds_xz": {
-            "minX": round(float(np.percentile(kept_world[:, 0], 1)), 3),
-            "maxX": round(float(np.percentile(kept_world[:, 0], 99)), 3),
-            "minZ": round(float(np.percentile(kept_world[:, 2], 1)), 3),
-            "maxZ": round(float(np.percentile(kept_world[:, 2], 99)), 3),
-        },
+        **room_metrics,
+        "bounds_xz": bounds_xz,
     }
 
     transform = {

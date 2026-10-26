@@ -7,6 +7,8 @@ Builds world_from_splat: right-handed, +Y up, metres, floor at y=0.
 - Floor: RANSAC plane on Gaussians in the bottom height band, normal near up.
 - Scale: tape pair (marks_2d.json triangulated with COLMAP poses), else a manual
   override, else a labelled camera-height prior (approximate).
+- Measured room size (capture room_dims_m): scale from the ceiling height, yaw snapped to
+  the walls, and the walls located so cleanup and viewer bounds stop at the real room.
 - Yaw: dominant floor axis along +X. Origin: tape mark A on the floor if present,
   else the median camera position dropped onto the floor.
 Per Hard Rule 8 the PLY is never rotated or scaled; cleanup only removes Gaussians.
@@ -265,14 +267,22 @@ def cleanup_mask(
     room_box_pad_m: float,
     room_box: Optional[Dict[str, float]] = None,
     room_height_m: Optional[float] = None,
+    world_scale: float = 1.0,
+    scale_outlier_min_m: float = 0.0,
 ) -> Tuple[np.ndarray, Dict[str, int]]:
-    """Keep mask: opacity, scale outliers, and outside the room box + pad (world metres)."""
+    """
+    Keep mask: opacity, scale outliers, and outside the room box + pad (world metres).
+    A scale outlier must be both scale_outlier_multiple x the median size and larger than
+    scale_outlier_min_m in world metres: plain floors, ceilings and walls are drawn with a few
+    large Gaussians, and dropping them leaves black holes.
+    """
     idx = {n: i for i, n in enumerate(names)}
     opacity = sigmoid(data[:, idx["opacity"]])
     max_scale = np.exp(data[:, [idx["scale_0"], idx["scale_1"], idx["scale_2"]]]).max(axis=1)
 
     keep_op = opacity >= min_opacity
-    keep_sc = max_scale <= scale_outlier_multiple * np.median(max_scale)
+    size_limit = max(scale_outlier_multiple * float(np.median(max_scale)), scale_outlier_min_m / world_scale)
+    keep_sc = max_scale <= size_limit
 
     if room_box is None:
         lo = np.percentile(world_xyz[keep_op], 0.5, axis=0)
@@ -296,3 +306,89 @@ def cleanup_mask(
         "room_box_max": [round(float(v), 3) for v in hi],
     }
     return keep, stats
+
+
+# ---------------------------------------------------------------- measured room
+
+def gaussian_area_weights(data: np.ndarray, names: List[str]) -> np.ndarray:
+    """Opacity x footprint (two largest axes): sums approximate surface area, so plain surfaces drawn with few large Gaussians still count."""
+    idx = {n: i for i, n in enumerate(names)}
+    s = np.sort(data[:, [idx["scale_0"], idx["scale_1"], idx["scale_2"]]].astype(np.float64), axis=1)
+    return sigmoid(data[:, idx["opacity"]].astype(np.float64)) * np.exp(s[:, 1] + s[:, 2])
+
+
+def ceiling_height(h: np.ndarray, w: np.ndarray, h_min: float, bin_size: float, min_peak_fraction: float = 0.3) -> Optional[float]:
+    """
+    Height of the ceiling above the floor (same units as h): the highest strong layer of
+    horizontal surface above h_min (the cameras). Top bunks and shelves are lower layers;
+    floaters are spread out and never form a strong layer.
+    """
+    sel = h > h_min
+    if sel.sum() < 100:
+        return None
+    hs, ws = h[sel], w[sel]
+    hi = float(np.percentile(hs, 99.9))
+    edges = np.arange(h_min, hi + bin_size, bin_size)
+    if len(edges) < 4:
+        return None
+    hist, _ = np.histogram(hs, bins=edges, weights=ws)
+    hist = np.convolve(hist, [0.25, 0.5, 0.25], mode="same")
+    strong = hist >= min_peak_fraction * hist.max()
+    peaks = [i for i in range(len(hist)) if strong[i] and hist[i] >= hist[max(i - 1, 0)] and hist[i] >= hist[min(i + 1, len(hist) - 1)]]
+    if not peaks:
+        return None
+    top = peaks[-1]
+    near = (hs >= edges[max(top - 1, 0)]) & (hs < edges[min(top + 2, len(edges) - 1)])
+    order = np.argsort(hs[near])
+    cw = np.cumsum(ws[near][order])
+    return float(hs[near][order][np.searchsorted(cw, cw[-1] / 2)])
+
+
+def _peakiness(v: np.ndarray, w: np.ndarray, bin_m: float) -> float:
+    edges = np.arange(v.min(), v.max() + bin_m, bin_m)
+    if len(edges) < 2:
+        return 0.0
+    hist, _ = np.histogram(v, bins=edges, weights=w)
+    return float((hist ** 2).sum() / max(hist.sum(), 1e-12) ** 2)
+
+
+def wall_yaw(xz: np.ndarray, w: np.ndarray, max_deg: float = 15.0, step_deg: float = 0.5, bin_m: float = 0.02) -> float:
+    """Yaw (radians, about +Y) that lines walls up with the X and Z axes: walls become the sharpest histogram peaks."""
+    best, best_a = -1.0, 0.0
+    for a in np.radians(np.arange(-max_deg, max_deg + 1e-9, step_deg)):
+        c, s = np.cos(a), np.sin(a)
+        x = xz[:, 0] * c + xz[:, 1] * s
+        z = -xz[:, 0] * s + xz[:, 1] * c
+        score = _peakiness(x, w, bin_m) + _peakiness(z, w, bin_m)
+        if score > best:
+            best, best_a = score, float(a)
+    return best_a
+
+
+def locate_walls(v: np.ndarray, w: np.ndarray, length_m: float, bin_m: float = 0.02, search_m: float = 0.3) -> Dict[str, float]:
+    """
+    Walls along one axis (metres) for a room of known length: the window of that length with the
+    most surface in it, then the strongest peak near each end. 'measured' is the peak-to-peak distance.
+    """
+    edges = np.arange(v.min() - bin_m, v.max() + 2 * bin_m, bin_m)
+    hist, _ = np.histogram(v, bins=edges, weights=w)
+    n = int(round(length_m / bin_m))
+    if n >= len(hist):
+        lo_edge = float(edges[0])
+        return {"lo": lo_edge, "hi": lo_edge + length_m, "measured": float("nan")}
+    csum = np.concatenate([[0.0], np.cumsum(hist)])
+    win = csum[n + 1:] - csum[:len(csum) - n - 1]
+    start = int(np.argmax(win))
+    k = int(round(search_m / bin_m))
+    smooth = np.convolve(hist, [0.25, 0.5, 0.25], mode="same")
+    a0, a1 = max(start - k, 0), min(start + k + 1, len(hist))
+    b0, b1 = max(start + n - k, 0), min(start + n + k + 1, len(hist))
+    lo = float(edges[a0 + int(np.argmax(smooth[a0:a1]))] + bin_m / 2)
+    hi = float(edges[b0 + int(np.argmax(smooth[b0:b1]))] + bin_m / 2)
+    return {"lo": lo, "hi": hi, "measured": hi - lo}
+
+
+def yaw_rotation(a: float) -> np.ndarray:
+    """Rotation about +Y matching wall_yaw: x' = x cos a + z sin a, z' = -x sin a + z cos a."""
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
