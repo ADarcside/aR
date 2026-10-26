@@ -218,8 +218,9 @@ def test_s06_fails_when_tape_required(synthetic_run, tmp_path):
 
 def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
     """
-    SYNTHETIC: no tape marks; room_dims_m sets the scale from the ceiling and the walls bound the room.
-    The floor must be the plain floor, not the more numerous lower-bunk mattress Gaussians.
+    SYNTHETIC: no tape marks; room_dims_m (ceiling, length, width) sets the scale and the walls
+    bound the room. The floor must be the plain floor under the walked path, not the more
+    numerous lower-bunk mattress Gaussians.
     """
     pts, sizes = measured_room_points_world(np.random.default_rng(2))
     run, _, _ = build_run(tmp_path, pts, sizes, cam_radius=(0.4, 2.0))
@@ -228,9 +229,11 @@ def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
     cap["room_dims_m"] = {"width": 4.0, "length": 6.0, "height": 2.8}
     (run / "capture.json").write_text(json.dumps(cap))
 
-    tr = run_s06_normalize(run, run / "capture.json")
+    room_cfg = Path(__file__).resolve().parents[2] / "pipeline" / "config" / "room.yaml"
+    tr = run_s06_normalize(run, run / "capture.json", config_path=room_cfg)
     met = tr["metrics"]
-    assert tr["scale_method"] == "room_height_ceiling"
+    assert met["floor_layer"] == "camera_path"
+    assert tr["scale_method"] == "room_dims_median"
     assert met["approximate_scale"] is False
     assert abs(tr["scale"]) == pytest.approx(TRUE_SCALE, rel=0.02)
     assert met["camera_height_median_m"] == pytest.approx(1.35, abs=0.05)

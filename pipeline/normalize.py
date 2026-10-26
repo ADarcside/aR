@@ -7,8 +7,10 @@ Builds world_from_splat: right-handed, +Y up, metres, floor at y=0.
 - Floor: RANSAC plane on Gaussians in the bottom height band, normal near up.
 - Scale: tape pair (marks_2d.json triangulated with COLMAP poses), else a manual
   override, else a labelled camera-height prior (approximate).
-- Measured room size (capture room_dims_m): scale from the ceiling height, yaw snapped to
-  the walls, and the walls located so cleanup and viewer bounds stop at the real room.
+- Floor (camera_path mode): the strongest layer directly under the walked path, where only
+  floor can be (bunks, tables and their reflections are off to the sides).
+- Measured room size (capture room_dims_m): ceiling over the walked path and the outermost
+  walls give three scale estimates; the median is used, and the walls bound cleanup + viewer.
 - Yaw: dominant floor axis along +X. Origin: tape mark A on the floor if present,
   else the median camera position dropped onto the floor.
 Per Hard Rule 8 the PLY is never rotated or scaled; cleanup only removes Gaussians.
@@ -225,19 +227,6 @@ def ransac_floor(
     }
 
 
-def surface_layers(h: np.ndarray, w: np.ndarray, bin_size: float, min_peak_fraction: float = 0.3) -> List[float]:
-    """Heights of the strong horizontal layers (area-weighted histogram peaks), lowest first."""
-    lo, hi = np.percentile(h, 0.5), np.percentile(h, 99.5)
-    edges = np.arange(lo, hi + bin_size, bin_size)
-    if len(edges) < 4:
-        return []
-    hist, _ = np.histogram(h, bins=edges, weights=w)
-    hist = np.convolve(hist, [0.25, 0.5, 0.25], mode="same")
-    strong = hist >= min_peak_fraction * hist.max()
-    return [float((edges[i] + edges[i + 1]) / 2) for i in range(len(hist))
-            if strong[i] and hist[i] >= hist[max(i - 1, 0)] and hist[i] >= hist[min(i + 1, len(hist) - 1)]]
-
-
 def rotation_to_y_up(n: np.ndarray, floor_pts: np.ndarray) -> np.ndarray:
     """Rotation R (rows = world X, Y, Z axes in splat frame) with n -> +Y and the dominant floor axis -> +X."""
     y = n / np.linalg.norm(n)
@@ -330,36 +319,6 @@ def gaussian_area_weights(data: np.ndarray, names: List[str]) -> np.ndarray:
     return sigmoid(data[:, idx["opacity"]].astype(np.float64)) * np.exp(s[:, 1] + s[:, 2])
 
 
-def ceiling_height(
-    h: np.ndarray, w: np.ndarray, h_lo: float, h_hi: float, bin_size: float, min_peak_fraction: float = 0.3,
-) -> Tuple[Optional[float], List[float]]:
-    """
-    Height of the ceiling above the floor (same units as h), searched in [h_lo, h_hi]: the
-    highest strong layer of horizontal surface. The window comes from the plausible camera
-    height, which keeps out top bunks (just above the cameras) and floaters far overhead.
-    Returns (height or None, all strong layer heights found).
-    """
-    sel = (h > h_lo) & (h < h_hi)
-    if sel.sum() < 100:
-        return None, []
-    hs, ws = h[sel], w[sel]
-    edges = np.arange(h_lo, h_hi + bin_size, bin_size)
-    if len(edges) < 4:
-        return None, []
-    hist, _ = np.histogram(hs, bins=edges, weights=ws)
-    hist = np.convolve(hist, [0.25, 0.5, 0.25], mode="same")
-    strong = hist >= min_peak_fraction * hist.max()
-    peaks = [i for i in range(len(hist)) if strong[i] and hist[i] >= hist[max(i - 1, 0)] and hist[i] >= hist[min(i + 1, len(hist) - 1)]]
-    if not peaks:
-        return None, []
-    layers = [float((edges[i] + edges[i + 1]) / 2) for i in peaks]
-    top = peaks[-1]
-    near = (hs >= edges[max(top - 1, 0)]) & (hs < edges[min(top + 2, len(edges) - 1)])
-    order = np.argsort(hs[near])
-    cw = np.cumsum(ws[near][order])
-    return float(hs[near][order][np.searchsorted(cw, cw[-1] / 2)]), layers
-
-
 def _peakiness(v: np.ndarray, w: np.ndarray, bin_m: float) -> float:
     edges = np.arange(v.min(), v.max() + bin_m, bin_m)
     if len(edges) < 2:
@@ -384,32 +343,66 @@ def wall_yaw(xz: np.ndarray, w: np.ndarray, max_deg: float = 45.0, step_deg: flo
     return best_a
 
 
-def locate_walls(v: np.ndarray, w: np.ndarray, length_m: float, bin_m: float = 0.02, search_m: float = 0.3) -> Dict[str, float]:
-    """
-    Walls along one axis (metres) for a room of known length: the window of that length with the
-    most surface in it, then the strongest peak near each end. 'measured' is the peak-to-peak distance.
-    """
-    edges = np.arange(v.min() - bin_m, v.max() + 2 * bin_m, bin_m)
-    hist, _ = np.histogram(v, bins=edges, weights=w)
-    n = int(round(length_m / bin_m))
-    if n >= len(hist):
-        lo_edge = float(edges[0])
-        return {"lo": lo_edge, "hi": lo_edge + length_m, "measured": float("nan"),
-                "window_lo": lo_edge, "window_hi": lo_edge + length_m}
-    csum = np.concatenate([[0.0], np.cumsum(hist)])
-    win = csum[n + 1:] - csum[:len(csum) - n - 1]
-    start = int(np.argmax(win))
-    k = int(round(search_m / bin_m))
-    smooth = np.convolve(hist, [0.25, 0.5, 0.25], mode="same")
-    a0, a1 = max(start - k, 0), min(start + k + 1, len(hist))
-    b0, b1 = max(start + n - k, 0), min(start + n + k + 1, len(hist))
-    lo = float(edges[a0 + int(np.argmax(smooth[a0:a1]))] + bin_m / 2)
-    hi = float(edges[b0 + int(np.argmax(smooth[b0:b1]))] + bin_m / 2)
-    return {"lo": lo, "hi": hi, "measured": hi - lo,
-            "window_lo": float(edges[start]), "window_hi": float(edges[start] + length_m)}
-
-
 def yaw_rotation(a: float) -> np.ndarray:
     """Rotation about +Y matching wall_yaw: x' = x cos a + z sin a, z' = -x sin a + z cos a."""
     c, s = np.cos(a), np.sin(a)
     return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
+def path_mask(points_xz: np.ndarray, path_xz: np.ndarray, radius: float) -> np.ndarray:
+    """Points within ~radius (horizontally) of the walked camera path; grid dilation, NumPy only."""
+    cell = radius / 4
+    lo = np.percentile(path_xz, 1, axis=0) - 2 * radius
+    hi = np.percentile(path_xz, 99, axis=0) + 2 * radius
+    shape = np.ceil((hi - lo) / cell).astype(int) + 1
+    grid = np.zeros(shape, dtype=bool)
+    ij = np.floor((path_xz - lo) / cell).astype(int)
+    ij = ij[np.all((ij >= 0) & (ij < shape), axis=1)]
+    grid[ij[:, 0], ij[:, 1]] = True
+    k = 4
+    dil = np.zeros_like(grid)
+    for di in range(-k, k + 1):
+        for dj in range(-k, k + 1):
+            if di * di + dj * dj <= k * k:
+                dil |= np.roll(np.roll(grid, di, axis=0), dj, axis=1)
+    pij = np.floor((points_xz - lo) / cell).astype(int)
+    ok = np.all((pij >= 0) & (pij < shape), axis=1)
+    out = np.zeros(len(points_xz), dtype=bool)
+    out[ok] = dil[pij[ok, 0], pij[ok, 1]]
+    return out
+
+
+def profile_peaks(v: np.ndarray, bin_size: float, lo: float, hi: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Smoothed count histogram of v on [lo, hi]: (bin centres, counts)."""
+    edges = np.arange(lo, hi + bin_size, bin_size)
+    hist, _ = np.histogram(v, bins=edges)
+    hist = np.convolve(hist.astype(np.float64), [0.25, 0.5, 0.25], mode="same")
+    return (edges[:-1] + edges[1:]) / 2, hist
+
+
+def strongest_layer(h: np.ndarray, lo: float, hi: float, bin_size: float, lowest_within: float = 1.0) -> Optional[float]:
+    """
+    Centre of the most populated height bin in [lo, hi]. With lowest_within < 1, the lowest
+    local peak holding at least that fraction of the maximum wins (floor under a table edge).
+    """
+    if np.count_nonzero((h >= lo) & (h <= hi)) < 50:
+        return None
+    centres, hist = profile_peaks(h, bin_size, lo, hi)
+    floor_level = lowest_within * hist.max()
+    for i in range(len(hist)):
+        if hist[i] >= floor_level and hist[i] >= hist[max(i - 1, 0)] and hist[i] >= hist[min(i + 1, len(hist) - 1)]:
+            return float(centres[i])
+    return float(centres[int(np.argmax(hist))])
+
+
+def outer_walls(v: np.ndarray, bin_size: float, min_fraction: float = 0.25) -> Tuple[float, float]:
+    """Outermost strong peaks of a wall profile: the two room walls along this axis."""
+    lo, hi = np.percentile(v, 0.5), np.percentile(v, 99.5)
+    pad = 0.05 * (hi - lo)  # walls sit at the extremes; keep them inside the profile
+    lo, hi = lo - pad, hi + pad
+    centres, hist = profile_peaks(v, bin_size, lo, hi)
+    strong = hist >= min_fraction * hist.max()
+    peaks = [i for i in range(1, len(hist) - 1) if strong[i] and hist[i] >= hist[i - 1] and hist[i] >= hist[i + 1]]
+    if len(peaks) < 2:
+        return float(lo), float(hi)
+    return float(centres[peaks[0]]), float(centres[peaks[-1]])
