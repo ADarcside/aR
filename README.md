@@ -4,6 +4,8 @@ Namma Space turns a phone video of a real indoor space into a photorealistic 3D 
 
 One person films a room with an ordinary phone by following the [capture SOP](docs/sop.md). A GPU machine runs the pipeline (`pipeline/run_pipeline.py`), which checks the video, picks sharp frames, recovers camera poses with COLMAP, trains a splat with Nerfstudio Splatfacto, levels and scales it to metres, compresses it, and writes a `manifest.json`. The browser viewer reads only that manifest and lets you walk the room with WASD and the mouse.
 
+**Live demo:** https://adarcside.github.io/namma-space/
+
 Built for Techfest IIT Bombay, Namma Space challenge, by team NoGrass (Satvik Garg, Aditya Gupta, VIT Vellore).
 
 **Human steps:** getting consent, filming, measuring the room, and three visual checks (sparse cloud, training renders, normalized views). The pipeline runs everything else.
@@ -144,7 +146,7 @@ python -c "import json,jsonschema;jsonschema.validate(json.load(open('sample/roo
 ```
 
 ### 3.3 Run S01 → S08
-Use `pipeline/config/room.yaml` for a full room (600–800 frames, 30,000 training steps). `pipeline/config/default.yaml` is a lighter profile (200–400 frames).
+Use `pipeline/config/room.yaml` for a full room or a long walkthrough (3 candidate frames per second, keeps the sharpest 1,000–1,200, 30,000 training steps). `pipeline/config/default.yaml` is a lighter profile (200–400 frames).
 
 ```bash
 source ~/ns_env.sh && export PATH="$PATH:$HOME/aR/notebooks/ns-env/bin"
@@ -187,11 +189,16 @@ cd viewer && npm run dev
 # open http://localhost:5173/?scene=<scene_id>
 ```
 
-**Publicly:** build the viewer and upload it together with the scene folder to any static host.
+**Publicly:** build a static site that contains the viewer plus one scene, then put it on any static host.
 ```bash
-cd viewer && npm run build      # static site in viewer/dist/
+scripts/build_site.sh runs/room_v1/publish/<scene_id> site
+npx vite preview --outDir site      # optional local check of the built site
 ```
-Upload `viewer/dist/` and the `<scene_id>/` folder so the scene sits next to `index.html`, then open `https://<your-host>/?scene=<scene_id>`. If the scene files live on a different host, set `VITE_PUBLIC_BASE_URL` to that base URL before `npm run build`, and allow CORS from the viewer's origin. The public Round 1 link is: **TBD (being deployed)**.
+`site/` holds `index.html`, `assets/` and `<scene_id>/`. The scene opens by default (no `?scene=` needed), and all paths are relative, so the site works from a sub-path such as GitHub Pages. Local test scenes in `viewer/public/` are left out.
+
+We host it on GitHub Pages from a separate public repository that holds only the built site (this source repository stays private): push the contents of `site/` to the `main` branch root of that repository, with Pages set to serve from `main` / root.
+
+**Public Round 1 viewer: https://adarcside.github.io/namma-space/** (hostel room K-720).
 
 ---
 

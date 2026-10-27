@@ -69,7 +69,7 @@ Do the passes in this order. Times are for a room of about 6 × 4 m.
 - When you change height or tilt between laps, do it slowly over two or three steps, not with a jerk.
 - **Narrow rooms** (like a hostel room with bunks, under about 2.5 m wide): you cannot stand 3 m from a side wall, so in pass 2 film **along the length** of the room toward each end wall, and for the side walls use pass 3 distances (1.0 to 1.5 m). Keep all three heights.
 - If something moves (a person walks in, a curtain swings), say the time out loud on the video or note it, and film that area again before you finish.
-- At 4K 30 fps, 12 minutes is about 7 GB. The pipeline samples 4 frames per second and keeps the sharpest 600 to 800, so a longer video adds processing time without adding quality.
+- At 4K 30 fps, 12 minutes is about 7 GB. The room config samples 3 frames per second and keeps the sharpest 1,000 to 1,200, so plan about 12 to 15 minutes per room-sized area. A bigger space needs proportionally more video, not faster walking.
 
 ## 3. Optional second clip (3 to 5 min)
 
@@ -138,7 +138,7 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 | Gate | Stage | Passes when | If it fails |
 |---|---|---|---|
 | G1 | S01 validate | video at least 90 s and at least 1080p, valid `capture.json` | fix `capture.json`, or film a longer video |
-| G2 | S02 frames | 150 or more sharp frames kept (room config targets 600–800) | reshoot slower, in brighter light |
+| G2 | S02 frames | 150 or more sharp frames kept (room config targets 1,000–1,200) | reshoot slower, in brighter light |
 | G3 | S03 camera poses (COLMAP) | 95 % or more of frames registered, mean reprojection error 1.0 px or less, one main model; **plus a human look at the sparse cloud** | reshoot the weak area; try `colmap.mapper: incremental` |
 | G4 | S04 training | PSNR 24 dB or more (warning only); **plus a human look at the renders** | retrain with more frames or iterations |
 | G5 | S05 export | valid splat PLY | re-export |
