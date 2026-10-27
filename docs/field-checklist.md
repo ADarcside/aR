@@ -24,7 +24,8 @@ Start time: ________   (finished under 30 min = too fast)
 - [ ] 4. Every corner from 1.5 m: 4 sweeps (level / up / down / low)
 - [ ] 5. **Ceiling**, phone high: 3 lines (straight up / 45° left wall top / 45° right wall top)
 - [ ] 6. Floor: 2 lines, waist, 50° down
-- [ ] 7. Each bunk at 1.0 to 1.5 m: chest / high looking down / low looking up, then slide along the lower bunk
+- [ ] 7. Each lower bunk at 1.0 to 1.5 m: chest / low looking up, then slide along it (covers the top bunk's underside)
+- [ ] 7b. Each **top bunk** from the aisle, phone at full reach: 3 lengths (mattress-edge level / 30° down / 30° down a step back) + 60° arcs at both ends. Ladder 2–3 rungs optional. Never stand on bunks.
 - [ ] 8. Under bunks and desks at 0.5 to 1.0 m: 2 passes, low
 - [ ] 9. Desks, cupboards, shelves at 1.0 m: 3 heights
 - [ ] 10. Door, window, door wall at 0.7 to 1.0 m: 2 arcs each
