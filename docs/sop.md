@@ -36,26 +36,40 @@ Version history is at the bottom.
 
 Do not stop and restart the recording. Pausing is fine; cutting is not.
 
-| # | Pass | What to do | About |
-|---|---|---|---|
-| 1 | Start pan | Stand on mark A. Turn slowly on the spot through a full circle. | 30 s |
-| 2 | Perimeter, level | Walk along every wall with the phone at chest height, pointing at the wall from 1 to 1.5 m away. Get the tape marks in frame once. | 2 to 3 min |
-| 3 | Perimeter, tilted **up** 30 to 45° | Same path. The line where wall meets ceiling must be in view, and some ceiling. | 2 to 3 min |
-| 4 | Perimeter, tilted **down** 30 to 45° | Same path. Floor and the bottom of the walls in view. | 2 to 3 min |
-| 5 | Corners | At every corner, stand back a step and sweep wall, corner, wall. Do it level, then up, then down. | 1 to 2 min |
-| 6 | Ceiling | Walk the middle of the room once with the phone pointed **straight up** at the ceiling, slowly. | 1 min |
-| 7 | Middle | Walk straight lines across the room facing sideways, then lines at right angles to the first set. | 1 to 2 min |
-| 8 | Furniture | Circle large items (beds, desks, cupboards) slowly at two or three heights. Look into gaps such as under a bunk. | 1 to 3 min |
-| 9 | End pan | Go back to mark A and repeat the start pan. | 30 s |
+### 2.1 The four rules that matter most for Gaussian splatting
 
-Rules for the whole video:
+1. **Move your feet, not your wrist.** The reconstruction gets depth from the phone *changing position* between frames. Turning on the spot gives no depth and leaves floaters. Except for the start and end pans, always walk while you film.
+2. **Slow and steady.** Walk at about **0.3 m/s (one small step per second)** and turn no faster than **15° per second** (a full circle in at least 25 s). Each second of video should still show about two thirds of what the previous second showed.
+3. **Every surface 3 times, from 3 different places.** One pass only makes a flat, smeary surface. Three passes from different heights or angles make a sharp one.
+4. **Keep your distance.** Never get closer than **0.5 m** to anything (it goes out of focus and loses context), and don't film anything only from farther than about **5 m**.
 
-- **Move slower than feels natural.** About half normal walking speed. Turn your body, not just your wrist.
-- **Hold with both hands**, elbows in. Take small sideways steps when the phone is tilted.
-- **Never zoom, never change settings, never cover the lens.**
-- Keep about two thirds of the previous view in shot at all times. Sudden swings break the camera tracking.
-- If something moves in the room (a person walks in, a curtain swings), note the time on the recording and film that area again before you finish.
-- For a narrow room (a hostel room with bunks), passes 2 to 4 can be done as one walk up each side of the aisle, but keep the three heights.
+Phone height names used below: **high** = above your head, about 1.8 m; **chest** = about 1.3 m; **waist** = about 0.9 m; **low** = crouching, about 0.5 m.
+
+### 2.2 What to film, how far away, how many times
+
+Do the passes in this order. Times are for a room of about 6 × 4 m.
+
+| # | Part | Distance from the subject | Passes | How to film it | About |
+|---|---|---|---|---|---|
+| 1 | **Start pan** | stand on mark A | 1 | Chest height, phone level, turn slowly on the spot through a full circle. | 30 s |
+| 2 | **Whole room, looking across** | your back 0.3 to 0.5 m from the wall, filming the far side 3 to 5 m away | **3 laps** | Walk sideways around the whole room with your back to the walls and the phone facing across the room. Lap 1: chest height, level. Lap 2: chest height, tilted **up 30°** so the far ceiling edge is in view. Lap 3: waist height, tilted **down 30°** so the far floor is in view. | 3 to 4 min |
+| 3 | **Walls, close** | 1.0 to 1.5 m from the wall, facing it | **2 laps** | Walk sideways along every wall with the phone square to the wall. Lap 1: chest height, level. Lap 2: waist height, tilted **down 30 to 45°** so the line where wall meets floor is in view. Keep the tape marks in frame once. | 2 to 3 min |
+| 4 | **Corners** | 1.5 m back from the corner, on the diagonal | **3 sweeps** per corner | Take two small steps sideways while you sweep from one wall, through the corner, to the other wall (about 90°). Do it level, then tilted up 30°, then tilted down 30°. | 1 to 2 min |
+| 5 | **Ceiling** | about 1.3 m (phone at head height, ceiling at 2.8 m) | **2 lines** | Walk the length of the room down the middle with the phone held high and pointed **straight up**, then walk back with it tilted **45° toward the wall tops**. Include lights and fans. | 1 min |
+| 6 | **Floor and middle** | 1 to 2 m to the floor ahead | **2 sets** | Walk straight lines across the open floor with the phone at waist height tilted 45 to 60° down, first along the length of the room, then across it. | 1 min |
+| 7 | **Big furniture** (beds, bunks, desks, cupboards) | 1.0 to 1.5 m | **3 heights** | Walk an arc around each item: a full circle if you can, a half circle if it is against a wall. Do it at chest height level, then **high** looking down 30° at the top surfaces, then **low** looking slightly up at the undersides. Take one small step for every 15° of arc. | 1 to 3 min |
+| 8 | **Inside and under things** (lower bunk, under a bed or desk, open shelves) | 0.5 to 1.0 m | **1 or 2 passes** | Crouch to low height and slide sideways past the gap with the phone pointed in. Keep part of the room edge in frame so it can be tracked. | 1 min |
+| 9 | **Doors, windows, small detail** | 0.7 to 1.0 m | **1 arc** | Slow sideways arc of about 60° in front of each, chest height. Don't point straight at a bright window: angle across it. | 30 s |
+| 10 | **Tape marks** | 1 to 2 m | **2 angles** each pair | Chest height tilted down, from two different sides. Usually covered by pass 3; check it was. | 15 s |
+| 11 | **End pan** | back on mark A | 1 | Repeat the start pan. Returning to the start lets the reconstruction close the loop. | 30 s |
+
+### 2.3 Throughout the video
+
+- Hold the phone with **both hands**, elbows tucked in, in **landscape**. Use the **1x** lens only. Never zoom, never change settings, never cover the lens.
+- When you change height or tilt between laps, do it slowly over two or three steps, not with a jerk.
+- **Narrow rooms** (like a hostel room with bunks, under about 2.5 m wide): you cannot stand 3 m from a side wall, so in pass 2 film **along the length** of the room toward each end wall, and for the side walls use pass 3 distances (1.0 to 1.5 m). Keep all three heights.
+- If something moves (a person walks in, a curtain swings), say the time out loud on the video or note it, and film that area again before you finish.
+- At 4K 30 fps, 12 minutes is about 7 GB. The pipeline samples 4 frames per second and keeps the sharpest 600 to 800, so a longer video adds processing time without adding quality.
 
 ## 3. Optional second clip (3 to 5 min)
 
@@ -137,13 +151,13 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 - **Scale depends on the human measurements.** A phone without LiDAR has no true scale; a 5 cm error on a 6 m wall is under 1 %, but a misread tape is not.
 - **Mirrors, glass, screens and blank single-colour walls** reconstruct poorly and can leave holes or ghost copies.
 - **Anything that moves** during filming leaves smears.
-- **Under-filmed areas** (most often the ceiling and the wall you entered by) come out blotchy or missing. Pass 6 exists for this reason.
+- **Under-filmed areas** (most often the ceiling and the wall you entered by) come out blotchy or missing. Pass 5 exists for this reason.
 - The human steps are: consent, clearing the room, filming, measuring, the playback check, and the three visual checks at G3, G4 and G6. The rest is run by the pipeline.
 
 ## 9. Lessons from the first real capture (hostel room K-720, 25 Oct 2026)
 
 - An 18 min walkthrough of a 6.4 × 3.9 m room gave enough frames (the run kept 800) but took long to process. 10 to 15 min is enough for one room of this size.
-- The **ceiling was under-filmed**, which showed up as gaps and floaters above head height. Pass 6 (straight up) was added in v1.1.
+- The **ceiling was under-filmed**, which showed up as gaps and floaters above head height. Pass 5 (straight up) was added in v1.1.
 - Stray Gaussians outside the walls (floaters) threw off the first scale estimate, so the pipeline now takes scale from the measured room size. Measuring the room is therefore required, not optional.
 - Cropping the splat at the walls opened black holes, because splat walls are partly see-through. The room config now keeps every Gaussian, and the viewer's room bounds and walkable grid keep visitors inside instead.
 
@@ -152,4 +166,4 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 | Version | Date | Change |
 |---|---|---|
 | v1.0.0 | 24 Oct 2026 | First SOP, from the Round 1 master guide |
-| v1.1.0 | 27 Oct 2026 | Added ceiling pass, made room measurements required (scale source), tape pairs become backup and check, timings and lessons from the K-720 capture |
+| v1.1.0 | 27 Oct 2026 | Distance, pass count and method for each part of the room; added ceiling pass and "looking across" laps, made room measurements required (scale source), tape pairs become backup and check, timings and lessons from the K-720 capture |

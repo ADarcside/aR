@@ -18,17 +18,19 @@ Full steps and reasons: [docs/sop.md](sop.md).
 
 Start time: ________
 
-- [ ] 1. Start pan on mark A, full circle (30 s)
-- [ ] 2. Perimeter, level, chest height (tape marks in frame once)
-- [ ] 3. Perimeter, tilted **up**, ceiling edge in view
-- [ ] 4. Perimeter, tilted **down**, floor and wall base in view
-- [ ] 5. Every corner: level, up, down
-- [ ] 6. **Ceiling**: walk the middle, phone straight up
-- [ ] 7. Middle rows, then rows at right angles
-- [ ] 8. Furniture circled at 2 to 3 heights, look into gaps
-- [ ] 9. End pan on mark A
+- [ ] 1. Start pan on mark A, full circle, 30 s
+- [ ] 2. Back to the walls, looking across (3 to 5 m): 3 laps — chest level / chest up 30° / waist down 30°
+- [ ] 3. Facing the walls at 1.0 to 1.5 m: 2 laps — chest level / waist down 30 to 45° (tape marks in frame)
+- [ ] 4. Every corner from 1.5 m: 3 sweeps — level / up / down
+- [ ] 5. **Ceiling**: 2 lines — phone high, straight up / 45° to the wall tops
+- [ ] 6. Floor: lines along, then across, waist height, 45 to 60° down
+- [ ] 7. Furniture at 1.0 to 1.5 m: arcs at chest / high looking down / low looking up
+- [ ] 8. Inside and under things at 0.5 to 1.0 m, low
+- [ ] 9. Doors and windows: one 60° arc at 0.7 to 1.0 m
+- [ ] 10. Tape marks seen from 2 angles
+- [ ] 11. End pan on mark A
 
-Slow. Both hands. Never zoom. Moved objects at (time): ______________
+Walk while you film (never just turn). 1 step per second. Each surface 3 times. Never closer than 0.5 m. Both hands, 1x, never zoom. Moved objects at (time): ______________
 
 ## Before leaving (5 min)
 
