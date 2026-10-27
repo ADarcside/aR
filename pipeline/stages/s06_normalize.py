@@ -280,6 +280,12 @@ def run_s06_normalize(
         world_scale=scale,
         scale_outlier_min_m=float(n_cfg.get("scale_outlier_min_m", 1.0)),
     )
+    # cleanup: false keeps every Gaussian (removal counts are still reported). Walls in a splat
+    # are partly see-through and Gaussians beyond them fill them in, so cropping opens black holes.
+    clean_stats["cleanup_applied"] = bool(n_cfg.get("cleanup", True))
+    if not clean_stats["cleanup_applied"]:
+        keep = np.ones(len(data), dtype=bool)
+        clean_stats["kept"] = int(len(data))
     clean_path = r_dir / CLEAN_PLY_NAME
     write_ply_subset(ply_path, clean_path, data, keep)
 

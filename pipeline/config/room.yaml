@@ -35,6 +35,7 @@ normalize:
   floor_mode: camera_path       # strongest layer under the walked path (band = old bottom-band fit)
   max_floor_rms_m: 0.03
   max_scale_error_pct: 2.0
+  cleanup: false               # keep every Gaussian: any crop (even 0.8 m past the walls) opened black holes in walls/curtain; viewer bounds keep you inside
   min_opacity: 0.05
   scale_outlier_multiple: 6.0
   scale_outlier_min_m: 1.0     # only drop a big Gaussian if it is also over this size: plain floors/ceilings use large ones
