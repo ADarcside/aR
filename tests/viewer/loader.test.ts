@@ -486,6 +486,7 @@ describe('Asset Loading, SHA-256 Checksum, and Lite Fallback', () => {
       // Verify standalone helper functions
       expect(resolveAssetUrl('dev_full.spz', '/dev/manifest.json')).toBe('/dev/dev_full.spz');
       expect(resolveAssetUrl('https://cdn.nammaspace.org/abs.spz', '/dev/manifest.json')).toBe('https://cdn.nammaspace.org/abs.spz');
+      expect(resolveAssetUrl('full.spz', 'scn_x/manifest.json')).toBe('scn_x/full.spz');
       const cloned = JSON.parse(JSON.stringify(mockManifest)) as SceneManifest;
       resolveManifestAssetUris(cloned, '/dev/manifest.json');
       expect(cloned.asset_table.ast_23devsplatfl.uri).toBe('/dev/dev_full.spz');

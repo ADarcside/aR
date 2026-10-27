@@ -71,7 +71,10 @@ export function resolveAssetUrl(assetUri: string, manifestUrl: string): string {
   if (isAbsolute) {
     return resolved.href;
   }
-  return resolved.pathname + resolved.search;
+  // A relative manifest URL (no leading slash) keeps its assets relative too, so the viewer
+  // also works when hosted under a sub-path such as https://user.github.io/repo/
+  const path = resolved.pathname + resolved.search;
+  return manifestUrl.startsWith('/') ? path : path.replace(/^\//, '');
 }
 
 /**

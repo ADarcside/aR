@@ -33,7 +33,7 @@ async function bootstrap() {
   }
 
   // 1. Scene URL parameter & DEV detection
-  const sceneParam = parseSceneParam() || 'dev';
+  const sceneParam = parseSceneParam() || (import.meta.env.VITE_DEFAULT_SCENE as string) || 'dev';
   const isDevScene = sceneParam === 'dev' || sceneParam.startsWith('scn_dev');
 
   // Configurable base URL
