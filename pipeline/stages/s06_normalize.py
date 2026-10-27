@@ -25,12 +25,14 @@ import numpy as np
 
 from pipeline.common import fail_gate, load_config, record_stage_result, sha256_file
 from pipeline import normalize as nz
+from pipeline import grid as navgrid
 from pipeline.stages.s03_poses import parse_cameras_txt, parse_images_txt, parse_points3D_txt
 from pipeline.stages.s05_export import read_ply_gaussians_numpy
 
 # Typical chest-height hold for the capture SOP; only used when no tape pair or override exists.
 CAMERA_HEIGHT_PRIOR_M = 1.35
 CLEAN_PLY_NAME = "clean.ply"
+NAVGRID_NAME = "navgrid.json"
 
 
 def find_export_ply(run_dir: Path) -> Path:
@@ -303,6 +305,30 @@ def run_s06_normalize(
             "minZ": round(float(np.percentile(kept_world[:, 2], 1)), 3),
             "maxZ": round(float(np.percentile(kept_world[:, 2], 99)), 3),
         }
+    # Walkable floor grid (S09 collision): obstacles from the Gaussians in the body height band
+    grid_cfg = config.get("grid", {})
+    start_xz = (float(np.median(world_cams[:, 0])), float(np.median(world_cams[:, 2])))
+    grid_metrics: Dict[str, Any] = {}
+    if grid_cfg.get("enabled", True):
+        wpath = nz.apply(m, path_cams)[:, [0, 2]]
+        free, grid_meta = navgrid.build_free_mask(world_xyz, opacity, bounds_xz, start_xz, grid_cfg, wpath)
+        grid_metrics = {k: v for k, v in grid_meta.items() if k.startswith("grid_")}
+        min_free = float(grid_cfg.get("min_free_m2", 1.0))
+        if grid_meta["grid_free_m2"] >= min_free:
+            doc = {k: grid_meta[k] for k in ("cell_m", "origin", "width", "height", "agent_radius_m")}
+            doc["free_bits_b64"] = navgrid.encode_free_bits(free)
+            (r_dir / NAVGRID_NAME).write_text(json.dumps(doc))
+            start_xz = tuple(grid_meta["grid_start_xz"])
+            grid_metrics["grid_written"] = True
+        else:
+            (r_dir / NAVGRID_NAME).unlink(missing_ok=True)
+            grid_metrics["grid_written"] = False
+            grid_metrics["grid_warning"] = f"walkable area {grid_meta['grid_free_m2']} m2 < {min_free} m2: ghost mode only"
+        o, c = grid_meta["origin"], grid_meta["cell_m"]
+        pc = np.c_[np.floor((wpath[:, 1] - o[1]) / c), np.floor((wpath[:, 0] - o[0]) / c)].astype(np.int64)
+        pc = pc[(pc[:, 0] >= 0) & (pc[:, 0] < free.shape[0]) & (pc[:, 1] >= 0) & (pc[:, 1] < free.shape[1])]
+        navgrid.write_preview(r_dir / "navgrid.png", free, pc)
+
     metrics = {
         "input_ply": str(ply_path),
         "clean_ply": str(clean_path),
@@ -322,6 +348,7 @@ def run_s06_normalize(
         **floor_metrics,
         **room_metrics,
         "bounds_xz": bounds_xz,
+        **grid_metrics,
     }
 
     transform = {
@@ -334,10 +361,7 @@ def run_s06_normalize(
             "floor_rms_m": round(floor_rms_m, 4),
             "scale_check_error_pct": scale_check_error_pct,
         },
-        "start_pose_hint": {
-            "x": round(float(np.median(world_cams[:, 0])), 3),
-            "z": round(float(np.median(world_cams[:, 2])), 3),
-        },
+        "start_pose_hint": {"x": round(start_xz[0], 3), "z": round(start_xz[1], 3)},
         "bounds": metrics["bounds_xz"],
         "metrics": metrics,
     }

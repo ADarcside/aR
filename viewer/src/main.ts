@@ -106,6 +106,10 @@ async function bootstrap() {
           const text = new TextDecoder().decode(buf);
           const gridData = JSON.parse(text) as NavGrid;
           gridProvider = new GridCollisionProvider(gridData);
+          // Walls and furniture are solid by default once the walkable grid is in; the Mode button switches back to Ghost
+          activeMode = 'Grid';
+          movementController?.setCollision(gridProvider);
+          ui.setMode(activeMode);
         })
         .catch(err => {
           console.warn('[Viewer] Optional NavGrid could not be loaded:', err);
@@ -116,7 +120,7 @@ async function bootstrap() {
     movementController = new FirstPersonMovementController({
       startPose: manifest.start_pose,
       eyeHeightM: manifest.eye_height_m,
-      collision: ghostProvider,
+      collision: gridProvider ?? ghostProvider,
     });
     movementController.attachDomListeners(canvas);
 

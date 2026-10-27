@@ -49,3 +49,7 @@ grid:
   height_band_m: [0.2, 1.7]
   n_min: 3
   agent_radius_m: 0.25
+  occupied_opacity_sum: 6.0   # a 5 cm cell is blocked when its Gaussians' opacities in the height band add up to this
+  min_opacity: 0.2            # fainter Gaussians are ignored for collision
+  min_obstacle_m2: 0.05       # smaller blobs are floaters, not furniture
+  min_free_m2: 1.0            # less walkable area than this = grid not trusted, ghost mode only

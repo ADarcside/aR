@@ -237,3 +237,32 @@ class TestS08ManifestStage:
         assert manifest_data["asset_table"][lite_asset_id]["gaussians"] == 16
         assert len(manifest_data["asset_table"][full_asset_id]["sha256"]) == 64
         assert len(manifest_data["asset_table"][lite_asset_id]["sha256"]) == 64
+
+    def test_s08_adds_navgrid_asset(self, tmp_path):
+        """A navgrid.json from S06 becomes publish/<scene>/grid.json and a 'grid' asset in the manifest."""
+        from pipeline import grid as navgrid
+
+        run_dir = tmp_path / "test_run_s08_grid"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        write_synthetic_ply(run_dir / "clean.ply", num_gaussians=40)
+        (run_dir / "capture_ok.json").write_text(json.dumps({
+            "schema_version": 1,
+            "capture": {"capture_id": "cap_testscene23c", "space_id": "spc_testscene23c"},
+        }))
+        scene_id = run_s07_compress(run_dir=run_dir)["scene_id"]
+        make_synthetic_transform_json(run_dir / "transform.json", scale_check_error_pct=None)
+        free = np.zeros((20, 30), dtype=bool)
+        free[5:15, 5:25] = True
+        (run_dir / "navgrid.json").write_text(json.dumps({
+            "cell_m": 0.05, "origin": [-1.0, -0.75], "width": 30, "height": 20, "agent_radius_m": 0.25,
+            "free_bits_b64": navgrid.encode_free_bits(free),
+        }))
+
+        manifest = json.loads(run_s08_manifest(run_dir=run_dir)["manifest_path"].read_text())
+        validate_manifest(manifest)
+        grid_entry = manifest["asset_table"][manifest["assets"]["grid"]]
+        assert grid_entry["kind"] == "grid" and grid_entry["uri"] == "grid.json"
+        grid_doc = json.loads((run_dir / "publish" / scene_id / "grid.json").read_text())
+        assert grid_doc["transform_scene"] == scene_id
+        assert grid_doc["nav_id"] == "nav_" + scene_id[4:]
+        assert (navgrid.decode_free_bits(grid_doc["free_bits_b64"], 30, 20) == free).all()

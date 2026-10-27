@@ -248,3 +248,13 @@ def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
     # Plain floor/ceiling Gaussians (0.15-0.3 m) survive; floaters outside the walls go
     assert met["removed_scale_outlier"] == 0
     assert met["removed_outside_box"] >= 700
+    # Walkable grid: written, start and the walked path free, mattresses blocked
+    assert met["grid_written"] is True
+    assert met["grid_start_free"] is True
+    assert met["grid_path_free_pct"] >= 80
+    bounds_m2 = spans[0] * spans[1]
+    assert 0.4 * bounds_m2 < met["grid_free_m2"] < 0.9 * bounds_m2
+    doc = json.loads((run / "navgrid.json").read_text())
+    from pipeline import grid as navgrid
+    free = navgrid.decode_free_bits(doc["free_bits_b64"], doc["width"], doc["height"])
+    assert free.sum() * doc["cell_m"] ** 2 == pytest.approx(met["grid_free_m2"], abs=0.01)
