@@ -7,7 +7,7 @@ validate:
   min_height_px: 1080
 
 frames:
-  candidate_fps: 4
+  candidate_fps: 3           # 35 min 4K video: ~6,300 full-size candidates (~16 GB, deleted after S02)
   blur_factor: 0.6
   keep_min: 150
   keep_max: 1200
