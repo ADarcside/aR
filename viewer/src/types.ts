@@ -50,6 +50,8 @@ export interface SceneRenderer {
 export interface CollisionProvider {
   isFree(x: number, z: number): boolean;
   bounds(): Bounds;
+  /** Optional smooth signed clearance in metres (> 0 walkable); enables gliding along edges. */
+  clearance?(x: number, z: number): number;
 }
 
 /**

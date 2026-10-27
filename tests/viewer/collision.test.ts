@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { GhostCollisionProvider } from '../../viewer/src/collision/ghost.js';
 import { GridCollisionProvider, decodeBase64ToBytes } from '../../viewer/src/collision/grid.js';
 import type { NavGrid } from '../../viewer/src/contracts/types.js';
+import { step } from '../../viewer/src/controls/movement.js';
 
 describe('GhostCollisionProvider', () => {
   const bounds = { minX: -2.5, maxX: 2.5, minZ: -3.0, maxZ: 3.0 };
@@ -112,5 +113,37 @@ describe('GridCollisionProvider', () => {
       minZ: -1.0,
       maxZ: -1.0 + 40 * 0.1, // 3.0
     });
+  });
+});
+
+describe('GridCollisionProvider clearance and gliding', () => {
+  // 20 x 20 cells of 0.1 m, origin (0, 0); everything free except a wall at columns >= 10
+  const width = 20, height = 20;
+  const bits = new Uint8Array(Math.ceil((width * height) / 8));
+  for (let r = 0; r < height; r++) {
+    for (let c = 0; c < 10; c++) {
+      const i = r * width + c;
+      bits[i >> 3] |= 0x80 >> (i & 7);
+    }
+  }
+  const grid: NavGrid = {
+    schema_version: 1, nav_id: 'nav_aaaaaaaaaaaa', transform_scene: 'scn_aaaaaaaaaaaa',
+    cell_m: 0.1, origin: [0, 0], width, height, agent_radius_m: 0.25,
+    free_bits_b64: Buffer.from(bits).toString('base64'),
+  };
+  const provider = new GridCollisionProvider(grid);
+
+  it('is positive in free space, about zero at the wall edge and negative inside', () => {
+    expect(provider.clearance(0.5, 1.0)).toBeCloseTo(0.5, 2);
+    expect(Math.abs(provider.clearance(1.0, 1.0))).toBeLessThan(0.01);
+    expect(provider.clearance(1.3, 1.0)).toBeLessThan(0);
+  });
+
+  it('glides along the wall instead of stopping when walking into it at an angle', () => {
+    let pose = { x: 0.9, y: 1.5, z: 1.0, yaw: 0, pitch: 0 };
+    const wish = { x: Math.SQRT1_2, z: Math.SQRT1_2 };
+    for (let i = 0; i < 20; i++) pose = step(pose, wish, 1.0, 0.02, provider);
+    expect(pose.x).toBeLessThan(1.0);
+    expect(pose.z).toBeGreaterThan(1.2);
   });
 });

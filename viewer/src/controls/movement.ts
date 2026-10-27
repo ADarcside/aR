@@ -42,6 +42,10 @@ export function step(
   const nx = p.x + wish.x * speed * d;
   const nz = p.z + wish.z * speed * d;
 
+  if (col.clearance) {
+    return glide(p, nx - p.x, nz - p.z, col as Required<CollisionProvider>);
+  }
+
   if (col.isFree(nx, nz)) {
     return { ...p, x: nx, z: nz };
   }
@@ -51,6 +55,33 @@ export function step(
   if (col.isFree(p.x, nz)) {
     return { ...p, z: nz };
   }
+  return p;
+}
+
+/**
+ * Smooth collision against a clearance field: move freely while clearance stays positive;
+ * on contact, drop the part of the move that points into the obstacle (along the clearance
+ * gradient) and glide along the edge. Falls back to single-axis moves, then stays put.
+ */
+function glide(p: Pose3D, mx: number, mz: number, col: Required<CollisionProvider>): Pose3D {
+  const ok = (x: number, z: number): boolean => col.clearance(x, z) > 0;
+  if (ok(p.x + mx, p.z + mz)) return { ...p, x: p.x + mx, z: p.z + mz };
+
+  const h = 0.02;
+  let gx = col.clearance(p.x + h, p.z) - col.clearance(p.x - h, p.z);
+  let gz = col.clearance(p.x, p.z + h) - col.clearance(p.x, p.z - h);
+  const len = Math.hypot(gx, gz);
+  if (len > 1e-9) {
+    gx /= len;
+    gz /= len;
+    const into = mx * gx + mz * gz;
+    if (into < 0) {
+      const sx = mx - into * gx, sz = mz - into * gz;
+      if (ok(p.x + sx, p.z + sz)) return { ...p, x: p.x + sx, z: p.z + sz };
+    }
+  }
+  if (ok(p.x + mx, p.z)) return { ...p, x: p.x + mx };
+  if (ok(p.x, p.z + mz)) return { ...p, z: p.z + mz };
   return p;
 }
 
