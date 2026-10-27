@@ -15,12 +15,15 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
 import sys
 import time
 from typing import Any, Dict, Optional, Tuple, Union
+
+import jsonschema
 
 from pipeline.common import (
     derive_ids,
@@ -217,7 +220,13 @@ def run_s08_manifest(
     if not full_spz.is_file() or not lite_spz.is_file():
         fail("SPZ assets missing", "full.spz and lite.spz exist from S07", f"Missing assets in {publish_dir}")
 
+    navgrid_path = r_dir / "navgrid.json"
+    grid_path = publish_dir / "grid.json"
     input_hash = f"{sha256_file(transform_path)[:16]}_{sha256_file(full_spz)[:16]}_{sha256_file(lite_spz)[:16]}"
+    if navgrid_path.is_file():
+        input_hash += f"_{sha256_file(navgrid_path)[:16]}"
+    else:
+        grid_path.unlink(missing_ok=True)
     if should_skip_stage(report_path, "s08_manifest", input_hash, config_hash, [manifest_path]):
         print(f"[s08_manifest] Idempotent skip: inputs unchanged and manifest exists ({manifest_path})")
         return {
@@ -270,6 +279,32 @@ def run_s08_manifest(
         lite_gaussians=lite_gaussians,
     )
 
+    # 3b. Walkable floor grid from S06 (optional: without it the viewer stays in ghost mode)
+    if navgrid_path.is_file():
+        grid_doc = {
+            "schema_version": 1,
+            "nav_id": "nav_" + scene_id[4:],
+            "transform_scene": scene_id,
+            **json.loads(navgrid_path.read_text(encoding="utf-8")),
+        }
+        try:
+            schema_path = Path(__file__).resolve().parent.parent / "schemas" / "navgrid.schema.json"
+            jsonschema.validate(grid_doc, json.loads(schema_path.read_text(encoding="utf-8")))
+        except jsonschema.ValidationError as ve:
+            fail(str(ve.message), "valid navgrid.schema.json", f"NavGrid schema validation failed: {ve.message}")
+        grid_path.write_text(json.dumps(grid_doc), encoding="utf-8")
+        grid_asset_id = f"ast_{scene_id[4:14]}gd"
+        manifest_data["assets"]["grid"] = grid_asset_id
+        manifest_data["asset_table"][grid_asset_id] = {
+            "schema_version": 1,
+            "asset_id": grid_asset_id,
+            "kind": "grid",
+            "format": "json",
+            "uri": "grid.json",
+            "sha256": sha256_file(grid_path),
+            "bytes": grid_path.stat().st_size,
+        }
+
     # 4. Validate with pipeline Python validator (Draft 7 JSON Schema + cross-field semantics)
     try:
         validate_manifest(manifest_data)
@@ -299,6 +334,7 @@ def run_s08_manifest(
         "scale_check_error_pct": manifest_data["transform"]["residuals"]["scale_check_error_pct"],
         "start_pose": manifest_data["start_pose"],
         "eye_height_m": manifest_data["eye_height_m"],
+        "grid": "grid.json" if navgrid_path.is_file() else None,
     }
     record_stage_result(
         report_path=report_path,

@@ -35,6 +35,7 @@ normalize:
   floor_mode: camera_path       # strongest layer under the walked path (band = old bottom-band fit)
   max_floor_rms_m: 0.03
   max_scale_error_pct: 2.0
+  cleanup: false               # keep every Gaussian: any crop (even 0.8 m past the walls) opened black holes in walls/curtain; viewer bounds keep you inside
   min_opacity: 0.05
   scale_outlier_multiple: 6.0
   scale_outlier_min_m: 1.0     # only drop a big Gaussian if it is also over this size: plain floors/ceilings use large ones
@@ -53,3 +54,7 @@ grid:
   height_band_m: [0.2, 1.7]
   n_min: 3
   agent_radius_m: 0.25
+  occupied_opacity_sum: 6.0   # a 5 cm cell is blocked when its Gaussians' opacities in the height band add up to this
+  min_opacity: 0.2            # fainter Gaussians are ignored for collision
+  min_obstacle_m2: 0.05       # smaller blobs are floaters, not furniture
+  min_free_m2: 1.0            # less walkable area than this = grid not trusted, ghost mode only
