@@ -1,4 +1,4 @@
-# Namma Space - Large room configuration (8-20 min walkthrough, 600-800 frames)
+# Namma Space - Large room configuration (15-35 min walkthrough, 1000-1200 frames)
 # Use: --config pipeline/config/room.yaml
 # Hash of this file is recorded in every run_report.json
 
@@ -7,11 +7,11 @@ validate:
   min_height_px: 1080
 
 frames:
-  candidate_fps: 4
+  candidate_fps: 3           # 35 min 4K video: ~6,300 full-size candidates (~16 GB, deleted after S02)
   blur_factor: 0.6
   keep_min: 150
-  keep_max: 800
-  keep_target: [600, 800]   # long walkthroughs: more views, better quality
+  keep_max: 1200
+  keep_target: [1000, 1200] # 35 min walkthrough with floor/ceiling passes: more views, better quality
 
 colmap:
   camera_model: SIMPLE_RADIAL
