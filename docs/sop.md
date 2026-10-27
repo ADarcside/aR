@@ -128,7 +128,7 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 | G3 | S03 camera poses (COLMAP) | 95 % or more of frames registered, mean reprojection error 1.0 px or less, one main model; **plus a human look at the sparse cloud** | reshoot the weak area; try `colmap.mapper: incremental` |
 | G4 | S04 training | PSNR 24 dB or more (warning only); **plus a human look at the renders** | retrain with more frames or iterations |
 | G5 | S05 export | valid splat PLY | re-export |
-| G6 | S06 normalize | floor flat to 3 cm or less, scale check within 2 %; **plus a human look at the top and side views** | recheck room measurements, adjust crop |
+| G6 | S06 normalize | floor flat to 3 cm or less, scale check within 2 %; **plus a human look at the top and side views and `navgrid.png`** | recheck room measurements, adjust crop |
 | G7 | S07 compress | full SPZ under 100 MB, lite under 30 MB | lower the Gaussian count |
 | G8 | S08 manifest | manifest validates against the schema | fix the manifest writer |
 
@@ -144,11 +144,12 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 
 - An 18 min walkthrough of a 6.4 × 3.9 m room gave enough frames (the run kept 800) but took long to process. 10 to 15 min is enough for one room of this size.
 - The **ceiling was under-filmed**, which showed up as gaps and floaters above head height. Pass 6 (straight up) was added in v1.1.
-- Stray Gaussians outside the walls (floaters) threw off the first scale estimate, so the pipeline now takes scale from the measured room size and crops just outside the walls. Measuring the room is therefore required, not optional.
+- Stray Gaussians outside the walls (floaters) threw off the first scale estimate, so the pipeline now takes scale from the measured room size. Measuring the room is therefore required, not optional.
+- Cropping the splat at the walls opened black holes, because splat walls are partly see-through. The room config now keeps every Gaussian, and the viewer's room bounds and walkable grid keep visitors inside instead.
 
 ## Version history
 
 | Version | Date | Change |
 |---|---|---|
 | v1.0.0 | 24 Oct 2026 | First SOP, from the Round 1 master guide |
-| v1.1.0 | 27 Oct 2026 | Added ceiling pass, made room measurements required (scale source), tape pairs become backup and check, timings from the K-720 capture |
+| v1.1.0 | 27 Oct 2026 | Added ceiling pass, made room measurements required (scale source), tape pairs become backup and check, timings and lessons from the K-720 capture |

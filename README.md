@@ -11,7 +11,7 @@ Built for Techfest IIT Bombay, Namma Space challenge, by team NoGrass (Satvik Ga
 ```
 phone video + capture.json
   → S01 validate → S02 frames → S03 poses (COLMAP) → S04 train (Splatfacto)
-  → S05 export PLY → S06 normalize (floor, metres, crop) → S07 compress (SPZ)
+  → S05 export PLY → S06 normalize (floor, metres, walkable grid) → S07 compress (SPZ)
   → S08 manifest → publish/<scene_id>/  →  browser viewer (?scene=<scene_id>)
 ```
 
@@ -46,6 +46,8 @@ npm run dev
 Open http://localhost:5173/ . With no `?scene=` the viewer loads the synthetic dev scene.
 
 Controls: click the canvas to capture the mouse, **WASD** to walk, mouse to look, **Q / E** to lower and raise the camera, the Reset button to return to the start position. Esc releases the mouse.
+
+When a scene ships a walkable grid (`grid.json`), the viewer starts in **Grid** mode, where walls and furniture are solid. The Mode button switches to **Ghost** mode, which walks through everything but stays inside the room bounds.
 
 ---
 
@@ -164,6 +166,7 @@ nohup setsid python -u -m pipeline.run_pipeline \
 | S03 | the sparse model in `runs/room_v1/colmap/sparse/`: run `colmap gui`, then File > Import model and pick the numbered model folder | the room's shape is recognisable, cameras follow the walk path |
 | S04/S05 | `runs/room_v1/metrics.json` (PSNR), and the exported PLY dragged into https://superspl.at/editor | walls and furniture are sharp and in the right place |
 | S06 | `python -m pipeline.debug_views --run-dir runs/room_v1`, then the PNGs in `runs/room_v1/debug_views/` | floor flat and level, walls straight, room size matches the tape |
+| S06 grid | `runs/room_v1/navgrid.png` (grey = walkable, green = where the camera went) | grey covers the open floor, beds and walls are not grey, the green path sits inside grey |
 
 ### 3.5 Results
 All measured numbers are in `runs/room_v1/run_report.json`. Quick summary:
@@ -175,7 +178,7 @@ python -c "import json;r=json.load(open('runs/room_v1/run_report.json'));[print(
 
 ## 4. View and publish the result
 
-S08 writes a self-contained folder: `runs/room_v1/publish/<scene_id>/` with `manifest.json`, `full.spz` and `lite.spz`.
+S08 writes a self-contained folder: `runs/room_v1/publish/<scene_id>/` with `manifest.json`, `full.spz`, `lite.spz` and `grid.json` (the walkable floor grid S06 builds; its settings are under `grid:` in the config).
 
 **Locally:**
 ```bash

@@ -50,4 +50,4 @@ Slow. Both hands. Never zoom. Moved objects at (time): ______________
 - [ ] Video at `sample/<name>.mov`, not committed
 - [ ] `capture.json` filled and prints `capture OK`
 - [ ] Pipeline started (see README section 3)
-- [ ] Visual checks: G3 sparse cloud ☐  G4 renders ☐  G6 top/side views ☐
+- [ ] Visual checks: G3 sparse cloud ☐  G4 renders ☐  G6 top/side views + navgrid.png ☐
