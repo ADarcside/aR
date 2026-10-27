@@ -1,4 +1,4 @@
-# Capture SOP (v1.1)
+# Capture SOP (v1.2)
 
 This is how one person with one phone captures an indoor space so the pipeline can turn it into a walkable 3D scene. It is written to be repeated on an unseen venue under time pressure, so every step is short and has a reason.
 
@@ -6,9 +6,9 @@ The goal is **one continuous video of one still, well-lit room**, plus **three t
 
 | | |
 |---|---|
-| Time on site | about 25 min per room (5 setup, 10 to 15 filming, 5 checks) |
+| Time on site | full plan: about 45 min (5 setup, 30 to 35 filming, 5 checks); quick plan: about 25 min |
 | People | 1 operator (a second person helps keep the room clear and measures) |
-| Kit | phone with at least 10 GB free, tape measure (5 m or longer) or laser meter, masking tape and a marker, this SOP and the [field checklist](field-checklist.md) |
+| Kit | phone with at least 25 GB free and a full battery, tape measure (5 m or longer) or laser meter, masking tape and a marker, this SOP and the [field checklist](field-checklist.md) |
 | Output | `room.mov` (original file, not converted) and `capture.json` |
 
 Version history is at the bottom.
@@ -27,49 +27,71 @@ Version history is at the bottom.
 
    Label the crosses A, B, C, D with a marker and take one photo of the tape measure along each pair. The pipeline currently takes scale from the room measurements (step 4.3), and the tape pairs are the fallback and a cross-check.
 6. **Phone settings.**
-   - Charge to at least 60 %, free at least 10 GB, turn on Do Not Disturb.
+   - Charge to 100 % (or carry a power bank), free at least 25 GB, turn on Do Not Disturb.
    - iPhone: Camera > Video, **4K, 30 fps**, 1x lens, no zoom. Action mode, Cinematic and Night mode off. Settings > Camera > Formats: "Most Compatible" is fine.
    - Android: rear main camera, 4K 30 fps, stabilisation on, no zoom, no beauty or AI scene modes.
    - Hold the phone in **landscape**. Before pressing record, touch and hold a mid-grey patch of wall until **AE/AF Lock** appears, so brightness and focus stay fixed.
 
-## 2. Filming (one continuous video, 10 to 15 min)
+## 2. Filming (one continuous video, 30 to 35 min)
 
-Do not stop and restart the recording. Pausing is fine; cutting is not.
+Do not stop and restart the recording. Pausing is fine; cutting is not. A 35 min 4K video is 12 to 20 GB, so free at least **25 GB** on the phone and start with a full battery (or a power bank).
 
 ### 2.1 The four rules that matter most for Gaussian splatting
 
 1. **Move your feet, not your wrist.** The reconstruction gets depth from the phone *changing position* between frames. Turning on the spot gives no depth and leaves floaters. Except for the start and end pans, always walk while you film.
-2. **Slow and steady.** Walk at about **0.3 m/s (one small step per second)** and turn no faster than **15° per second** (a full circle in at least 25 s). Each second of video should still show about two thirds of what the previous second showed.
-3. **Every surface 3 times, from 3 different places.** One pass only makes a flat, smeary surface. Three passes from different heights or angles make a sharp one.
+2. **Slow and steady.** In the full plan walk at about **0.2 m/s (one small step every 1.5 s)** and turn no faster than **10° per second** (a full circle in at least 36 s). Each second of video should still show about three quarters of what the previous second showed.
+3. **Every surface 4 times, from 4 different places** (heights or angles). More passes from *new positions* is what makes a long video worth it; repeating the same path at the same height adds little.
 4. **Keep your distance.** Never get closer than **0.5 m** to anything (it goes out of focus and loses context), and don't film anything only from farther than about **5 m**.
 
-Phone height names used below: **high** = above your head, about 1.8 m; **chest** = about 1.3 m; **waist** = about 0.9 m; **low** = crouching, about 0.5 m.
+Phone height names used below: **high** = arms up above your head, about 1.9 m; **chest** = about 1.3 m; **waist** = about 0.9 m; **low** = crouching, about 0.5 m.
 
-### 2.2 What to film, how far away, how many times
+### 2.2 Full plan: hostel room K-720 (6.4 × 3.9 m, bunks), 30 to 35 min
 
-Do the passes in this order. Times are for a room of about 6 × 4 m.
+Do the passes in this order. "Lap" means once round the whole room (about 20 m, about 2 min at this speed). K-720 is narrow, so "far side" shots are taken **along the length** of the room (6.4 m), and side walls are filmed from across the aisle.
 
 | # | Part | Distance from the subject | Passes | How to film it | About |
 |---|---|---|---|---|---|
-| 1 | **Start pan** | stand on mark A | 1 | Chest height, phone level, turn slowly on the spot through a full circle. | 30 s |
-| 2 | **Whole room, looking across** | your back 0.3 to 0.5 m from the wall, filming the far side 3 to 5 m away | **3 laps** | Walk sideways around the whole room with your back to the walls and the phone facing across the room. Lap 1: chest height, level. Lap 2: chest height, tilted **up 30°** so the far ceiling edge is in view. Lap 3: waist height, tilted **down 30°** so the far floor is in view. | 3 to 4 min |
-| 3 | **Walls, close** | 1.0 to 1.5 m from the wall, facing it | **2 laps** | Walk sideways along every wall with the phone square to the wall. Lap 1: chest height, level. Lap 2: waist height, tilted **down 30 to 45°** so the line where wall meets floor is in view. Keep the tape marks in frame once. | 2 to 3 min |
-| 4 | **Corners** | 1.5 m back from the corner, on the diagonal | **3 sweeps** per corner | Take two small steps sideways while you sweep from one wall, through the corner, to the other wall (about 90°). Do it level, then tilted up 30°, then tilted down 30°. | 1 to 2 min |
-| 5 | **Ceiling** | about 1.3 m (phone at head height, ceiling at 2.8 m) | **2 lines** | Walk the length of the room down the middle with the phone held high and pointed **straight up**, then walk back with it tilted **45° toward the wall tops**. Include lights and fans. | 1 min |
-| 6 | **Floor and middle** | 1 to 2 m to the floor ahead | **2 sets** | Walk straight lines across the open floor with the phone at waist height tilted 45 to 60° down, first along the length of the room, then across it. | 1 min |
-| 7 | **Big furniture** (beds, bunks, desks, cupboards) | 1.0 to 1.5 m | **3 heights** | Walk an arc around each item: a full circle if you can, a half circle if it is against a wall. Do it at chest height level, then **high** looking down 30° at the top surfaces, then **low** looking slightly up at the undersides. Take one small step for every 15° of arc. | 1 to 3 min |
-| 8 | **Inside and under things** (lower bunk, under a bed or desk, open shelves) | 0.5 to 1.0 m | **1 or 2 passes** | Crouch to low height and slide sideways past the gap with the phone pointed in. Keep part of the room edge in frame so it can be tracked. | 1 min |
-| 9 | **Doors, windows, small detail** | 0.7 to 1.0 m | **1 arc** | Slow sideways arc of about 60° in front of each, chest height. Don't point straight at a bright window: angle across it. | 30 s |
-| 10 | **Tape marks** | 1 to 2 m | **2 angles** each pair | Chest height tilted down, from two different sides. Usually covered by pass 3; check it was. | 15 s |
-| 11 | **End pan** | back on mark A | 1 | Repeat the start pan. Returning to the start lets the reconstruction close the loop. | 30 s |
+| 1 | **Start pan** | stand on mark A | 2 turns | Turn a full circle at chest height, level. Then a second circle tilted down 30°. | 1.5 min |
+| 2 | **Whole room, end to end** | 4 to 6 m to the far end wall | **4 lengths each way** (8 total) | Walk the aisle from the door end to the far end and back, facing the end wall you are walking toward, then turn round at the end slowly. Heights: chest level, chest tilted up 30°, waist tilted down 30°, high tilted down 20°. | 5 min |
+| 3 | **Side walls and bunks from across the aisle** | as far back as the aisle allows (1.5 to 2.5 m) | **4 laps** | Back against one side, face the opposite wall, crab-walk the full length; then swap sides. Lap 1: chest level. Lap 2: high, tilted up 30° (wall tops, upper bunk, ceiling edge). Lap 3: waist, tilted down 40° (floor-wall line, lower bunk). Lap 4: low (0.5 m), level (under bunks, bed fronts). | 8 min |
+| 4 | **Corners** (all 4) | 1.5 m back, on the diagonal | **4 sweeps** per corner | Two small sideways steps while sweeping wall, corner, wall (about 90°): level, up 30°, down 30°, then low and level. | 4 min |
+| 5 | **Ceiling** | about 1.0 m (phone high, ceiling 2.84 m) | **3 lines** | Walk the aisle with the phone held high: once pointed **straight up**, once tilted 45° toward the left wall top, once 45° toward the right wall top. Include lights, fans and the area above the upper bunks. | 2.5 min |
+| 6 | **Floor** | 1 to 2 m ahead | **2 lines** | Waist height tilted 50° down, along the aisle and back on the other half of the aisle. | 1.5 min |
+| 7 | **Bunks** (each one) | 1.0 to 1.5 m | **3 heights + inside** | Slow side-to-side arc in front of each bunk: chest level, high looking down onto the top mattress, low looking up at the underside of the top bunk. Then a slow slide along the lower bunk at 0.7 to 1.0 m, phone pointed in. | 5 min (about 2.5 min per bunk) |
+| 8 | **Under the bunks and desks** | 0.5 to 1.0 m | **2 passes** | Crouch low and slide sideways past the gap, once level, once tilted slightly down. Keep some of the room in the frame edge. | 2 min |
+| 9 | **Desks, cupboards, shelves** | 1.0 m | **3 heights** | Half-circle arc in front of each: chest, high looking down at the top, waist looking straight in. | 2 min |
+| 10 | **Door, window, small detail** | 0.7 to 1.0 m | **2 arcs** each | 60° sideways arc at chest height, then at waist. Angle across the window, never straight into bright light. Include the door wall: it is the one most often missed. | 1.5 min |
+| 11 | **Tape marks** | 1 to 2 m | **2 angles** per pair | Chest height tilted down, from two sides. | 0.5 min |
+| 12 | **End pan** | back on mark A | 2 turns | Repeat the start pan exactly. Returning to the start lets the reconstruction close the loop. | 1.5 min |
+| | **Total** | | | | **about 35 min** |
 
-### 2.3 Throughout the video
+If you finish under 30 min, you walked too fast: do lap 3 again at half the speed rather than adding new paths.
+
+### 2.3 Quick plan (any room, 12 to 15 min)
+
+For the live finale or a quick re-capture. Same rules, but walk at **0.3 m/s** and do **3 passes** per surface.
+
+| # | Part | Distance | Passes | How | About |
+|---|---|---|---|---|---|
+| 1 | Start pan | on mark A | 1 | Full circle, chest height | 30 s |
+| 2 | Whole room, looking across | far side 3 to 5 m away | 3 laps | Back to the walls, facing across: chest level, chest up 30°, waist down 30° | 3 to 4 min |
+| 3 | Walls, close | 1.0 to 1.5 m | 2 laps | Facing the wall: chest level, waist down 30 to 45° | 2 to 3 min |
+| 4 | Corners | 1.5 m back | 3 sweeps | Level, up, down, with side steps | 1 to 2 min |
+| 5 | Ceiling | about 1.3 m | 2 lines | Straight up, then 45° toward the wall tops | 1 min |
+| 6 | Floor | 1 to 2 m ahead | 2 sets | Waist, 45 to 60° down, along then across | 1 min |
+| 7 | Furniture | 1.0 to 1.5 m | 3 heights | Arcs at chest, high looking down, low looking up | 1 to 3 min |
+| 8 | Inside and under things | 0.5 to 1.0 m | 1 or 2 | Crouch and slide past | 1 min |
+| 9 | Doors and windows | 0.7 to 1.0 m | 1 arc | 60°, angled across bright windows | 30 s |
+| 10 | Tape marks | 1 to 2 m | 2 angles | Usually covered by pass 3 | 15 s |
+| 11 | End pan | on mark A | 1 | Same as the start | 30 s |
+
+### 2.4 Throughout the video
 
 - Hold the phone with **both hands**, elbows tucked in, in **landscape**. Use the **1x** lens only. Never zoom, never change settings, never cover the lens.
 - When you change height or tilt between laps, do it slowly over two or three steps, not with a jerk.
-- **Narrow rooms** (like a hostel room with bunks, under about 2.5 m wide): you cannot stand 3 m from a side wall, so in pass 2 film **along the length** of the room toward each end wall, and for the side walls use pass 3 distances (1.0 to 1.5 m). Keep all three heights.
+- In a long shoot, rest your arms between passes **by pausing, not by lowering the phone fast or stopping the recording**. Hold still for a few seconds, then carry on.
 - If something moves (a person walks in, a curtain swings), say the time out loud on the video or note it, and film that area again before you finish.
-- At 4K 30 fps, 12 minutes is about 7 GB. The room config samples 3 frames per second and keeps the sharpest 1,000 to 1,200, so plan about 12 to 15 minutes per room-sized area. A bigger space needs proportionally more video, not faster walking.
+- The room config samples 3 frames per second (about 6,300 from 35 min) and keeps the sharpest 1,000 to 1,200. Slower walking means more of those frames are sharp, which is why the long plan is slower, not just longer.
 
 ## 3. Optional second clip (3 to 5 min)
 
@@ -106,7 +128,7 @@ Copy `tests/fixtures/capture_valid.json` and edit it. Every field below is check
   "fps": 30.0,
   "captured_at": "2026-10-25T10:00:00Z",
   "operator": "Team Namma Space",
-  "sop_version": "v1.1.0",
+  "sop_version": "v1.2.0",
   "lighting": "All room lights on",
   "scale_pairs": [
     {"a": "A", "b": "B", "distance_m": 2.0, "role": "scale"},
@@ -151,13 +173,13 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 - **Scale depends on the human measurements.** A phone without LiDAR has no true scale; a 5 cm error on a 6 m wall is under 1 %, but a misread tape is not.
 - **Mirrors, glass, screens and blank single-colour walls** reconstruct poorly and can leave holes or ghost copies.
 - **Anything that moves** during filming leaves smears.
-- **Under-filmed areas** (most often the ceiling and the wall you entered by) come out blotchy or missing. Pass 5 exists for this reason.
+- **Under-filmed areas** (most often the ceiling and the wall you entered by) come out blotchy or missing. The ceiling passes exist for this reason.
 - The human steps are: consent, clearing the room, filming, measuring, the playback check, and the three visual checks at G3, G4 and G6. The rest is run by the pipeline.
 
 ## 9. Lessons from the first real capture (hostel room K-720, 25 Oct 2026)
 
-- An 18 min walkthrough of a 6.4 × 3.9 m room gave enough frames (the run kept 800) but took long to process. 10 to 15 min is enough for one room of this size.
-- The **ceiling was under-filmed**, which showed up as gaps and floaters above head height. Pass 5 (straight up) was added in v1.1.
+- The 18 min walkthrough gave 800 usable frames, but parts of the room were seen from only one or two positions. v1.2 doubles the passes at a slower speed (30 to 35 min) for the reshoot.
+- The **ceiling was under-filmed**, which showed up as gaps and floaters above head height. Straight-up ceiling passes were added in v1.1.
 - Stray Gaussians outside the walls (floaters) threw off the first scale estimate, so the pipeline now takes scale from the measured room size. Measuring the room is therefore required, not optional.
 - Cropping the splat at the walls opened black holes, because splat walls are partly see-through. The room config now keeps every Gaussian, and the viewer's room bounds and walkable grid keep visitors inside instead.
 
@@ -166,4 +188,5 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 | Version | Date | Change |
 |---|---|---|
 | v1.0.0 | 24 Oct 2026 | First SOP, from the Round 1 master guide |
+| v1.2.0 | 27 Oct 2026 | Full 30 to 35 min plan for K-720 (4 passes per surface, 0.2 m/s); 12 to 15 min plan kept as the quick plan |
 | v1.1.0 | 27 Oct 2026 | Distance, pass count and method for each part of the room; added ceiling pass and "looking across" laps, made room measurements required (scale source), tape pairs become backup and check, timings and lessons from the K-720 capture |

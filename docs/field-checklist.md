@@ -10,27 +10,28 @@ Full steps and reasons: [docs/sop.md](sop.md).
 - [ ] Room clear of people and pets. Doors and cupboards closed. Fans off.
 - [ ] All lights on. Direct-sun windows covered. Mirrors covered, screens off.
 - [ ] Tape A–B = **2.000 m** along the walk line. Tape C–D = **1.000 m** across it. Labelled. Photo of the tape at each pair.
-- [ ] Phone ≥ 60 % charge, ≥ 10 GB free, Do Not Disturb on.
+- [ ] Phone 100 % charge (or power bank), ≥ 25 GB free, Do Not Disturb on.
 - [ ] Video **4K, 30 fps, 1x**, no zoom. Action / Cinematic / Night off. Landscape.
 - [ ] **AE/AF Lock** on a mid-grey wall patch.
 
-## Filming (one video, do not cut, 10 to 15 min)
+## Filming (one video, do not cut, 30 to 35 min, full plan)
 
-Start time: ________
+Start time: ________   (finished under 30 min = too fast)
 
-- [ ] 1. Start pan on mark A, full circle, 30 s
-- [ ] 2. Back to the walls, looking across (3 to 5 m): 3 laps — chest level / chest up 30° / waist down 30°
-- [ ] 3. Facing the walls at 1.0 to 1.5 m: 2 laps — chest level / waist down 30 to 45° (tape marks in frame)
-- [ ] 4. Every corner from 1.5 m: 3 sweeps — level / up / down
-- [ ] 5. **Ceiling**: 2 lines — phone high, straight up / 45° to the wall tops
-- [ ] 6. Floor: lines along, then across, waist height, 45 to 60° down
-- [ ] 7. Furniture at 1.0 to 1.5 m: arcs at chest / high looking down / low looking up
-- [ ] 8. Inside and under things at 0.5 to 1.0 m, low
-- [ ] 9. Doors and windows: one 60° arc at 0.7 to 1.0 m
-- [ ] 10. Tape marks seen from 2 angles
-- [ ] 11. End pan on mark A
+- [ ] 1. Start pan on mark A: 2 turns (level, down 30°)
+- [ ] 2. End to end along the aisle, 4 to 6 m: 4 lengths each way (chest level / chest up 30° / waist down 30° / high down 20°)
+- [ ] 3. Side walls and bunks from across the aisle: 4 laps (chest level / high up 30° / waist down 40° / low level)
+- [ ] 4. Every corner from 1.5 m: 4 sweeps (level / up / down / low)
+- [ ] 5. **Ceiling**, phone high: 3 lines (straight up / 45° left wall top / 45° right wall top)
+- [ ] 6. Floor: 2 lines, waist, 50° down
+- [ ] 7. Each bunk at 1.0 to 1.5 m: chest / high looking down / low looking up, then slide along the lower bunk
+- [ ] 8. Under bunks and desks at 0.5 to 1.0 m: 2 passes, low
+- [ ] 9. Desks, cupboards, shelves at 1.0 m: 3 heights
+- [ ] 10. Door, window, door wall at 0.7 to 1.0 m: 2 arcs each
+- [ ] 11. Tape marks from 2 angles
+- [ ] 12. End pan on mark A: 2 turns
 
-Walk while you film (never just turn). 1 step per second. Each surface 3 times. Never closer than 0.5 m. Both hands, 1x, never zoom. Moved objects at (time): ______________
+Walk while you film (never just turn). 1 step every 1.5 s. Each surface 4 times. Rest by pausing, never by stopping the recording. Never closer than 0.5 m. Both hands, 1x, never zoom. Moved objects at (time): ______________
 
 ## Before leaving (5 min)
 
