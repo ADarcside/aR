@@ -1,4 +1,4 @@
-# Decision 003: Viewer Architecture Notes & Future Reconciliation
+# 003 · Viewer notes: lite splats, URLs, and removing debug options
 
 **Status**: Recorded / Deferred to Phase 4 (Normalize, Compress, Manifest, Publish)  
 **Date**: 2026-10-18  

@@ -1,4 +1,4 @@
-# Decision Record 002: Pin Verification & 14-Day Rule Audit
+# 002 · Checking every version pin (the 14-day rule)
 
 ## Status
 Resolved / Pins Adjusted (14-Day Rule)

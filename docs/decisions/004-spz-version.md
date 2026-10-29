@@ -1,4 +1,4 @@
-# Decision Record 004: SPZ Format Version Pinning (v3 vs v4)
+# 004 · Pinning the SPZ format version (v3, not v4)
 
 ## Status
 Approved & Enforced
