@@ -150,13 +150,12 @@ async function bootstrap() {
       ui.showProgress(1.0);
     } else {
       // 7. Load Scene Asset (with lite fallback support)
-      // Lite first (about 40% of the full download) so the room appears quickly; the full
-      // scene then loads in the background and swaps in. Touch devices stay on lite.
-      // ?quality=full or ?quality=lite overrides.
+      // Laptops and desktops load the full scene directly. Touch devices load lite (about
+      // 12% of the full download) and stay on it. ?quality=full or ?quality=lite overrides.
       const quality = searchParams.get('quality');
       const hasLite = Boolean(manifest.assets.lite && manifest.asset_table[manifest.assets.lite]);
       const isTouch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-      const liteFirst = hasLite && quality !== 'full';
+      const liteFirst = hasLite && quality !== 'full' && (isTouch || quality === 'lite');
       const upgradeToFull = liteFirst && quality !== 'lite' && !isTouch;
 
       const loadedAsset = await loadSceneSplatAsset(manifest, {
