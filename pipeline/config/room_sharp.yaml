@@ -68,3 +68,4 @@ grid:
     occupied_opacity_sum: 1.5 # per 10 cm slice of a 5 cm cell
     min_opacity: 0.2
     min_obstacle_m2: 0.02
+    tall_min_layers: 4        # solid in 4+ stacked slices (0.4 m) = rod or post: kept even if only a cell wide

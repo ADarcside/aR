@@ -38,6 +38,36 @@ def occupancy_counts(world_xyz: np.ndarray, opacity: np.ndarray, origin: Tuple[f
     return counts
 
 
+def drop_small_blobs(occ: np.ndarray, min_blob: int, keep: Optional[np.ndarray] = None) -> np.ndarray:
+    """Removes 8-connected blobs smaller than min_blob cells, except blobs touching a keep cell."""
+    occ = occ.astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(occ, connectivity=8)
+    small = stats[:, cv2.CC_STAT_AREA] < min_blob
+    small[0] = False
+    if keep is not None and small.any():
+        small[np.unique(lab[keep & (occ > 0)])] = False
+    occ[small[lab]] = 0
+    return occ
+
+
+def tall_cells(world_xyz: np.ndarray, opacity: np.ndarray, origin: Tuple[float, float], width: int, height: int,
+               cell: float, layers_cfg: Dict[str, Any], band: Tuple[float, float]) -> np.ndarray:
+    """Cells solid in at least tall_min_layers of the height slices inside band: thin posts and rods.
+    A bunk rod is only a cell or two wide, so the area filter alone would drop it as a floater."""
+    y0, dy = float(layers_cfg.get("y0_m", 0.1)), float(layers_cfg.get("dy_m", 0.1))
+    thr = float(layers_cfg.get("occupied_opacity_sum", 1.5))
+    min_op = float(layers_cfg.get("min_opacity", 0.2))
+    need = int(layers_cfg.get("tall_min_layers", 4))
+    hits = np.zeros((height, width), dtype=np.int32)
+    lo = max(band[0], y0)
+    k = 0
+    while lo + k * dy < band[1]:
+        a = lo + k * dy
+        hits += occupancy_counts(world_xyz, opacity, origin, width, height, cell, (a, min(a + dy, band[1])), min_op) >= thr
+        k += 1
+    return hits >= need
+
+
 def to_cell(x: float, z: float, origin: Tuple[float, float], cell_m: float) -> Tuple[int, int]:
     return int(np.floor((z - origin[1]) / cell_m)), int(np.floor((x - origin[0]) / cell_m))
 
@@ -64,11 +94,8 @@ def build_free_mask(
     height = int(np.ceil((bounds["maxZ"] - bounds["minZ"] + 2 * radius) / cell))
 
     counts = occupancy_counts(world_xyz, opacity, origin, width, height, cell, band, min_op)
-    occ = (counts >= thr).astype(np.uint8)
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(occ, connectivity=8)
-    small = stats[:, cv2.CC_STAT_AREA] < min_blob
-    small[0] = False
-    occ[small[lab]] = 0
+    tall = tall_cells(world_xyz, opacity, origin, width, height, cell, cfg.get("layers", {}), band)
+    occ = drop_small_blobs((counts >= thr) | tall, min_blob, tall)
 
     r = max(1, int(round(radius / cell)))
     blocked = cv2.dilate(occ, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))) > 0
@@ -124,15 +151,19 @@ def build_layers(world_xyz: np.ndarray, opacity: np.ndarray, meta: Dict[str, Any
     zs = origin[1] + (np.arange(height) + 0.5) * cell
     inside = ((xs >= bounds["minX"]) & (xs <= bounds["maxX"]))[None, :] & \
              ((zs >= bounds["minZ"]) & (zs <= bounds["maxZ"]))[:, None]
+    raw = np.stack([occupancy_counts(world_xyz, opacity, origin, width, height, cell,
+                                     (y0 + i * dy, y0 + (i + 1) * dy), min_op) >= thr for i in range(count)])
+    # Vertically persistent cells (rods, posts, bed legs) survive the speck filter in every layer
+    need = int(cfg.get("tall_min_layers", 4))
+    run = np.zeros((height, width), dtype=np.int32)
+    longest = np.zeros((height, width), dtype=np.int32)
+    for i in range(count):
+        run = np.where(raw[i], run + 1, 0)
+        longest = np.maximum(longest, run)
+    tall = longest >= need
     occ = np.zeros((count, height, width), dtype=bool)
     for i in range(count):
-        counts = occupancy_counts(world_xyz, opacity, origin, width, height, cell,
-                                  (y0 + i * dy, y0 + (i + 1) * dy), min_op)
-        layer = (counts >= thr).astype(np.uint8)
-        _, lab, stats, _ = cv2.connectedComponentsWithStats(layer, connectivity=8)
-        small = stats[:, cv2.CC_STAT_AREA] < min_blob
-        small[0] = False
-        layer[small[lab]] = 0
+        layer = drop_small_blobs(raw[i], min_blob, tall)
         occ[i] = (layer > 0) | ~inside
     occupied_in = occ[:, inside].mean(axis=1) if inside.any() else np.zeros(count)
     layer_meta = {"y0_m": round(y0, 4), "dy_m": round(dy, 4), "count": count}
