@@ -1,27 +1,69 @@
-# Namma Space
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Namma Space: film a room with your phone, walk it in your browser" width="100%">
+</p>
 
-Namma Space turns a phone video of a real indoor space into a photorealistic 3D scene (a Gaussian splat) that anyone can walk through in a web browser, with no install.
+<p align="center">
+  <a href="https://adarcside.github.io/namma-space/"><img alt="Live demo" src="https://img.shields.io/badge/walk_the_room-live_demo-fbbf24?style=flat-square"></a>
+  <img alt="Techfest IIT Bombay" src="https://img.shields.io/badge/Techfest_IIT_Bombay-Namma_Space_challenge-a78bfa?style=flat-square">
+  <img alt="Gaussian splatting" src="https://img.shields.io/badge/3D-Gaussian_splatting-fb7185?style=flat-square">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-38bdf8?style=flat-square"></a>
+</p>
 
-One person films a room with an ordinary phone by following the [capture SOP](docs/sop.md). A GPU machine runs the pipeline (`pipeline/run_pipeline.py`), which checks the video, picks sharp frames, recovers camera poses with COLMAP, trains a splat with Nerfstudio Splatfacto, levels and scales it to metres, compresses it, and writes a `manifest.json`. The browser viewer reads only that manifest and lets you walk the room with WASD and the mouse.
-
-**Live demo:** https://adarcside.github.io/namma-space/
-
-Built for Techfest IIT Bombay, Namma Space challenge, by team NoGrass (Satvik Garg, Aditya Gupta, VIT Vellore).
-
-**Human steps:** getting consent, filming, measuring the room, and three visual checks (sparse cloud, training renders, normalized views). The pipeline runs everything else.
-
-```
-phone video + capture.json
-  → S01 validate → S02 frames → S03 poses (COLMAP) → S04 train (Splatfacto)
-  → S05 export PLY → S06 normalize (floor, metres, walkable grid) → S07 compress (SPZ)
-  → S08 manifest → publish/<scene_id>/  →  browser viewer (?scene=<scene_id>)
-```
-
-Every stage has a pass/fail gate and writes its measured numbers to `runs/<run>/run_report.json`. The gates are listed in [docs/sop.md §7](docs/sop.md#7-what-the-pipeline-checks-and-what-to-do-when-a-gate-fails).
+<p align="center">
+  <b><a href="https://adarcside.github.io/namma-space/">Walk the room</a></b> ·
+  <a href="docs/sop.md">Capture SOP</a> ·
+  <a href="docs/field-checklist.md">Field checklist</a> ·
+  <a href="#2-set-up-a-gpu-machine-for-reconstruction">Run it yourself</a>
+</p>
 
 ---
 
-## Contents
+*Namma* means "our" in Kannada and Tamil. The idea is simple: any space that's yours, a hostel room, a lab, a hall, should be something you can hand to anyone as a link and let them walk around in.
+
+**Namma Space** turns a phone video of a real indoor room into a photorealistic 3D scene (a Gaussian splat) that you can walk through in a web browser, with nothing to install. One person films the room by following a short [capture SOP](docs/sop.md). A GPU machine runs [`pipeline/run_pipeline.py`](pipeline/run_pipeline.py), which checks the video, picks sharp frames, recovers camera poses with COLMAP, trains a splat with Nerfstudio Splatfacto, levels and scales it to real metres, compresses it and writes a `manifest.json`. The browser viewer reads only that manifest and lets you walk the room with WASD and the mouse.
+
+## The first room: K-720
+
+Our first real space is one of our own hostel rooms, K-720, bunks and all, filmed on an iPhone. You can walk it right now:
+
+### → [adarcside.github.io/namma-space](https://adarcside.github.io/namma-space/)
+
+Laptops load the full scene straight away; phones start with a lighter version so the first view arrives fast on mobile data. Walls, beds and bunk posts are solid, and you can fly up with **E** to look over the top bunk.
+
+<!--
+  Walkthrough GIF goes here once it's cut from the demo video, e.g.
+  <p align="center"><img src="docs/assets/k720-walkthrough.gif" alt="Walking through K-720 in the browser" width="80%"></p>
+-->
+
+## How a room becomes a link
+
+```mermaid
+flowchart LR
+    A["📱 phone video<br/>+ capture.json"] --> B[S01 validate]
+    B --> C[S02 sharp frames]
+    C --> D[S03 camera poses<br/>COLMAP]
+    D --> E[S04 train splat<br/>Splatfacto]
+    E --> F[S05 export PLY]
+    F --> G[S06 level, scale to metres,<br/>walkable grid]
+    G --> H[S07 compress<br/>SPZ]
+    H --> I[S08 manifest]
+    I --> J["🌐 browser viewer"]
+```
+
+A person does the parts that need a person: getting consent, filming, measuring the room with a tape, and three quick visual checks (sparse cloud, training renders, normalised views). The pipeline does everything else. Every stage has a pass/fail gate and writes what it measured to `runs/<run>/run_report.json`, so when something goes wrong you know which stage and why. The gates are listed in [docs/sop.md §7](docs/sop.md#7-what-the-pipeline-checks-and-what-to-do-when-a-gate-fails).
+
+## Things we learned the hard way
+
+- **Your feet are in the shot.** Our first floor passes pointed straight down and the room grew blurry blobs wherever we stood. The SOP now aims the floor passes about a metre ahead.
+- **Scale from the video alone drifts.** Three tape-measured room dimensions fix the size of the whole scene to real metres, so we made them required.
+- **Bunks need layers, not a floor plan.** A flat collision map can't tell "under the top bunk" from "inside it", so the walkable grid is stored in height slices and collision follows your eye height.
+- **Ceilings get forgotten.** A dedicated straight-up pass is now part of every capture.
+
+All of this went back into the [SOP](docs/sop.md), which is written to be repeated on a room we've never seen, under a clock.
+
+---
+
+## Run it yourself
 
 1. [Try the viewer (no GPU)](#1-try-the-viewer-no-gpu)
 2. [Set up a GPU machine for reconstruction](#2-set-up-a-gpu-machine-for-reconstruction)
@@ -29,7 +71,7 @@ Every stage has a pass/fail gate and writes its measured numbers to `runs/<run>/
 4. [View and publish the result](#4-view-and-publish-the-result)
 5. [Run the tests](#5-run-the-tests)
 6. [Repository layout](#6-repository-layout)
-7. [Credits and licences](#7-credits-and-licences)
+7. [Who made this](#7-who-made-this)
 
 ---
 
@@ -233,6 +275,12 @@ On Windows, run the Python parts inside WSL and open the repo from WSL in VS Cod
 
 ---
 
-## 7. Credits and licences
+## 7. Who made this
 
-This project builds on COLMAP, Nerfstudio and gsplat, PyTorch, Three.js, Spark, PlayCanvas splat-transform, OpenCV, NumPy and others. Every dependency and its licence is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Our own code is under the [LICENSE](LICENSE) in this repository.
+We're **team NoGrass**: **Satvik Garg** and **Aditya Gupta**, two students at VIT Vellore, building this for the Namma Space challenge at Techfest, IIT Bombay. K-720 is one of our own hostel rooms, which made it the obvious first test subject.
+
+**Built with.** Namma Space stands on COLMAP, Nerfstudio and gsplat, PyTorch, Three.js, Spark, PlayCanvas splat-transform, OpenCV, NumPy and more. Every dependency and its licence is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). We also leaned on AI coding assistants (Claude, and the Antigravity IDE) for much of the code and docs; [SPEC.md](SPEC.md) is the brief we worked from. The filming, the measuring, and the calls on what to ship were ours.
+
+Our own code is under the [MIT licence](LICENSE).
+
+<p align="center"><sub>Filmed in K-720. Rendered one splat at a time. 🟡</sub></p>

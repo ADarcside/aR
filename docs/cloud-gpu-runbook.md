@@ -1,4 +1,4 @@
-# Cloud GPU Operations Runbook: Google Colab (T4) & RunPod
+# Cloud GPU runbook: Google Colab (T4) and RunPod
 
 **Status**: Active Operations Runbook  
 **Target Environments**: Google Colab (Primary, Free Tier T4 GPU) & RunPod (Fallback, RTX 3090 / 4090)  

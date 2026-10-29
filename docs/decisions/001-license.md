@@ -1,4 +1,4 @@
-# Decision Record 001: Project License Selection
+# 001 · Picking a licence
 
 ## Status
 Accepted

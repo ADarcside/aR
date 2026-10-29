@@ -1,4 +1,4 @@
-# Decision 005: Tool CLI Flags, Versions, and Verification Register
+# 005 · Tool flags and versions we actually verified
 
 **Status**: Active / Partially Verified (`[U]` items flagged for GPU environment)  
 **Date**: 2026-10-18  
