@@ -48,7 +48,7 @@ normalize:
 
 compress:
   spz_version: 3
-  lite_fraction: 0.25         # lite = first load and the slow-device scene (~420k of 1.7M Gaussians)
+  lite_fraction: 0.12         # lite = first load and the slow-device scene (~240k of 2.0M Gaussians, ~5 MB)
   max_full_mb: 100
   max_lite_mb: 30
 
