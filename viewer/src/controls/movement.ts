@@ -23,7 +23,8 @@ export const MAX_DT = 0.05;
  * what is at its height (over a bunk, through the gap between bunks) until Reset.
  */
 export const VERTICAL_SPEED = 0.8;
-export const MIN_EYE_M = 0.3;
+/** Lowest eye height: the video was filmed from waist height up, so views lower than this show the floor edge-on as fuzz */
+export const MIN_EYE_M = 0.7;
 export const MAX_EYE_M = 2.7;
 export const SMOOTHING_TIME_S = 0.15;
 export const MAX_PITCH_RAD = (85 * Math.PI) / 180;
