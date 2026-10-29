@@ -52,6 +52,12 @@ export interface CollisionProvider {
   bounds(): Bounds;
   /** Optional smooth signed clearance in metres (> 0 walkable); enables gliding along edges. */
   clearance?(x: number, z: number): number;
+  /**
+   * Optional height-aware collision. setFlight(eyeY) switches to a small flying body around that
+   * eye height (null = walking with the full-body grid); clearanceAt tests a height before moving to it.
+   */
+  setFlight?(eyeY: number | null): void;
+  clearanceAt?(x: number, z: number, eyeY: number): number;
 }
 
 /**

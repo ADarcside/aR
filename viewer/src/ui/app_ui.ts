@@ -156,7 +156,7 @@ export class VanillaAppUI implements AppUI {
         <div class="help-grid">
           <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></div><div>Walk (Forward, Left, Back, Right)</div>
           <div><kbd>Shift</kbd></div><div>Fast Walk (2.5 m/s)</div>
-          <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Raise / Lower Camera</div>
+          <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Fly up / down (over or between furniture; R walks again)</div>
           <div><kbd>Mouse</kbd></div><div>Look around (Yaw & Pitch +/-85&deg;)</div>
           <div><kbd>Click</kbd></div><div>Lock mouse cursor to look</div>
           <div><kbd>Esc</kbd></div><div>Release mouse cursor</div>

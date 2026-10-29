@@ -17,10 +17,14 @@ import type { Pose2D } from '../contracts/types.js';
 export const WALK_SPEED = 1.4;
 export const SPRINT_SPEED = 2.5;
 export const MAX_DT = 0.05;
-/** Q/E change camera height (m/s), kept between MIN_EYE_M and MAX_EYE_M above the floor */
+/**
+ * Q/E change camera height (m/s), kept between MIN_EYE_M and MAX_EYE_M above the floor.
+ * The first height change starts flying: with a layered grid the camera then collides only with
+ * what is at its height (over a bunk, through the gap between bunks) until Reset.
+ */
 export const VERTICAL_SPEED = 0.8;
 export const MIN_EYE_M = 0.3;
-export const MAX_EYE_M = 3.0;
+export const MAX_EYE_M = 2.7;
 export const SMOOTHING_TIME_S = 0.15;
 export const MAX_PITCH_RAD = (85 * Math.PI) / 180;
 
@@ -129,6 +133,7 @@ export class FirstPersonMovementController implements MovementController {
   private _rise = false;
   private _sink = false;
   private _heightOffset = 0;
+  private _flying = false;
 
   constructor(options: MovementControllerOptions) {
     this._startPose = options.startPose;
@@ -162,6 +167,12 @@ export class FirstPersonMovementController implements MovementController {
 
   setCollision(col: CollisionProvider): void {
     this._collision = col;
+    col.setFlight?.(this._flying ? this._pose.y : null);
+  }
+
+  /** True after Q/E changed the height (until Reset). */
+  get flying(): boolean {
+    return this._flying;
   }
 
   getCollision(): CollisionProvider {
@@ -182,6 +193,8 @@ export class FirstPersonMovementController implements MovementController {
     this.clearKeys();
     this._currentSpeed = 0;
     this._heightOffset = 0;
+    this._flying = false;
+    this._collision.setFlight?.(null);
     this._pose = {
       x: this._startPose.x,
       y: this._eyeHeight,
@@ -372,10 +385,20 @@ export class FirstPersonMovementController implements MovementController {
     this._pose.x = clamped.x;
     this._pose.z = clamped.z;
 
-    // Camera Y is eye_height_m plus the Q/E offset, kept within [MIN_EYE_M, MAX_EYE_M]
+    // Camera Y is eye_height_m plus the Q/E offset, kept within [MIN_EYE_M, MAX_EYE_M].
+    // A height is only taken when the flying body fits there (no rising into a bunk or the ceiling).
     const vertical = (this._rise ? 1 : 0) - (this._sink ? 1 : 0);
-    this._heightOffset += vertical * VERTICAL_SPEED * effectiveDt;
-    this._heightOffset = Math.max(MIN_EYE_M - this._eyeHeight, Math.min(MAX_EYE_M - this._eyeHeight, this._heightOffset));
+    if (vertical !== 0) {
+      const next = Math.max(MIN_EYE_M - this._eyeHeight,
+        Math.min(MAX_EYE_M - this._eyeHeight, this._heightOffset + vertical * VERTICAL_SPEED * effectiveDt));
+      const col = this._collision;
+      const y = this._eyeHeight + next;
+      if (!col.clearanceAt || col.clearanceAt(this._pose.x, this._pose.z, y) > 0) {
+        this._heightOffset = next;
+        this._flying = true;
+      }
+    }
     this._pose.y = this._eyeHeight + this._heightOffset;
+    if (this._flying) this._collision.setFlight?.(this._pose.y);
   }
 }

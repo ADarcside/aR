@@ -258,3 +258,13 @@ def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
     from pipeline import grid as navgrid
     free = navgrid.decode_free_bits(doc["free_bits_b64"], doc["width"], doc["height"])
     assert free.sum() * doc["cell_m"] ** 2 == pytest.approx(met["grid_free_m2"], abs=0.01)
+    # Height layers: mattress slice (0.4-0.5 m) and top-bunk slices occupied, the gap between them open
+    lay = doc["layers"]
+    occ = navgrid.decode_free_bits(lay["occupied_bits_b64"], doc["width"], doc["height"] * lay["count"])
+    assert occ.shape == (doc["height"] * lay["count"], doc["width"])
+    pct = met["grid_layer_occupied_pct"]
+    idx = lambda h: int((h - lay["y0_m"]) // lay["dy_m"])
+    assert pct[idx(0.45)] > 10
+    assert pct[idx(0.95)] < 2
+    assert max(pct[idx(1.65)], pct[idx(1.75)]) > 10
+    assert (run / "navgrid_layers.png").is_file()

@@ -317,6 +317,13 @@ def run_s06_normalize(
         if grid_meta["grid_free_m2"] >= min_free:
             doc = {k: grid_meta[k] for k in ("cell_m", "origin", "width", "height", "agent_radius_m")}
             doc["free_bits_b64"] = navgrid.encode_free_bits(free)
+            layers_cfg = grid_cfg.get("layers", {})
+            if layers_cfg.get("enabled", True):
+                occ, layer_meta = navgrid.build_layers(world_xyz, opacity, grid_meta, bounds_xz, layers_cfg)
+                doc["layers"] = {k: layer_meta[k] for k in ("y0_m", "dy_m", "count")}
+                doc["layers"]["occupied_bits_b64"] = navgrid.encode_free_bits(occ)
+                grid_metrics.update({k: v for k, v in layer_meta.items() if k.startswith("grid_")})
+                navgrid.write_layers_preview(r_dir / "navgrid_layers.png", occ, layer_meta["y0_m"], layer_meta["dy_m"])
             (r_dir / NAVGRID_NAME).write_text(json.dumps(doc))
             start_xz = tuple(grid_meta["grid_start_xz"])
             grid_metrics["grid_written"] = True

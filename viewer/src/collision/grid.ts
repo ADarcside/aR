@@ -2,6 +2,9 @@
  * Namma Space: Grid Collision Provider
  * Decodes NavGrid 2D binary occupancy bitmap (free_bits_b64) and provides cell lookup.
  * Follows SPEC.md Section 7 & Section 9.
+ * With height layers, setFlight(eyeY) switches to a small flying body (FLY_BELOW_M under the eye to
+ * FLY_ABOVE_M over it, FLY_RADIUS_M wide) that is only blocked by what is at that height, so the
+ * camera can rise over a bunk or crouch through the gap between bunks.
  */
 
 import type { CollisionProvider, Bounds } from '../types.js';
@@ -68,6 +71,22 @@ export function distanceToCells(width: number, height: number, target: (i: numbe
   return grid;
 }
 
+export const FLY_BELOW_M = 0.2;
+export const FLY_ABOVE_M = 0.1;
+export const FLY_RADIUS_M = 0.2;
+
+/** Signed distance in metres from the free/blocked boundary of a cell mask: > 0 in free cells. */
+function signedField(width: number, height: number, cell: number, free: Uint8Array): Float64Array {
+  const toBlocked = distanceToCells(width, height, i => free[i] === 0);
+  const toFree = distanceToCells(width, height, i => free[i] === 1);
+  const field = new Float64Array(free.length);
+  for (let i = 0; i < free.length; i++) {
+    // Zero lies halfway between a free and a blocked cell centre
+    field[i] = (free[i] ? Math.min(toBlocked[i], 1e6) - 0.5 : 0.5 - Math.min(toFree[i], 1e6)) * cell;
+  }
+  return field;
+}
+
 export class GridCollisionProvider implements CollisionProvider {
   private readonly _navgrid: NavGrid;
   private readonly _bytes: Uint8Array;
@@ -78,6 +97,7 @@ export class GridCollisionProvider implements CollisionProvider {
     this._navgrid = navgrid;
     this._bytes = decodeBase64ToBytes(navgrid.free_bits_b64);
     this._bitOrderMsb = (options?.bitOrder ?? 'msb') === 'msb';
+    this._layerBytes = navgrid.layers ? decodeBase64ToBytes(navgrid.layers.occupied_bits_b64) : null;
 
     const minX = navgrid.origin[0];
     const minZ = navgrid.origin[1];
@@ -93,6 +113,12 @@ export class GridCollisionProvider implements CollisionProvider {
   }
 
   isFree(x: number, z: number): boolean {
+    if (this._flightY !== null) return this.clearance(x, z) > 0;
+    return this._walkBit(x, z);
+  }
+
+  /** Walking grid bit at (x, z): true = free for the full-height walking body. */
+  private _walkBit(x: number, z: number): boolean {
     const relX = x - this._navgrid.origin[0];
     const relZ = z - this._navgrid.origin[1];
 
@@ -128,10 +154,37 @@ export class GridCollisionProvider implements CollisionProvider {
    * Signed clearance in metres, smooth between cells: > 0 walkable, <= 0 blocked.
    * Bilinear over cell-centre distances, so walls and furniture edges become smooth
    * contours instead of 5 cm steps (used by the movement step for gliding along edges).
+   * While flying it is the clearance of the flying body at the flight height.
    */
   clearance(x: number, z: number): number {
+    return this._sample(this._flightY === null ? this._walkField() : this._flyField(this._flightY), x, z);
+  }
+
+  /** Clearance of the flying body at eye height eyeY (walking clearance when the grid has no layers). */
+  clearanceAt(x: number, z: number, eyeY: number): number {
+    return this._sample(this._layerBytes ? this._flyField(eyeY) : this._walkField(), x, z);
+  }
+
+  /** null = walk with the full-body grid; a number = fly at that eye height (needs height layers). */
+  setFlight(eyeY: number | null): void {
+    this._flightY = eyeY !== null && this._layerBytes ? eyeY : null;
+  }
+
+  get flying(): boolean {
+    return this._flightY !== null;
+  }
+
+  get hasLayers(): boolean {
+    return this._layerBytes !== null;
+  }
+
+  private _flightY: number | null = null;
+  private _field: Float64Array | null = null;
+  private readonly _flyFields = new Map<string, Float64Array>();
+  private readonly _layerBytes: Uint8Array | null;
+
+  private _sample(field: Float64Array, x: number, z: number): number {
     const g = this._navgrid;
-    const field = this._clearanceField();
     const fx = (x - g.origin[0]) / g.cell_m - 0.5;
     const fz = (z - g.origin[1]) / g.cell_m - 0.5;
     const c0 = Math.floor(fx), r0 = Math.floor(fz);
@@ -143,25 +196,40 @@ export class GridCollisionProvider implements CollisionProvider {
     return top * (1 - tz) + bottom * tz;
   }
 
-  private _field: Float64Array | null = null;
-
-  private _clearanceField(): Float64Array {
+  private _walkField(): Float64Array {
     if (this._field) return this._field;
     const g = this._navgrid;
-    const isFreeCell = (i: number): boolean => this.isFree(
-      g.origin[0] + ((i % g.width) + 0.5) * g.cell_m,
-      g.origin[1] + (Math.floor(i / g.width) + 0.5) * g.cell_m
-    );
     const free = new Uint8Array(g.width * g.height);
-    for (let i = 0; i < free.length; i++) free[i] = isFreeCell(i) ? 1 : 0;
-    const toBlocked = distanceToCells(g.width, g.height, i => free[i] === 0);
-    const toFree = distanceToCells(g.width, g.height, i => free[i] === 1);
-    const field = new Float64Array(free.length);
     for (let i = 0; i < free.length; i++) {
-      // Zero lies halfway between a free and a blocked cell centre
-      field[i] = (free[i] ? Math.min(toBlocked[i], 1e6) - 0.5 : 0.5 - Math.min(toFree[i], 1e6)) * g.cell_m;
+      free[i] = this._walkBit(g.origin[0] + ((i % g.width) + 0.5) * g.cell_m,
+        g.origin[1] + (Math.floor(i / g.width) + 0.5) * g.cell_m) ? 1 : 0;
     }
-    this._field = field;
+    this._field = signedField(g.width, g.height, g.cell_m, free);
+    return this._field;
+  }
+
+  /** Clearance field of the flying body at eye height eyeY: blocked by any layer it overlaps. */
+  private _flyField(eyeY: number): Float64Array {
+    const g = this._navgrid;
+    const L = g.layers!;
+    const bytes = this._layerBytes!;
+    const clampLayer = (i: number): number => Math.max(0, Math.min(L.count - 1, i));
+    const i0 = clampLayer(Math.floor((eyeY - FLY_BELOW_M - L.y0_m) / L.dy_m));
+    const i1 = clampLayer(Math.floor((eyeY + FLY_ABOVE_M - L.y0_m) / L.dy_m));
+    const key = `${i0}:${i1}`;
+    const cached = this._flyFields.get(key);
+    if (cached) return cached;
+    const n = g.width * g.height;
+    const free = new Uint8Array(n).fill(1);
+    for (let layer = i0; layer <= i1; layer++) {
+      for (let i = 0; i < n; i++) {
+        const bit = layer * n + i;
+        if ((bytes[bit >> 3] >> (7 - (bit & 7))) & 1) free[i] = 0;
+      }
+    }
+    const field = signedField(g.width, g.height, g.cell_m, free);
+    for (let i = 0; i < n; i++) field[i] -= FLY_RADIUS_M;
+    this._flyFields.set(key, field);
     return field;
   }
 

@@ -147,3 +147,94 @@ describe('GridCollisionProvider clearance and gliding', () => {
     expect(pose.z).toBeGreaterThan(1.2);
   });
 });
+
+describe('GridCollisionProvider height layers (flying)', () => {
+  // 40 x 40 cells of 0.1 m. A bunk fills cells 15-24 in both directions: the walking grid blocks it;
+  // the layers hold its mattress (0.4-0.6 m) and top bunk (1.3-1.9 m) with a gap in between.
+  const W = 40, H = 40, CELL = 0.1, COUNT = 27;
+  const inBunk = (r: number, c: number): boolean => r >= 15 && r < 25 && c >= 15 && c < 25;
+  const pack = (bits: boolean[]): string => {
+    const bytes = new Uint8Array(Math.ceil(bits.length / 8));
+    bits.forEach((b, i) => { if (b) bytes[i >> 3] |= 0x80 >> (i & 7); });
+    return Buffer.from(bytes).toString('base64');
+  };
+  const free: boolean[] = [];
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) free.push(!inBunk(r, c));
+  const occupied: boolean[] = [];
+  for (let l = 0; l < COUNT; l++) {
+    const y = 0.1 + l * 0.1 + 0.05;
+    const solid = (y > 0.4 && y < 0.6) || (y > 1.3 && y < 1.9);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) occupied.push(solid && inBunk(r, c));
+  }
+  const grid: NavGrid = {
+    schema_version: 1, nav_id: 'nav_aaaaaaaaaaaa', transform_scene: 'scn_aaaaaaaaaaaa',
+    cell_m: CELL, origin: [0, 0], width: W, height: H, agent_radius_m: 0.25,
+    free_bits_b64: pack(free),
+    layers: { y0_m: 0.1, dy_m: 0.1, count: COUNT, occupied_bits_b64: pack(occupied) },
+  };
+
+  it('walking: the bunk is solid', () => {
+    const p = new GridCollisionProvider(grid);
+    expect(p.hasLayers).toBe(true);
+    expect(p.isFree(2.0, 2.0)).toBe(false);
+    expect(p.clearance(2.0, 2.0)).toBeLessThan(0);
+  });
+
+  it('flying through the gap between mattress and top bunk, and over the top bunk', () => {
+    const p = new GridCollisionProvider(grid);
+    p.setFlight(0.95);
+    expect(p.flying).toBe(true);
+    expect(p.isFree(2.0, 2.0)).toBe(true);
+    p.setFlight(2.35);
+    expect(p.clearance(2.0, 2.0)).toBeGreaterThan(0);
+    p.setFlight(1.5);
+    expect(p.isFree(2.0, 2.0)).toBe(false);
+    p.setFlight(null);
+    expect(p.isFree(2.0, 2.0)).toBe(false);
+  });
+
+  it('clearanceAt tests a height without switching to it', () => {
+    const p = new GridCollisionProvider(grid);
+    expect(p.clearanceAt(2.0, 2.0, 0.95)).toBeGreaterThan(0);
+    expect(p.clearanceAt(2.0, 2.0, 1.6)).toBeLessThan(0);
+    expect(p.flying).toBe(false);
+  });
+
+  it('grids without layers ignore flight', () => {
+    const { layers: _unused, ...flat } = grid;
+    const p = new GridCollisionProvider(flat as NavGrid);
+    p.setFlight(0.95);
+    expect(p.flying).toBe(false);
+    expect(p.isFree(2.0, 2.0)).toBe(false);
+  });
+
+  it('controller: E starts flying up to the cap; R walks again', async () => {
+    const { FirstPersonMovementController } = await import('../../viewer/src/controls/movement.js');
+    const ctl = new FirstPersonMovementController({ startPose: { x: 0.5, z: 0.5, yaw_deg: 0 }, eyeHeightM: 1.5, collision: new GridCollisionProvider(grid) });
+    ctl.handleKeyDown('KeyE');
+    for (let i = 0; i < 100; i++) ctl.update(0.05);
+    expect(ctl.flying).toBe(true);
+    expect(ctl.pose.y).toBeCloseTo(2.7, 5);
+    ctl.reset();
+    expect(ctl.flying).toBe(false);
+    expect(ctl.pose.y).toBe(1.5);
+  });
+
+  it('controller: crouch beside the bunk, slide into the gap, cannot rise into the top bunk', async () => {
+    const { FirstPersonMovementController } = await import('../../viewer/src/controls/movement.js');
+    const ctl = new FirstPersonMovementController({ startPose: { x: 1.1, z: 2.0, yaw_deg: 0 }, eyeHeightM: 1.5, collision: new GridCollisionProvider(grid) });
+    ctl.handleKeyDown('KeyQ');
+    for (let i = 0; i < 14; i++) ctl.update(0.05);
+    ctl.handleKeyUp('KeyQ');
+    expect(ctl.pose.y).toBeCloseTo(0.94, 2);
+    ctl.handleKeyDown('KeyD'); // +x, into the bunk
+    for (let i = 0; i < 16; i++) ctl.update(0.05);
+    ctl.handleKeyUp('KeyD');
+    for (let i = 0; i < 10; i++) ctl.update(0.05); // coast to a stop
+    expect(ctl.pose.x).toBeGreaterThan(1.7);
+    expect(ctl.pose.x).toBeLessThan(2.3);
+    ctl.handleKeyDown('KeyE');
+    for (let i = 0; i < 40; i++) ctl.update(0.05);
+    expect(ctl.pose.y).toBeLessThan(1.25);
+  });
+});

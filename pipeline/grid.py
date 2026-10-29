@@ -10,6 +10,11 @@ World frame from S06: metres, +Y up, floor at y=0. One cell per cell_m x cell_m 
      blocked.
   4. Only the free area connected to the start point is kept.
 Bits are row-major (row = z, column = x) and MSB first, which is what viewer/src/collision/grid.ts reads.
+
+Height layers (for flying/crouching with Q/E): the same cells sliced into dy-thick height layers. A cell in
+a layer is occupied when the opacity of the Gaussians in that slice reaches layers.occupied_opacity_sum
+(small specks dropped), and everything outside the viewer bounds is occupied in every layer. Bits are
+ordered layer, row, column (MSB first). Layers are not dilated: the viewer adds its own flying radius.
 """
 
 from __future__ import annotations
@@ -101,6 +106,59 @@ def build_free_mask(
         ok = (pr >= 0) & (pr < height) & (pc >= 0) & (pc < width)
         meta["grid_path_free_pct"] = round(100.0 * float(free[pr[ok], pc[ok]].mean()) if ok.any() else 0.0, 1)
     return free, meta
+
+
+def build_layers(world_xyz: np.ndarray, opacity: np.ndarray, meta: Dict[str, Any], bounds: Dict[str, float],
+                 cfg: Dict[str, Any]) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """Returns (occupied [layers, height, width] bool, layer metadata) on the same cells as build_free_mask."""
+    cell, width, height = float(meta["cell_m"]), int(meta["width"]), int(meta["height"])
+    origin = (float(meta["origin"][0]), float(meta["origin"][1]))
+    y0 = float(cfg.get("y0_m", 0.1))
+    dy = float(cfg.get("dy_m", 0.1))
+    count = max(1, int(round((float(cfg.get("top_m", 2.9)) - y0) / dy)))
+    thr = float(cfg.get("occupied_opacity_sum", 1.5))
+    min_op = float(cfg.get("min_opacity", 0.2))
+    min_blob = max(1, int(round(float(cfg.get("min_obstacle_m2", 0.02)) / (cell * cell))))
+
+    xs = origin[0] + (np.arange(width) + 0.5) * cell
+    zs = origin[1] + (np.arange(height) + 0.5) * cell
+    inside = ((xs >= bounds["minX"]) & (xs <= bounds["maxX"]))[None, :] & \
+             ((zs >= bounds["minZ"]) & (zs <= bounds["maxZ"]))[:, None]
+    occ = np.zeros((count, height, width), dtype=bool)
+    for i in range(count):
+        counts = occupancy_counts(world_xyz, opacity, origin, width, height, cell,
+                                  (y0 + i * dy, y0 + (i + 1) * dy), min_op)
+        layer = (counts >= thr).astype(np.uint8)
+        _, lab, stats, _ = cv2.connectedComponentsWithStats(layer, connectivity=8)
+        small = stats[:, cv2.CC_STAT_AREA] < min_blob
+        small[0] = False
+        layer[small[lab]] = 0
+        occ[i] = (layer > 0) | ~inside
+    occupied_in = occ[:, inside].mean(axis=1) if inside.any() else np.zeros(count)
+    layer_meta = {"y0_m": round(y0, 4), "dy_m": round(dy, 4), "count": count}
+    stats_out = {"grid_layers": count,
+                 "grid_layer_occupied_pct": [round(100.0 * float(v), 1) for v in occupied_in]}
+    return occ, {**layer_meta, **stats_out}
+
+
+def write_layers_preview(path: Path, occ: np.ndarray, y0: float, dy: float, heights=(0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.4),
+                         px: int = 2) -> None:
+    """Top-down tiles of the height layers: white = occupied, black = open. Labelled with the slice height."""
+    tiles = []
+    for h in heights:
+        i = int(np.floor((h - y0) / dy))
+        if not 0 <= i < len(occ):
+            continue
+        t = np.where(occ[i], 255, 0).astype(np.uint8)
+        t = cv2.resize(cv2.cvtColor(t, cv2.COLOR_GRAY2BGR), None, fx=px, fy=px, interpolation=cv2.INTER_NEAREST)
+        cv2.putText(t, f"{y0 + i * dy:.1f}-{y0 + (i + 1) * dy:.1f} m", (4, 14), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 200, 255), 1)
+        tiles.append(cv2.copyMakeBorder(t, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=(80, 80, 80)))
+    if not tiles:
+        return
+    while len(tiles) % 4:
+        tiles.append(np.zeros_like(tiles[0]))
+    rows = [np.hstack(tiles[k:k + 4]) for k in range(0, len(tiles), 4)]
+    cv2.imwrite(str(path), np.vstack(rows))
 
 
 def encode_free_bits(free: np.ndarray) -> str:
