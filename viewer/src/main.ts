@@ -33,7 +33,7 @@ async function bootstrap() {
   }
 
   // 1. Scene URL parameter & DEV detection
-  const sceneParam = parseSceneParam() || 'dev';
+  const sceneParam = parseSceneParam() || (import.meta.env.VITE_DEFAULT_SCENE as string) || 'dev';
   const isDevScene = sceneParam === 'dev' || sceneParam.startsWith('scn_dev');
 
   // Configurable base URL
@@ -44,6 +44,7 @@ async function bootstrap() {
   let ghostProvider: GhostCollisionProvider | null = null;
   let gridProvider: GridCollisionProvider | null = null;
   let movementController: FirstPersonMovementController | null = null;
+  let adaptQuality: ((fps: number) => void) | null = null;
 
   const ui = new VanillaAppUI({
     isDevScene,
@@ -88,6 +89,10 @@ async function bootstrap() {
       },
     });
 
+    // Size the drawing buffer to the window now; otherwise it stays at the 300x150 canvas default
+    // and is stretched by CSS until the first window resize (blurry, blocky render)
+    renderer.resize(window.innerWidth, window.innerHeight);
+
     // Apply transform at runtime on splat object (never rewriting file per Hard Rule 8)
     renderer.setWorldFromSplat(manifest.transform.world_from_splat);
 
@@ -102,6 +107,10 @@ async function bootstrap() {
           const text = new TextDecoder().decode(buf);
           const gridData = JSON.parse(text) as NavGrid;
           gridProvider = new GridCollisionProvider(gridData);
+          // Walls and furniture are solid by default once the walkable grid is in; the Mode button switches back to Ghost
+          activeMode = 'Grid';
+          movementController?.setCollision(gridProvider);
+          ui.setMode(activeMode);
         })
         .catch(err => {
           console.warn('[Viewer] Optional NavGrid could not be loaded:', err);
@@ -112,7 +121,7 @@ async function bootstrap() {
     movementController = new FirstPersonMovementController({
       startPose: manifest.start_pose,
       eyeHeightM: manifest.eye_height_m,
-      collision: ghostProvider,
+      collision: gridProvider ?? ghostProvider,
     });
     movementController.attachDomListeners(canvas);
 
@@ -141,7 +150,16 @@ async function bootstrap() {
       ui.showProgress(1.0);
     } else {
       // 7. Load Scene Asset (with lite fallback support)
+      // Laptops and desktops load the full scene directly. Touch devices load lite (about
+      // 12% of the full download) and stay on it. ?quality=full or ?quality=lite overrides.
+      const quality = searchParams.get('quality');
+      const hasLite = Boolean(manifest.assets.lite && manifest.asset_table[manifest.assets.lite]);
+      const isTouch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+      const liteFirst = hasLite && quality !== 'full' && (isTouch || quality === 'lite');
+      const upgradeToFull = liteFirst && quality !== 'lite' && !isTouch;
+
       const loadedAsset = await loadSceneSplatAsset(manifest, {
+        preferLite: liteFirst,
         onProgress: p => {
           // Map 0.25 -> 0.90 for download progress
           ui.showProgress(0.25 + p * 0.65);
@@ -176,6 +194,49 @@ async function bootstrap() {
       });
 
       ui.showProgress(1.0);
+
+      // Adaptive quality, driven by the measured FPS (see the render loop):
+      //  - slow (< 20 fps for 3 s): first lower the render resolution (down to 0.75, keeping the
+      //    full scene's detail), and only then go back from full to lite and lower it further
+      //  - fast on lite (>= 35 fps for 2 s at full resolution): fetch the full scene and swap it in
+      const liteRef = { ...assetRef };
+      let onFull = !loadedAsset.isLite;
+      let upgradeState: 'waiting' | 'loading' | 'done' = upgradeToFull ? 'waiting' : 'done';
+      let slowSamples = 0;
+      let fastSamples = 0;
+      adaptQuality = (fps: number) => {
+        slowSamples = fps < 20 ? slowSamples + 1 : 0;
+        fastSamples = fps >= 35 ? fastSamples + 1 : 0;
+        if (slowSamples >= 6) {
+          slowSamples = 0;
+          const floor = onFull && hasLite ? 0.75 : 0.5;
+          if (renderer.pixelRatio > floor) {
+            renderer.setPixelRatio(renderer.pixelRatio > 1 ? 1 : Math.max(floor, renderer.pixelRatio * 0.75));
+            console.info(`[Viewer] Slow device: render scale ${renderer.pixelRatio.toFixed(2)}`);
+          } else if (onFull && hasLite) {
+            onFull = false;
+            upgradeState = 'done';
+            void renderer.load(liteRef, () => {});
+            console.info('[Viewer] Slow device: back to the lite scene');
+          }
+        } else if (fastSamples >= 4 && upgradeState === 'waiting' && renderer.pixelRatio >= 1) {
+          upgradeState = 'loading';
+          const fullAsset = manifest.asset_table[manifest.assets.full];
+          fetchAssetWithVerification(fullAsset)
+            .then(buffer => (upgradeState === 'loading' ? renderer.load({ ...fullAsset, buffer }, () => {}) : undefined))
+            .then(() => {
+              if (upgradeState === 'loading') {
+                onFull = true;
+                upgradeState = 'done';
+                console.info('[Viewer] Full-quality scene loaded');
+              }
+            })
+            .catch(err => {
+              upgradeState = 'done';
+              console.warn('[Viewer] Staying on the lite scene; full scene failed to load:', err);
+            });
+        }
+      };
     }
 
     // 8. Animation & Render Loop with Real FPS Counter
@@ -194,6 +255,7 @@ async function bootstrap() {
       if (currentTime - lastFpsUpdate >= 500) {
         const measuredFps = (frameCount * 1000) / (currentTime - lastFpsUpdate);
         ui.setFps(measuredFps);
+        adaptQuality?.(measuredFps);
         frameCount = 0;
         lastFpsUpdate = currentTime;
       }

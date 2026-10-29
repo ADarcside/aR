@@ -183,7 +183,7 @@ interface Asset {
 }
 interface SpatialTransform {
   world_from_splat: Mat4; scale: number; method: 'floor_ransac+tape_pair';
-  residuals: { floor_rms_m: number; scale_check_error_pct: number };
+  residuals: { floor_rms_m: number; scale_check_error_pct: number | null };
 }
 interface SceneManifest {
   schema_version: 1; scene_id: Id; space_id: Id; version: number;

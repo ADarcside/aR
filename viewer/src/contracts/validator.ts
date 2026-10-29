@@ -289,8 +289,11 @@ export function validateSceneManifest(data: unknown): ValidationResult<SceneMani
       if (typeof t.residuals.floor_rms_m !== 'number' || t.residuals.floor_rms_m < 0) {
         errors.push('transform.residuals.floor_rms_m must be a non-negative number');
       }
-      if (typeof t.residuals.scale_check_error_pct !== 'number' || t.residuals.scale_check_error_pct < 0) {
-        errors.push('transform.residuals.scale_check_error_pct must be a non-negative number');
+      if (
+        t.residuals.scale_check_error_pct !== null &&
+        (typeof t.residuals.scale_check_error_pct !== 'number' || t.residuals.scale_check_error_pct < 0)
+      ) {
+        errors.push('transform.residuals.scale_check_error_pct must be a non-negative number or null');
       }
     }
   }

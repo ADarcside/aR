@@ -45,8 +45,38 @@ def room_points_world(rng):
     return np.vstack([floor] + walls)
 
 
-@pytest.fixture
-def synthetic_run(tmp_path):
+def measured_room_points_world(rng):
+    """
+    Metric room 4.0 (x) x 6.0 (z) x 2.8 m, yawed 7 degrees, with a ceiling, two top-bunk
+    mattresses above eye height, a plain floor drawn with large Gaussians, and floaters
+    just outside the walls.
+    """
+    yaw = np.radians(7.0)
+    c, s = np.cos(yaw), np.sin(yaw)
+    rot = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    parts, sizes = [], []
+
+    def add(p, size):
+        parts.append(p)
+        sizes.append(np.full(len(p), size))
+
+    # Plain floor: few large Gaussians. Lower-bunk mattresses at 0.45 m: many small ones.
+    add(np.c_[rng.uniform(-2, 2, 1200), rng.normal(0, 0.004, 1200), rng.uniform(-3, 3, 1200)], 0.3)
+    for x0 in (-1.95, 1.05):
+        add(np.c_[rng.uniform(x0, x0 + 0.9, 8000), rng.normal(0.45, 0.004, 8000), rng.uniform(-2.5, -0.5, 8000)], 0.01)
+    add(np.c_[rng.uniform(-2, 2, 3000), np.full(3000, 2.8), rng.uniform(-3, 3, 3000)], 0.15)
+    for x in (-2, 2):
+        add(np.c_[np.full(4000, x), rng.uniform(0, 2.8, 4000), rng.uniform(-3, 3, 4000)], 0.03)
+    for z in (-3, 3):
+        add(np.c_[rng.uniform(-2, 2, 3000), rng.uniform(0, 2.8, 3000), np.full(3000, z)], 0.03)
+    for x0 in (-1.95, 1.05):  # top bunks at 1.7 m, small textured Gaussians
+        add(np.c_[rng.uniform(x0, x0 + 0.9, 6000), np.full(6000, 1.7), rng.uniform(-2.5, -0.5, 6000)], 0.01)
+    add(np.c_[rng.uniform(2.9, 3.9, 800), rng.uniform(0.3, 2.5, 800), rng.uniform(-3, 3, 800)], 0.05)
+    pts = np.vstack(parts) @ rot.T
+    return pts, np.concatenate(sizes)
+
+
+def build_run(tmp_path, pts_world, sizes=None, cam_radius=(1.0, 1.2)):
     rng = np.random.default_rng(1)
     # COLMAP world = metric world tilted, rotated, shrunk, shifted (y down like OpenCV-ish)
     r_wc = rot_x(np.radians(110)) @ rot_y(np.radians(35))
@@ -55,14 +85,13 @@ def synthetic_run(tmp_path):
     def to_colmap(p):
         return (p @ r_wc.T) / TRUE_SCALE + t_wc
 
-    pts_world = room_points_world(rng)
     pts_colmap = to_colmap(pts_world)
 
     # Cameras walking the room at 1.35 m: outward at the walls, then inward tilted down at the floor
     cams = []
     angles = np.linspace(0, 2 * np.pi, 24, endpoint=False)
     for i, (ang, sign, pitch) in enumerate([(a, 1, -0.1) for a in angles] + [(a, -1, -0.8) for a in angles]):
-        c_world = np.array([1.0 * np.cos(ang), 1.35, 1.2 * np.sin(ang)])
+        c_world = np.array([cam_radius[0] * np.cos(ang), 1.35, cam_radius[1] * np.sin(ang)])
         fwd = np.array([sign * np.cos(ang), pitch, sign * np.sin(ang)])
         fwd /= np.linalg.norm(fwd)
         up = np.array([0.0, 1.0, 0.0])
@@ -101,6 +130,11 @@ def synthetic_run(tmp_path):
     data[:, 0:3] = all_xyz
     data[:, names.index("opacity")] = 3.0
     data[:, names.index("scale_0"):names.index("scale_0") + 3] = np.log(0.01)
+    if sizes is not None:  # flat discs: two large axes, one thin
+        sc = names.index("scale_0")
+        data[:len(sizes), sc] = np.log(sizes / TRUE_SCALE)
+        data[:len(sizes), sc + 1] = np.log(sizes / TRUE_SCALE)
+        data[:len(sizes), sc + 2] = np.log(0.002 / TRUE_SCALE)
     header = "ply\nformat binary_little_endian 1.0\nelement vertex %d\n" % len(data)
     header += "".join(f"property float {n}\n" for n in names) + "end_header\n"
     (run / "splat.ply").write_bytes(header.encode("ascii") + data.tobytes())
@@ -128,6 +162,11 @@ def synthetic_run(tmp_path):
     ]}
     (run / "capture.json").write_text(json.dumps(capture))
     return run, pts_world, tape
+
+
+@pytest.fixture
+def synthetic_run(tmp_path):
+    return build_run(tmp_path, room_points_world(np.random.default_rng(1)))
 
 
 def world_matrix(transform):
@@ -175,3 +214,57 @@ def test_s06_fails_when_tape_required(synthetic_run, tmp_path):
     strict.write_text(cfg.read_text().replace("normalize:\n", "normalize:\n  require_tape: true\n"))
     with pytest.raises(GateFailure):
         run_s06_normalize(run, run / "capture.json", config_path=strict)
+
+
+def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
+    """
+    SYNTHETIC: no tape marks; room_dims_m (ceiling, length, width) sets the scale and the walls
+    bound the room. The floor must be the plain floor under the walked path, not the more
+    numerous lower-bunk mattress Gaussians.
+    """
+    pts, sizes = measured_room_points_world(np.random.default_rng(2))
+    run, _, _ = build_run(tmp_path, pts, sizes, cam_radius=(0.4, 2.0))
+    (run / "marks_2d.json").unlink()
+    cap = json.loads((run / "capture.json").read_text())
+    cap["room_dims_m"] = {"width": 4.0, "length": 6.0, "height": 2.8}
+    (run / "capture.json").write_text(json.dumps(cap))
+
+    room_cfg = Path(__file__).resolve().parents[2] / "pipeline" / "config" / "room.yaml"
+    tr = run_s06_normalize(run, run / "capture.json", config_path=room_cfg)
+    met = tr["metrics"]
+    assert met["floor_layer"] == "camera_path"
+    assert tr["scale_method"] == "room_dims_median"
+    assert met["approximate_scale"] is False
+    assert abs(tr["scale"]) == pytest.approx(TRUE_SCALE, rel=0.02)
+    assert met["camera_height_median_m"] == pytest.approx(1.35, abs=0.05)
+    assert met["room_dims_check_pct"]["length"] < 2.0
+    assert met["room_dims_check_pct"]["width"] < 2.0
+    assert "room_dims_warning" not in met
+
+    b = tr["bounds"]
+    spans = sorted([b["maxX"] - b["minX"], b["maxZ"] - b["minZ"]])
+    assert spans[0] == pytest.approx(4.0 - 0.5, abs=0.1)
+    assert spans[1] == pytest.approx(6.0 - 0.5, abs=0.1)
+    # Plain floor/ceiling Gaussians (0.15-0.3 m) survive; floaters outside the walls go
+    assert met["removed_scale_outlier"] == 0
+    assert met["removed_outside_box"] >= 700
+    # Walkable grid: written, start and the walked path free, mattresses blocked
+    assert met["grid_written"] is True
+    assert met["grid_start_free"] is True
+    assert met["grid_path_free_pct"] >= 80
+    bounds_m2 = spans[0] * spans[1]
+    assert 0.4 * bounds_m2 < met["grid_free_m2"] < 0.9 * bounds_m2
+    doc = json.loads((run / "navgrid.json").read_text())
+    from pipeline import grid as navgrid
+    free = navgrid.decode_free_bits(doc["free_bits_b64"], doc["width"], doc["height"])
+    assert free.sum() * doc["cell_m"] ** 2 == pytest.approx(met["grid_free_m2"], abs=0.01)
+    # Height layers: mattress slice (0.4-0.5 m) and top-bunk slices occupied, the gap between them open
+    lay = doc["layers"]
+    occ = navgrid.decode_free_bits(lay["occupied_bits_b64"], doc["width"], doc["height"] * lay["count"])
+    assert occ.shape == (doc["height"] * lay["count"], doc["width"])
+    pct = met["grid_layer_occupied_pct"]
+    idx = lambda h: int((h - lay["y0_m"]) // lay["dy_m"])
+    assert pct[idx(0.45)] > 10
+    assert pct[idx(0.95)] < 2
+    assert max(pct[idx(1.65)], pct[idx(1.75)]) > 10
+    assert (run / "navgrid_layers.png").is_file()

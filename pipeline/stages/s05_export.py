@@ -70,7 +70,7 @@ def build_ns_export_command(
 def execute_ns_export(
     cmd: List[str],
     log_dir: Path,
-    timeout_s: int = 1800,
+    timeout_s: int = 3 * 3600,
 ) -> Tuple[bool, int]:
     """
     Executes ns-export CLI command logging stdout/stderr to runs/<id>/logs/ns_export.log.

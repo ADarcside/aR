@@ -103,5 +103,12 @@
     "expected_valid": false,
     "check_layer": "schema",
     "description": "NavGrid with origin array dimension != 2 (has 1 element)"
+  },
+  {
+    "fixture": "manifest_valid_null_scale_check.json",
+    "contract": "SceneManifest",
+    "expected_valid": true,
+    "check_layer": null,
+    "description": "Fully compliant scene manifest with null scale_check_error_pct when camera-height prior is used"
   }
 ]

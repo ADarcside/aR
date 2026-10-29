@@ -27,6 +27,7 @@ class SplatfactoTrainer:
         experiment_name: str = "splatfacto_run",
         images_path: str = "frames",
         colmap_path: str = "colmap/sparse/0",
+        model_args: Optional[List[str]] = None,
         **kwargs: Any,
     ) -> List[str]:
         """
@@ -54,6 +55,8 @@ class SplatfactoTrainer:
             "tensorboard",
             "--viewer.quit-on-train-completion",
             "True",
+            # Extra trainer/model options from config train.model_args (must come before `colmap`)
+            *[str(a) for a in (model_args or [])],
             "colmap",
             "--data",
             str(data_p),

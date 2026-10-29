@@ -250,7 +250,7 @@ const manifestSchema = {
           required: ['floor_rms_m', 'scale_check_error_pct'],
           properties: {
             floor_rms_m: { type: 'number', minimum: 0 },
-            scale_check_error_pct: { type: 'number', minimum: 0 }
+            scale_check_error_pct: { type: ['number', 'null'], minimum: 0 }
           },
           additionalProperties: false
         }

@@ -17,6 +17,15 @@ import type { Pose2D } from '../contracts/types.js';
 export const WALK_SPEED = 1.4;
 export const SPRINT_SPEED = 2.5;
 export const MAX_DT = 0.05;
+/**
+ * Q/E change camera height (m/s), kept between MIN_EYE_M and MAX_EYE_M above the floor.
+ * The first height change starts flying: with a layered grid the camera then collides only with
+ * what is at its height (over a bunk, through the gap between bunks) until Reset.
+ */
+export const VERTICAL_SPEED = 0.8;
+/** Lowest eye height: the video was filmed from waist height up, so views lower than this show the floor edge-on as fuzz */
+export const MIN_EYE_M = 0.7;
+export const MAX_EYE_M = 2.7;
 export const SMOOTHING_TIME_S = 0.15;
 export const MAX_PITCH_RAD = (85 * Math.PI) / 180;
 
@@ -38,6 +47,10 @@ export function step(
   const nx = p.x + wish.x * speed * d;
   const nz = p.z + wish.z * speed * d;
 
+  if (col.clearance) {
+    return glide(p, nx - p.x, nz - p.z, col as Required<CollisionProvider>);
+  }
+
   if (col.isFree(nx, nz)) {
     return { ...p, x: nx, z: nz };
   }
@@ -47,6 +60,33 @@ export function step(
   if (col.isFree(p.x, nz)) {
     return { ...p, z: nz };
   }
+  return p;
+}
+
+/**
+ * Smooth collision against a clearance field: move freely while clearance stays positive;
+ * on contact, drop the part of the move that points into the obstacle (along the clearance
+ * gradient) and glide along the edge. Falls back to single-axis moves, then stays put.
+ */
+function glide(p: Pose3D, mx: number, mz: number, col: Required<CollisionProvider>): Pose3D {
+  const ok = (x: number, z: number): boolean => col.clearance(x, z) > 0;
+  if (ok(p.x + mx, p.z + mz)) return { ...p, x: p.x + mx, z: p.z + mz };
+
+  const h = 0.02;
+  let gx = col.clearance(p.x + h, p.z) - col.clearance(p.x - h, p.z);
+  let gz = col.clearance(p.x, p.z + h) - col.clearance(p.x, p.z - h);
+  const len = Math.hypot(gx, gz);
+  if (len > 1e-9) {
+    gx /= len;
+    gz /= len;
+    const into = mx * gx + mz * gz;
+    if (into < 0) {
+      const sx = mx - into * gx, sz = mz - into * gz;
+      if (ok(p.x + sx, p.z + sz)) return { ...p, x: p.x + sx, z: p.z + sz };
+    }
+  }
+  if (ok(p.x + mx, p.z)) return { ...p, x: p.x + mx };
+  if (ok(p.x, p.z + mz)) return { ...p, z: p.z + mz };
   return p;
 }
 
@@ -91,6 +131,10 @@ export class FirstPersonMovementController implements MovementController {
   };
 
   private _cleanupFns: (() => void)[] = [];
+  private _rise = false;
+  private _sink = false;
+  private _heightOffset = 0;
+  private _flying = false;
 
   constructor(options: MovementControllerOptions) {
     this._startPose = options.startPose;
@@ -124,6 +168,12 @@ export class FirstPersonMovementController implements MovementController {
 
   setCollision(col: CollisionProvider): void {
     this._collision = col;
+    col.setFlight?.(this._flying ? this._pose.y : null);
+  }
+
+  /** True after Q/E changed the height (until Reset). */
+  get flying(): boolean {
+    return this._flying;
   }
 
   getCollision(): CollisionProvider {
@@ -136,11 +186,16 @@ export class FirstPersonMovementController implements MovementController {
     this._keys.left = false;
     this._keys.right = false;
     this._keys.sprint = false;
+    this._rise = false;
+    this._sink = false;
   }
 
   reset(): void {
     this.clearKeys();
     this._currentSpeed = 0;
+    this._heightOffset = 0;
+    this._flying = false;
+    this._collision.setFlight?.(null);
     this._pose = {
       x: this._startPose.x,
       y: this._eyeHeight,
@@ -173,6 +228,12 @@ export class FirstPersonMovementController implements MovementController {
       case 'ShiftRight':
         this._keys.sprint = true;
         break;
+      case 'KeyE':
+        this._rise = true;
+        break;
+      case 'KeyQ':
+        this._sink = true;
+        break;
       case 'KeyR':
         this.reset();
         break;
@@ -200,6 +261,12 @@ export class FirstPersonMovementController implements MovementController {
       case 'ShiftLeft':
       case 'ShiftRight':
         this._keys.sprint = false;
+        break;
+      case 'KeyE':
+        this._rise = false;
+        break;
+      case 'KeyQ':
+        this._sink = false;
         break;
     }
   }
@@ -319,7 +386,20 @@ export class FirstPersonMovementController implements MovementController {
     this._pose.x = clamped.x;
     this._pose.z = clamped.z;
 
-    // Camera Y is strictly locked to eye_height_m
-    this._pose.y = this._eyeHeight;
+    // Camera Y is eye_height_m plus the Q/E offset, kept within [MIN_EYE_M, MAX_EYE_M].
+    // A height is only taken when the flying body fits there (no rising into a bunk or the ceiling).
+    const vertical = (this._rise ? 1 : 0) - (this._sink ? 1 : 0);
+    if (vertical !== 0) {
+      const next = Math.max(MIN_EYE_M - this._eyeHeight,
+        Math.min(MAX_EYE_M - this._eyeHeight, this._heightOffset + vertical * VERTICAL_SPEED * effectiveDt));
+      const col = this._collision;
+      const y = this._eyeHeight + next;
+      if (!col.clearanceAt || col.clearanceAt(this._pose.x, this._pose.z, y) > 0) {
+        this._heightOffset = next;
+        this._flying = true;
+      }
+    }
+    this._pose.y = this._eyeHeight + this._heightOffset;
+    if (this._flying) this._collision.setFlight?.(this._pose.y);
   }
 }

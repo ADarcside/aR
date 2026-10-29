@@ -80,7 +80,7 @@ def verify_coordinate_frame(
 def execute_ns_train(
     cmd: List[str],
     log_dir: Path,
-    timeout_s: int = 7200,
+    timeout_s: int = 6 * 3600,
 ) -> Tuple[bool, int, str]:
     """
     Executes ns-train CLI command logging stdout/stderr to runs/<id>/logs/ns_train.log.
@@ -118,7 +118,7 @@ def execute_ns_eval(
     config_yml: Path,
     metrics_path: Path,
     log_dir: Path,
-    timeout_s: int = 1800,
+    timeout_s: int = 3 * 3600,
 ) -> bool:
     """
     Runs ns-eval on the held-out frames so S04 has a PSNR to gate on.
@@ -161,6 +161,7 @@ def run_s04_train(
     psnr_gate_mode = str(t_cfg.get("psnr_gate", "warn")).lower()
     iterations = int(t_cfg.get("iterations", 30000))
     holdout_every = int(t_cfg.get("holdout_every", 8))
+    model_args = [str(a) for a in (t_cfg.get("model_args") or [])]
 
     active_trainer = trainer or SplatfactoTrainer()
 
@@ -170,6 +171,7 @@ def run_s04_train(
         output_dir=output_dir,
         iterations=iterations,
         holdout_every=holdout_every,
+        model_args=model_args,
     )
 
     # Real Executor: if ns-train is on PATH and we are not using a MockTrainer

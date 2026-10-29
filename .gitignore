@@ -9,6 +9,7 @@ dist/
 build/
 *.egg-info/
 viewer/public/dev/
+viewer/public/scn_*/
 
 # Rule 10: Forbidden Git artifacts (large media, runs, temp data, databases)
 *.mp4
@@ -50,3 +51,4 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 desktop.ini
+site/

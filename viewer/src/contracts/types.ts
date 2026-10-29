@@ -95,7 +95,7 @@ export interface SpatialTransform {
   method: 'floor_ransac+tape_pair';
   residuals: {
     floor_rms_m: number;
-    scale_check_error_pct: number;
+    scale_check_error_pct: number | null;
   };
 }
 
@@ -147,6 +147,15 @@ export interface NavGrid {
   height: number;
   agent_radius_m: number;
   free_bits_b64: string;
+  /** Optional occupied cells per height slice (layer, row, column; MSB first), for flying/crouching. */
+  layers?: NavGridLayers;
+}
+
+export interface NavGridLayers {
+  y0_m: number;
+  dy_m: number;
+  count: number;
+  occupied_bits_b64: string;
 }
 
 // =============================================================================

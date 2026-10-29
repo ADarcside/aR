@@ -116,6 +116,17 @@ describe('Phase 1 Contracts: SceneManifest', () => {
     expect(() => assertValidSceneManifest(data)).not.toThrow();
   });
 
+  it('validates a correct SceneManifest payload with null scale_check_error_pct', () => {
+    const data = loadJson('manifest_valid_null_scale_check.json');
+    const result = validateSceneManifest(data);
+    expect(result.valid).toBe(true);
+    if (result.valid) {
+      const manifest: SceneManifest = result.value;
+      expect(manifest.transform.residuals.scale_check_error_pct).toBeNull();
+    }
+    expect(() => assertValidSceneManifest(data)).not.toThrow();
+  });
+
   it('rejects manifest where asset_table is missing referenced assets.full (semantic check)', () => {
     const data = loadJson('manifest_invalid_assets.json');
     const result = validateSceneManifest(data);

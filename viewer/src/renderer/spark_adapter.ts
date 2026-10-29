@@ -93,6 +93,16 @@ export class SparkSceneRenderer implements SceneRenderer {
     return this._scene;
   }
 
+  /** Render resolution scale (1 = CSS pixels). Lower values trade sharpness for speed on weak GPUs. */
+  setPixelRatio(ratio: number): void {
+    if (this._isDisposed) return;
+    this._renderer.setPixelRatio(ratio);
+  }
+
+  get pixelRatio(): number {
+    return this._renderer.getPixelRatio();
+  }
+
   resize(width: number, height: number): void {
     if (this._isDisposed) return;
     this._renderer.setSize(width, height, false);
@@ -135,13 +145,6 @@ export class SparkSceneRenderer implements SceneRenderer {
   async load(asset: AssetRef, onProgress: (p: number) => void): Promise<void> {
     if (this._isDisposed) {
       throw new ViewerError('E_WEBGL', 'Renderer has been disposed.');
-    }
-
-    // Clean up previous splat mesh if any
-    if (this._splatMesh) {
-      this._scene.remove(this._splatMesh);
-      this._splatMesh.dispose();
-      this._splatMesh = null;
     }
 
     try {
@@ -188,6 +191,11 @@ export class SparkSceneRenderer implements SceneRenderer {
       // Property 'initialized: Promise<SplatMesh>' found in @sparkjsdev/spark/dist/types/SplatMesh.d.ts line 100
       await mesh.initialized;
 
+      // Swap only once the new splat is decoded, so an upgrade (lite -> full) never shows a blank frame
+      if (this._splatMesh) {
+        this._scene.remove(this._splatMesh);
+        this._splatMesh.dispose();
+      }
       this._splatMesh = mesh;
       this._scene.add(mesh);
 

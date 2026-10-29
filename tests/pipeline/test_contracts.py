@@ -130,6 +130,12 @@ class TestSceneManifestContract:
         validate_manifest(data)
         assert is_valid_manifest(data) is True
 
+    def test_valid_manifest_null_scale_check(self):
+        data = load_fixture("manifest_valid_null_scale_check.json")
+        validate_manifest(data)
+        assert is_valid_manifest(data) is True
+        assert data["transform"]["residuals"]["scale_check_error_pct"] is None
+
     def test_load_and_validate_manifest(self):
         file_path = FIXTURES_DIR / "manifest_valid.json"
         data = load_and_validate_manifest(file_path)

@@ -2,7 +2,10 @@
 Namma Space: Pipeline Stage S06 - Normalize and clean (Gate G6)
 SPEC Section 6 (S6):
 - world_from_splat: right-handed, +Y up, metres, floor at y=0
-- Floor RANSAC on the bottom height band; scale from the 2.000 m tape pair, checked by the 1.000 m pair
+- Floor RANSAC on the bottom height band; scale from the 2.000 m tape pair, checked by the 1.000 m pair,
+  else from the measured ceiling height (capture room_dims_m), checked against the measured length/width
+- With a measured room size the walls are found, yaw is snapped to them, and cleanup + viewer bounds
+  stop at the walls
 - Cleanup removes Gaussians only (opacity, scale outliers, outside room box + pad); never rotates the PLY
 - Gate G6: floor RMS <= max_floor_rms_m and scale check error <= max_scale_error_pct
 Inputs found in the run dir: newest exported PLY, colmap/sparse/0/*.txt,
@@ -22,12 +25,14 @@ import numpy as np
 
 from pipeline.common import fail_gate, load_config, record_stage_result, sha256_file
 from pipeline import normalize as nz
+from pipeline import grid as navgrid
 from pipeline.stages.s03_poses import parse_cameras_txt, parse_images_txt, parse_points3D_txt
 from pipeline.stages.s05_export import read_ply_gaussians_numpy
 
 # Typical chest-height hold for the capture SOP; only used when no tape pair or override exists.
 CAMERA_HEIGHT_PRIOR_M = 1.35
 CLEAN_PLY_NAME = "clean.ply"
+NAVGRID_NAME = "navgrid.json"
 
 
 def find_export_ply(run_dir: Path) -> Path:
@@ -65,6 +70,10 @@ def write_ply_subset(src_ply: Path, dst_ply: Path, data: np.ndarray, keep: np.nd
     with open(dst_ply, "wb") as f:
         f.write("".join(out_lines).encode("ascii"))
         f.write(kept.tobytes())
+
+
+def metrics_scale_is_approx(scale_method: str) -> bool:
+    return scale_method.startswith("camera_height_prior")
 
 
 def run_s06_normalize(
@@ -125,17 +134,44 @@ def run_s06_normalize(
 
     # Floor
     solid = xyz[opacity >= 0.5]
+    floor_metrics: Dict[str, Any] = {}
+    # Keep cameras near the walk (a few COLMAP outliers sit far away)
+    cam_med = np.median(centers, axis=0)
+    cam_spread = float(np.percentile(np.linalg.norm(centers - cam_med, axis=1), 90))
+    path_cams = centers[np.linalg.norm(centers - cam_med, axis=1) <= 3 * cam_spread]
     try:
         floor = nz.ransac_floor(solid, up, band)
     except ValueError as e:
         fail(str(e), "a floor plane in the bottom band", f"Floor fit failed: {e}")
     n, d = floor["normal"], floor["d"]
+    if str(n_cfg.get("floor_mode", "band")) == "camera_path":
+        # The floor is the strongest layer directly under the walked path: bunks, tables and
+        # their tile reflections sit off to the sides or below it.
+        r0 = nz.rotation_to_y_up(n, floor["inliers"])
+        surf_pts = xyz[opacity >= 0.1]
+        h0 = surf_pts @ n + d
+        cam_h0 = float(np.median(path_cams @ n + d))
+        on_path = nz.path_mask(surf_pts @ r0[[0, 2]].T, path_cams @ r0[[0, 2]].T, 0.2 * abs(cam_h0))
+        floor_h = nz.strongest_layer(h0[on_path], float(np.percentile(h0[on_path], 0.5)), 0.6 * cam_h0, 0.01 * abs(cam_h0), lowest_within=0.5)
+        if floor_h is not None:
+            near = on_path & (np.abs(h0 - floor_h) < 0.03 * abs(cam_h0))
+            try:
+                floor = nz.ransac_floor(surf_pts[near], n, band_fraction=1.0, thresh=0.01 * abs(cam_h0))
+                n, d = floor["normal"], floor["d"]
+                floor_metrics = {"floor_layer": "camera_path", "floor_shift_camera_heights": round(floor_h / cam_h0, 3)}
+            except ValueError as e:
+                floor_metrics = {"floor_layer": f"camera_path failed ({e}); band fit kept"}
     cam_heights = centers @ n + d
     if np.median(cam_heights) <= 0:
         fail(float(np.median(cam_heights)), "> 0", "Cameras are below the fitted floor; plane is not the floor")
 
     # Scale and origin
     capture = json.loads(Path(capture_json_path).read_text()) if capture_json_path else {}
+    # room_dims_mode: walls (room-size scale + wall crop/bounds), scale (scale only), off
+    dims_mode = str(n_cfg.get("room_dims_mode", "walls"))
+    dims = capture.get("room_dims_m") if dims_mode in ("walls", "scale") else None
+    surface = opacity >= 0.1
+    room_metrics: Dict[str, Any] = {}
     pairs = capture.get("scale_pairs", [])
     marks_file = Path(marks_path) if marks_path else r_dir / "marks_2d.json"
     marks_world: Dict[str, np.ndarray] = {}
@@ -178,6 +214,61 @@ def run_s06_normalize(
         origin = c - (c @ n + d) * n
         origin_source = "median camera position on floor"
     m = nz.build_world_from_splat(r, scale, origin)
+    world_cams = nz.apply(m, centers)
+
+    # Measured room size: ceiling over the walked path and the two pairs of outermost walls give
+    # three scale estimates (median wins); the walls bound cleanup and the viewer.
+    room_box: Optional[Dict[str, Any]] = None
+    walls_xz: Optional[Dict[int, List[float]]] = None
+    if dims and scale_method.startswith("camera_height_prior"):
+        world_xyz = nz.apply(m, xyz)
+        wcams = nz.apply(m, path_cams)
+        cam_y = float(np.median(wcams[:, 1]))
+        on_path = surface & nz.path_mask(world_xyz[:, [0, 2]], wcams[:, [0, 2]], 0.2 * cam_y)
+        ceiling = nz.strongest_layer(world_xyz[on_path, 1], 1.25 * cam_y, 4.0 * cam_y, 0.01 * cam_y)
+        top = min(0.85 * ceiling, 1.8 * cam_y) if ceiling else 1.8 * cam_y
+        horiz = np.linalg.norm(world_xyz[:, [0, 2]] - np.median(wcams[:, [0, 2]], axis=0), axis=1)
+        mid = np.flatnonzero(surface & (world_xyz[:, 1] > 0.25 * cam_y) & (world_xyz[:, 1] < top) & (horiz < 6.0 * cam_y))
+        if len(mid) > 300_000:
+            mid = np.random.default_rng(0).choice(mid, 300_000, replace=False)
+        if len(mid) >= 1000:
+            yaw = nz.wall_yaw(world_xyz[mid][:, [0, 2]], np.ones(len(mid)))
+            r = nz.yaw_rotation(yaw) @ r
+            m = nz.build_world_from_splat(r, scale, origin)
+            wv = nz.apply(m, xyz[mid])
+            walls_xz = {ax: list(nz.outer_walls(wv[:, ax], 0.02 * cam_y)) for ax in (0, 2)}
+            span = {ax: walls_xz[ax][1] - walls_xz[ax][0] for ax in (0, 2)}
+            length_axis = 0 if span[0] >= span[2] else 2
+            estimates = {
+                "length": float(dims["length"]) / span[length_axis],
+                "width": float(dims["width"]) / span[2 - length_axis],
+            }
+            if ceiling:
+                estimates["ceiling"] = float(dims["height"]) / ceiling
+            k = float(np.median(list(estimates.values())))
+            room_metrics.update({
+                "wall_yaw_deg": round(float(np.degrees(yaw)), 2),
+                "length_axis": "x" if length_axis == 0 else "z",
+                "room_scale_estimates": {key: round(v, 4) for key, v in estimates.items()},
+                "room_dims_check_pct": {key: round(abs(v / k - 1) * 100, 2) for key, v in estimates.items()},
+            })
+            if not 0.5 <= k <= 2.0:
+                room_metrics["room_dims_rejected"] = f"scale correction {k:.3f} outside 0.5-2.0"
+                walls_xz = None
+            else:
+                scale *= k
+                scale_method = "room_dims_median"
+                m = nz.build_world_from_splat(r, scale, origin)
+                walls_xz = {ax: [v * k for v in walls_xz[ax]] for ax in (0, 2)}
+                height_m = float(dims["height"])
+                if any(v > float(n_cfg.get("room_dims_warn_pct", 5.0)) for v in room_metrics["room_dims_check_pct"].values()):
+                    room_metrics["room_dims_warning"] = "ceiling/length/width disagree beyond room_dims_warn_pct; scale is their median"
+                if dims_mode == "walls":
+                    room_box = {"min": [walls_xz[0][0], 0.0, walls_xz[2][0]],
+                                "max": [walls_xz[0][1], max(height_m, (ceiling or 0) * k), walls_xz[2][1]]}
+                else:
+                    walls_xz = None
+    world_cams = nz.apply(m, centers)
 
     floor_rms_m = floor["rms"] * scale
     world_xyz = nz.apply(m, xyz)
@@ -186,18 +277,71 @@ def run_s06_normalize(
         min_opacity=float(n_cfg.get("min_opacity", 0.05)),
         scale_outlier_multiple=float(n_cfg.get("scale_outlier_multiple", 6.0)),
         room_box_pad_m=float(n_cfg.get("room_box_pad_m", 0.3)),
+        room_box=room_box,
+        room_height_m=room_box["max"][1] if room_box else None,
+        world_scale=scale,
+        scale_outlier_min_m=float(n_cfg.get("scale_outlier_min_m", 1.0)),
     )
+    # cleanup: false keeps every Gaussian (removal counts are still reported). Walls in a splat
+    # are partly see-through and Gaussians beyond them fill them in, so cropping opens black holes.
+    clean_stats["cleanup_applied"] = bool(n_cfg.get("cleanup", True))
+    if not clean_stats["cleanup_applied"]:
+        keep = np.ones(len(data), dtype=bool)
+        clean_stats["kept"] = int(len(data))
     clean_path = r_dir / CLEAN_PLY_NAME
     write_ply_subset(ply_path, clean_path, data, keep)
 
-    world_cams = nz.apply(m, centers)
     kept_world = world_xyz[keep]
+    if walls_xz:
+        inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
+        bounds_xz = {
+            "minX": round(walls_xz[0][0] + inset, 3), "maxX": round(walls_xz[0][1] - inset, 3),
+            "minZ": round(walls_xz[2][0] + inset, 3), "maxZ": round(walls_xz[2][1] - inset, 3),
+        }
+    else:
+        bounds_xz = {
+            "minX": round(float(np.percentile(kept_world[:, 0], 1)), 3),
+            "maxX": round(float(np.percentile(kept_world[:, 0], 99)), 3),
+            "minZ": round(float(np.percentile(kept_world[:, 2], 1)), 3),
+            "maxZ": round(float(np.percentile(kept_world[:, 2], 99)), 3),
+        }
+    # Walkable floor grid (S09 collision): obstacles from the Gaussians in the body height band
+    grid_cfg = config.get("grid", {})
+    start_xz = (float(np.median(world_cams[:, 0])), float(np.median(world_cams[:, 2])))
+    grid_metrics: Dict[str, Any] = {}
+    if grid_cfg.get("enabled", True):
+        wpath = nz.apply(m, path_cams)[:, [0, 2]]
+        free, grid_meta = navgrid.build_free_mask(world_xyz, opacity, bounds_xz, start_xz, grid_cfg, wpath)
+        grid_metrics = {k: v for k, v in grid_meta.items() if k.startswith("grid_")}
+        min_free = float(grid_cfg.get("min_free_m2", 1.0))
+        if grid_meta["grid_free_m2"] >= min_free:
+            doc = {k: grid_meta[k] for k in ("cell_m", "origin", "width", "height", "agent_radius_m")}
+            doc["free_bits_b64"] = navgrid.encode_free_bits(free)
+            layers_cfg = grid_cfg.get("layers", {})
+            if layers_cfg.get("enabled", True):
+                occ, layer_meta = navgrid.build_layers(world_xyz, opacity, grid_meta, bounds_xz, layers_cfg)
+                doc["layers"] = {k: layer_meta[k] for k in ("y0_m", "dy_m", "count")}
+                doc["layers"]["occupied_bits_b64"] = navgrid.encode_free_bits(occ)
+                grid_metrics.update({k: v for k, v in layer_meta.items() if k.startswith("grid_")})
+                navgrid.write_layers_preview(r_dir / "navgrid_layers.png", occ, layer_meta["y0_m"], layer_meta["dy_m"])
+            (r_dir / NAVGRID_NAME).write_text(json.dumps(doc))
+            start_xz = tuple(grid_meta["grid_start_xz"])
+            grid_metrics["grid_written"] = True
+        else:
+            (r_dir / NAVGRID_NAME).unlink(missing_ok=True)
+            grid_metrics["grid_written"] = False
+            grid_metrics["grid_warning"] = f"walkable area {grid_meta['grid_free_m2']} m2 < {min_free} m2: ghost mode only"
+        o, c = grid_meta["origin"], grid_meta["cell_m"]
+        pc = np.c_[np.floor((wpath[:, 1] - o[1]) / c), np.floor((wpath[:, 0] - o[0]) / c)].astype(np.int64)
+        pc = pc[(pc[:, 0] >= 0) & (pc[:, 0] < free.shape[0]) & (pc[:, 1] >= 0) & (pc[:, 1] < free.shape[1])]
+        navgrid.write_preview(r_dir / "navgrid.png", free, pc)
+
     metrics = {
         "input_ply": str(ply_path),
         "clean_ply": str(clean_path),
         "scale": scale,
         "scale_method": scale_method,
-        "approximate_scale": scale_method.startswith("camera_height_prior"),
+        "approximate_scale": metrics_scale_is_approx(scale_method),
         "floor_rms_m": round(floor_rms_m, 4),
         "floor_inliers": floor["inlier_count"],
         "floor_band_points": floor["band_count"],
@@ -208,12 +352,10 @@ def run_s06_normalize(
         "camera_height_median_m": round(float(np.median(world_cams[:, 1])), 3),
         "gaussians_in": int(len(data)),
         **clean_stats,
-        "bounds_xz": {
-            "minX": round(float(np.percentile(kept_world[:, 0], 1)), 3),
-            "maxX": round(float(np.percentile(kept_world[:, 0], 99)), 3),
-            "minZ": round(float(np.percentile(kept_world[:, 2], 1)), 3),
-            "maxZ": round(float(np.percentile(kept_world[:, 2], 99)), 3),
-        },
+        **floor_metrics,
+        **room_metrics,
+        "bounds_xz": bounds_xz,
+        **grid_metrics,
     }
 
     transform = {
@@ -226,14 +368,26 @@ def run_s06_normalize(
             "floor_rms_m": round(floor_rms_m, 4),
             "scale_check_error_pct": scale_check_error_pct,
         },
-        "start_pose_hint": {
-            "x": round(float(np.median(world_cams[:, 0])), 3),
-            "z": round(float(np.median(world_cams[:, 2])), 3),
-        },
+        "start_pose_hint": {"x": round(start_xz[0], 3), "z": round(start_xz[1], 3)},
         "bounds": metrics["bounds_xz"],
         "metrics": metrics,
     }
     (r_dir / "transform.json").write_text(json.dumps(transform, indent=2))
+
+    # Small sample of the raw splat (splat frame) + cameras, so S06 can be tuned off the GPU machine
+    rng = np.random.default_rng(0)
+    pick = np.flatnonzero(opacity >= 0.05)
+    pick = rng.choice(pick, min(400_000, len(pick)), replace=False)
+    np.savez_compressed(
+        r_dir / "s06_sample.npz",
+        xyz=xyz[pick].astype(np.float32),
+        opacity=opacity[pick].astype(np.float16),
+        log_scales=data[pick][:, [idx["scale_0"], idx["scale_1"], idx["scale_2"]]].astype(np.float16),
+        f_dc=data[pick][:, [idx["f_dc_0"], idx["f_dc_1"], idx["f_dc_2"]]].astype(np.float16),
+        cameras=centers.astype(np.float32),
+        up=up.astype(np.float32),
+        world_from_splat=m.astype(np.float64),
+    )
 
     errors: List[str] = []
     if floor_rms_m > max_rms:

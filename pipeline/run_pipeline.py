@@ -31,6 +31,8 @@ from pipeline.stages.s03_poses import run_s03_poses
 from pipeline.stages.s04_train import run_s04_train
 from pipeline.stages.s06_normalize import run_s06_normalize
 from pipeline.stages.s05_export import run_s05_export, write_synthetic_ply
+from pipeline.stages.s07_compress import run_s07_compress
+from pipeline.stages.s08_manifest import run_s08_manifest
 from pipeline.trainers.base import MockTrainer
 from pipeline.trainers.splatfacto import SplatfactoTrainer
 
@@ -67,6 +69,8 @@ def print_summary_table(
         ("s04_train", "G4"),
         ("s05_export", "G5"),
         ("s06_normalize", "G6"),
+        ("s07_compress", "G7"),
+        ("s08_manifest", "G8"),
     ]
 
     stages_data = report.get("stages", {})
@@ -95,6 +99,10 @@ def print_summary_table(
         elif st_name == "s06_normalize":
             approx = " approx" if metrics.get("approximate_scale") else ""
             metric_desc = f"floor={metrics.get('floor_rms_m', 0) * 100:.1f}cm, scale={metrics.get('scale', 0):.3f}{approx}"
+        elif st_name == "s07_compress":
+            metric_desc = f"full={metrics.get('full_mb', 0):.1f}MB ({metrics.get('full_gaussians', 0):,}), lite={metrics.get('lite_mb', 0):.1f}MB"
+        elif st_name == "s08_manifest":
+            metric_desc = f"scene={metrics.get('scene_id', '-')}, manifest={metrics.get('manifest_bytes', 0)}B"
 
         print(f" {st_name:<14} | {gate:<4} | {status:<9} | {dur_str:<8} | {metric_desc:<30}")
 
@@ -127,7 +135,7 @@ def run_pipeline(
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     # Resolve stage filter
-    ordered_stages = ["s01", "s02", "s03", "s04", "s05", "s06"]
+    ordered_stages = ["s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08"]
     if stages:
         if isinstance(stages, str):
             selected_stages = set(s.strip().lower() for s in stages.split(",") if s.strip())
@@ -150,9 +158,11 @@ def run_pipeline(
         or (mock_ply_path is not None)
     )
 
-    # S06 needs a real splat, COLMAP model and Nerfstudio transforms; synthetic runs stop at S05 unless asked
+    # S06-S08 need real outputs from prior stages; synthetic unit-test runs stop at S05 unless asked
     if is_synthetic and not stages:
         selected_stages.discard("s06")
+        selected_stages.discard("s07")
+        selected_stages.discard("s08")
 
     # Item 8: Refuse test shortcuts unless run directory starts with "test_"
     if is_synthetic and not r_dir.name.startswith("test_"):
@@ -295,6 +305,36 @@ def run_pipeline(
                 scale_override=scale_override,
             )
 
+        if selected_stages.issubset({"s01", "s02", "s03", "s04", "s05", "s06"}):
+            print("\n[run_pipeline] Requested stages completed (stopped after S06).")
+            report = load_run_report(report_path)
+            print_summary_table(r_dir, report, overall_status, time.time() - total_start)
+            return True
+
+        # Stage S07: Compress (Gate G7)
+        if "s07" in selected_stages:
+            print("\n>>> Running Stage S07: SPZ Compression Full & Lite (Gate G7)...")
+            run_s07_compress(
+                run_dir=r_dir,
+                config_path=config_path,
+                capture_json_path=capture_json_path,
+            )
+
+        if selected_stages.issubset({"s01", "s02", "s03", "s04", "s05", "s06", "s07"}):
+            print("\n[run_pipeline] Requested stages completed (stopped after S07).")
+            report = load_run_report(report_path)
+            print_summary_table(r_dir, report, overall_status, time.time() - total_start)
+            return True
+
+        # Stage S08: Manifest (Gate G8)
+        if "s08" in selected_stages:
+            print("\n>>> Running Stage S08: Scene Manifest Generation & Validation (Gate G8)...")
+            run_s08_manifest(
+                run_dir=r_dir,
+                config_path=config_path,
+                capture_json_path=capture_json_path,
+            )
+
     except GateFailure as e:
         overall_status = f"failed (Gate {e.gate})"
         report = load_run_report(report_path)
@@ -322,7 +362,7 @@ def main() -> int:
     parser.add_argument("--mock-sparse-dir", default=None, help="Path to existing COLMAP sparse model")
     parser.add_argument("--mock-psnr", type=float, default=None, help="Mock PSNR value for testing Gate G4")
     parser.add_argument("--mock-ply", default=None, help="Path to existing raw.ply for testing Gate G5")
-    parser.add_argument("--stop-after", choices=["s01", "s02", "s03", "s04", "s05", "s06"], default=None, help="Stop pipeline after stage (e.g. s02)")
+    parser.add_argument("--stop-after", choices=["s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08"], default=None, help="Stop pipeline after stage (e.g. s02)")
     parser.add_argument("--stages", default=None, help="Comma-separated stages to run (e.g. s01,s02)")
     parser.add_argument("--scale", type=float, default=None, help="S06 manual scale override (metres per splat unit)")
     parser.add_argument("--max-width", type=int, default=None, help="Optionally downscale kept frames to max_width (e.g. 1600)")

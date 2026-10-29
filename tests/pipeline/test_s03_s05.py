@@ -251,6 +251,16 @@ class TestStage04Train:
         assert "--pipeline.model.disable-auto-scale" not in cmd
         assert not any(a.startswith("--pipeline.datamanager.dataparser") for a in cmd)
 
+    def test_splatfacto_model_args_go_before_colmap(self):
+        cmd = SplatfactoTrainer().build_train_command(
+            data_dir="/tmp/data",
+            output_dir="/tmp/output",
+            model_args=["--pipeline.model.use-scale-regularization", "True"],
+        )
+        ci = cmd.index("colmap")
+        i = cmd.index("--pipeline.model.use-scale-regularization")
+        assert i < ci and cmd[i + 1] == "True"
+
     def test_cuda_oom_detection(self):
         trainer = SplatfactoTrainer()
         assert trainer.handle_cuda_oom("torch.cuda.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB")
