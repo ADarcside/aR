@@ -1,4 +1,4 @@
-# Capture SOP (v1.2)
+# Capture SOP (v1.3)
 
 This is how one person with one phone captures an indoor space so the pipeline can turn it into a walkable 3D scene. It is written to be repeated on an unseen venue under time pressure, so every step is short and has a reason.
 
@@ -56,12 +56,13 @@ Do the passes in this order. "Lap" means once round the whole room (about 20 m, 
 | 3 | **Side walls and bunks from across the aisle** | as far back as the room allows (1.5 to 2.5 m or more) | **4 laps** | Back against one side, face the opposite wall, crab-walk the full length; then swap sides. Lap 1: chest level. Lap 2: high, tilted up 30° (wall tops, upper bunk, ceiling edge). Lap 3: waist, tilted down 40° (floor-wall line, lower bunk). Lap 4: low (0.5 m), level (under bunks, bed fronts). | 8 min |
 | 4 | **Corners** (all 4) | 1.5 m back, on the diagonal | **4 sweeps** per corner | Two small sideways steps while sweeping wall, corner, wall (about 90°): level, up 30°, down 30°, then low and level. | 4 min |
 | 5 | **Ceiling** | about 1.0 m (phone high, ceiling 2.84 m) | **3 lines** | Walk the aisle with the phone held high: once pointed **straight up**, once tilted 45° toward the left wall top, once 45° toward the right wall top. Include lights, fans and the area above the upper bunks. | 2.5 min |
-| 6 | **Floor** | 1 to 2 m ahead | **2 lines** | Waist height tilted 50° down, along the aisle and back on the other half of the aisle. | 1.5 min |
+| 6 | **Floor** | about 1 m ahead | **2 lines** | Waist height, phone aimed at the floor **about 1 m ahead, not straight down**, so your feet, shoes and shadow stay out of frame. Walk along the aisle and back on the other half. Keep the main light behind the phone, not behind you. | 1.5 min |
 | 7 | **Lower bunk and bunk frame** (each bunk) | 1.0 to 1.5 m | **3 heights + inside** | Slow side-to-side arc in front of each bunk: chest level, then low looking up at the underside of the top bunk. Then a slow slide along the lower bunk at 0.7 to 1.0 m, phone pointed in (this also covers the top bunk's underside). | 3 min |
 | 7b | **Top bunk** (each one) | 1.0 to 1.5 m from the aisle | **3 passes + 2 end arcs** | Stand in the aisle and hold the phone **as high as you can reach**, arms straight up. Walk the full length of the bunk three times: once level with the mattress edge, then twice tilted **down about 30°** onto the mattress surface (once nearer, once a step farther back). Then at each end of the bunk, a short arc of about 60° around the corner, one step per 15°. The top-bunk view from 2.5 m or more across the room comes from the high, tilted-up lap of pass 3. Optional: stand 2 or 3 rungs up the ladder for one extra pass. **Never stand on the bunks.** | 2.5 min per bunk |
 | 8 | **Under the bunks and desks** | 0.5 to 1.0 m | **2 passes** | Crouch low and slide sideways past the gap, once level, once tilted slightly down. Keep some of the room in the frame edge. | 2 min |
 | 9 | **Desks, cupboards, shelves** | 1.0 m | **3 heights** | Half-circle arc in front of each: chest, high looking down at the top, waist looking straight in. | 2 min |
 | 10 | **Door, window, small detail** | 0.7 to 1.0 m | **2 arcs** each | 60° sideways arc at chest height, then at waist. Angle across the window, never straight into bright light. Include the door wall: it is the one most often missed. | 1.5 min |
+| 10b | **Trouble spots** (high corners above cupboards, AC vents and other shiny parts, curtains) | 1 to 2 m, looking straight at it | **3 slow passes** each | Stand in front of it and do short slow side-to-side passes facing it square on, at the height that sees it straight (high for ceiling corners). Close windows first so curtains hang still. These spots stay soft or streaky when seen only from far away or at a grazing angle. | 2 min |
 | 11 | **Tape marks** | 1 to 2 m | **2 angles** per pair | Chest height tilted down, from two sides. | 0.5 min |
 | 12 | **End pan** | back on mark A | 2 turns | Repeat the start pan exactly. Returning to the start lets the reconstruction close the loop. | 1.5 min |
 | | **Total** | | | | **about 35 min** |
@@ -79,7 +80,7 @@ For the live finale or a quick re-capture. Same rules, but walk at **0.3 m/s** a
 | 3 | Walls, close | 1.0 to 1.5 m | 2 laps | Facing the wall: chest level, waist down 30 to 45° | 2 to 3 min |
 | 4 | Corners | 1.5 m back | 3 sweeps | Level, up, down, with side steps | 1 to 2 min |
 | 5 | Ceiling | about 1.3 m | 2 lines | Straight up, then 45° toward the wall tops | 1 min |
-| 6 | Floor | 1 to 2 m ahead | 2 sets | Waist, 45 to 60° down, along then across | 1 min |
+| 6 | Floor | about 1 m ahead | 2 sets | Waist, aimed 1 m ahead (never at your feet), along then across | 1 min |
 | 7 | Furniture | 1.0 to 1.5 m | 3 heights | Arcs at chest, high looking down, low looking up | 1 to 3 min |
 | 8 | Inside and under things | 0.5 to 1.0 m | 1 or 2 | Crouch and slide past | 1 min |
 | 9 | Doors and windows | 0.7 to 1.0 m | 1 arc | 60°, angled across bright windows | 30 s |
@@ -90,6 +91,8 @@ For the live finale or a quick re-capture. Same rules, but walk at **0.3 m/s** a
 
 - Hold the phone with **both hands**, elbows tucked in, in **landscape**. Use the **1x** lens only. Never zoom, never change settings, never cover the lens.
 - When you change height or tilt between laps, do it slowly over two or three steps, not with a jerk.
+- **Keep yourself out of shot.** Your feet, shoes and shadow move with you and turn into dark see-through blobs just above the floor. Never point the phone straight down at your feet, and keep the main light behind the phone.
+- **Close windows** before filming so curtains and loose fabric stay still.
 - In a long shoot, rest your arms between passes **by pausing, not by lowering the phone fast or stopping the recording**. Hold still for a few seconds, then carry on.
 - If something moves (a person walks in, a curtain swings), say the time out loud on the video or note it, and film that area again before you finish.
 - The room config samples 3 frames per second (about 6,300 from 35 min) and keeps the sharpest 1,000 to 1,200. Slower walking means more of those frames are sharp, which is why the long plan is slower, not just longer.
@@ -129,7 +132,7 @@ Copy `tests/fixtures/capture_valid.json` and edit it. Every field below is check
   "fps": 30.0,
   "captured_at": "2026-10-25T10:00:00Z",
   "operator": "Team Namma Space",
-  "sop_version": "v1.2.0",
+  "sop_version": "v1.3.0",
   "lighting": "All room lights on",
   "scale_pairs": [
     {"a": "A", "b": "B", "distance_m": 2.0, "role": "scale"},
@@ -173,7 +176,8 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 
 - **Scale depends on the human measurements.** A phone without LiDAR has no true scale; a 5 cm error on a 6 m wall is under 1 %, but a misread tape is not.
 - **Mirrors, glass, screens and blank single-colour walls** reconstruct poorly and can leave holes or ghost copies.
-- **Anything that moves** during filming leaves smears.
+- **Anything that moves** during filming leaves smears, including the operator's own feet and shadow and curtains in a draught.
+- **Views below waist height** show the floor edge-on and look fuzzy, so the viewer limits eye height to 0.7 to 2.7 m.
 - **Under-filmed areas** (most often the ceiling and the wall you entered by) come out blotchy or missing. The ceiling passes exist for this reason.
 - The human steps are: consent, clearing the room, filming, measuring, the playback check, and the three visual checks at G3, G4 and G6. The rest is run by the pipeline.
 
@@ -184,10 +188,13 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 - Stray Gaussians outside the walls (floaters) threw off the first scale estimate, so the pipeline now takes scale from the measured room size. Measuring the room is therefore required, not optional.
 - Cropping the splat at the walls opened black holes, because splat walls are partly see-through. The room config now keeps every Gaussian, and the viewer's room bounds and walkable grid keep visitors inside instead.
 
+- Reshoot (room_v2, 28 Oct): floor passes aimed straight down caught the operator's feet and shadow, which became dark blobs above the floor. The ceiling corner above the cupboards by the door, the shiny AC vent and the curtain stayed soft. v1.3 aims floor passes 1 m ahead and adds a trouble-spot pass.
+
 ## Version history
 
 | Version | Date | Change |
 |---|---|---|
 | v1.0.0 | 24 Oct 2026 | First SOP, from the Round 1 master guide |
+| v1.3.0 | 29 Oct 2026 | Floor passes aimed 1 m ahead (operator out of shot), trouble-spot pass (high corners, shiny vents, curtains), close windows, lessons from the room_v2 reshoot |
 | v1.2.0 | 27 Oct 2026 | Full 30 to 35 min plan for K-720 (4 passes per surface, 0.2 m/s); 12 to 15 min plan kept as the quick plan |
 | v1.1.0 | 27 Oct 2026 | Distance, pass count and method for each part of the room; added ceiling pass and "looking across" laps, made room measurements required (scale source), tape pairs become backup and check, timings and lessons from the K-720 capture |

@@ -47,9 +47,9 @@ npm run dev
 
 Open http://localhost:5173/ . With no `?scene=` the viewer loads the synthetic dev scene.
 
-Controls: click the canvas to capture the mouse, **WASD** to walk, mouse to look, **Q / E** to lower and raise the camera, the Reset button to return to the start position. Esc releases the mouse.
+Controls: click the canvas to capture the mouse, **WASD** to walk, mouse to look, **Q / E** to fly down and up (eye height 0.7 to 2.7 m), the Reset button to return to the start position. Esc releases the mouse.
 
-When a scene ships a walkable grid (`grid.json`), the viewer starts in **Grid** mode, where walls and furniture are solid. The Mode button switches to **Ghost** mode, which walks through everything but stays inside the room bounds.
+When a scene ships a walkable grid (`grid.json`), the viewer starts in **Grid** mode, where walls and furniture are solid. Once you fly with Q / E, collision switches to the height layer you are at, so you can rise over a bunk or crouch through the gap between bunks without passing through them. The Mode button switches to **Ghost** mode, which walks through everything but stays inside the room bounds.
 
 ---
 
@@ -168,7 +168,7 @@ nohup setsid python -u -m pipeline.run_pipeline \
 | S03 | the sparse model in `runs/room_v1/colmap/sparse/`: run `colmap gui`, then File > Import model and pick the numbered model folder | the room's shape is recognisable, cameras follow the walk path |
 | S04/S05 | `runs/room_v1/metrics.json` (PSNR), and the exported PLY dragged into https://superspl.at/editor | walls and furniture are sharp and in the right place |
 | S06 | `python -m pipeline.debug_views --run-dir runs/room_v1`, then the PNGs in `runs/room_v1/debug_views/` | floor flat and level, walls straight, room size matches the tape |
-| S06 grid | `runs/room_v1/navgrid.png` (grey = walkable, green = where the camera went) | grey covers the open floor, beds and walls are not grey, the green path sits inside grey |
+| S06 grid | `runs/room_v1/navgrid.png` (grey = walkable, green = where the camera went) and `navgrid_layers.png` (solid cells per height slice) | grey covers the open floor, beds, walls and bunk posts are not grey, the green path sits inside grey |
 
 ### 3.5 Results
 All measured numbers are in `runs/room_v1/run_report.json`. Quick summary:
