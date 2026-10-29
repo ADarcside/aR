@@ -197,26 +197,28 @@ async function bootstrap() {
       ui.showProgress(1.0);
 
       // Adaptive quality, driven by the measured FPS (see the render loop):
-      //  - slow (< 24 fps for 2 s): go back from full to lite, then lower the render resolution
-      //  - fast on lite (>= 45 fps for 2 s at full resolution): fetch the full scene and swap it in
+      //  - slow (< 20 fps for 3 s): first lower the render resolution (down to 0.75, keeping the
+      //    full scene's detail), and only then go back from full to lite and lower it further
+      //  - fast on lite (>= 35 fps for 2 s at full resolution): fetch the full scene and swap it in
       const liteRef = { ...assetRef };
       let onFull = !loadedAsset.isLite;
       let upgradeState: 'waiting' | 'loading' | 'done' = upgradeToFull ? 'waiting' : 'done';
       let slowSamples = 0;
       let fastSamples = 0;
       adaptQuality = (fps: number) => {
-        slowSamples = fps < 24 ? slowSamples + 1 : 0;
-        fastSamples = fps >= 45 ? fastSamples + 1 : 0;
-        if (slowSamples >= 4) {
+        slowSamples = fps < 20 ? slowSamples + 1 : 0;
+        fastSamples = fps >= 35 ? fastSamples + 1 : 0;
+        if (slowSamples >= 6) {
           slowSamples = 0;
-          if (onFull && hasLite) {
+          const floor = onFull && hasLite ? 0.75 : 0.5;
+          if (renderer.pixelRatio > floor) {
+            renderer.setPixelRatio(renderer.pixelRatio > 1 ? 1 : Math.max(floor, renderer.pixelRatio * 0.75));
+            console.info(`[Viewer] Slow device: render scale ${renderer.pixelRatio.toFixed(2)}`);
+          } else if (onFull && hasLite) {
             onFull = false;
             upgradeState = 'done';
             void renderer.load(liteRef, () => {});
             console.info('[Viewer] Slow device: back to the lite scene');
-          } else if (renderer.pixelRatio > 0.5) {
-            renderer.setPixelRatio(renderer.pixelRatio > 1 ? 1 : Math.max(0.5, renderer.pixelRatio * 0.7));
-            console.info(`[Viewer] Slow device: render scale ${renderer.pixelRatio.toFixed(2)}`);
           }
         } else if (fastSamples >= 4 && upgradeState === 'waiting' && renderer.pixelRatio >= 1) {
           upgradeState = 'loading';
