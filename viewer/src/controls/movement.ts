@@ -10,7 +10,7 @@
  * - Reset to start_pose
  * - Key state cleared on blur or pointer-lock loss
  * - Two movement modes: 'free' (free roam: Q/E fly, the original behaviour) and 'walk'
- *   (fixed eye height, heavier start/stop, head bob, sprint FOV kick and footstep events)
+ *   (fixed eye height, heavier start/stop, head bob, sprint FOV kick, footstep events, Space jumps)
  */
 
 import type { CollisionProvider, MovementController, Pose3D, Vec2, Bounds } from '../types.js';
@@ -43,6 +43,11 @@ export const BOB_SIDE_M = 0.012;
 export const STEPS_PER_S_WALK = 1.8;
 export const STEPS_PER_S_SPRINT = 2.4;
 export const SPRINT_FOV_DEG = 66;
+/** Walk mode jump: take-off speed (m/s up) and gravity; about 0.46 m high, 0.6 s in the air */
+export const JUMP_SPEED = 3.0;
+export const GRAVITY = 9.81;
+/** Camera dip on landing (m), easing back over about 0.15 s */
+export const LAND_DIP_M = 0.04;
 /** Search step and radius when entering walk mode at a spot the walking body does not fit */
 const LAND_STEP_M = 0.05;
 const LAND_RADIUS_M = 2;
@@ -140,6 +145,8 @@ export interface MovementControllerOptions {
   mode?: MoveMode;
   /** Walk mode: called at each footfall (sprint = true when running) */
   onFootstep?: (sprint: boolean) => void;
+  /** Walk mode: called when a jump lands */
+  onLand?: () => void;
 }
 
 export class FirstPersonMovementController implements MovementController {
@@ -169,6 +176,13 @@ export class FirstPersonMovementController implements MovementController {
   private _bobAmp = 0;
   private _offset: CameraOffset = { y: 0, side: 0, fov: BASE_FOV_DEG };
   onFootstep?: (sprint: boolean) => void;
+  onLand?: () => void;
+  private _jumpHeld = false;
+  /** A new jump needs a fresh Space press: holding Space does not repeat */
+  private _jumpArmed = true;
+  private _jumpHeight = 0;
+  private _vy = 0;
+  private _landDip = 0;
 
   constructor(options: MovementControllerOptions) {
     this._startPose = options.startPose;
@@ -176,6 +190,7 @@ export class FirstPersonMovementController implements MovementController {
     this._collision = options.collision;
     this._mouseSensitivity = options.mouseSensitivity ?? 0.002;
     this.onFootstep = options.onFootstep;
+    this.onLand = options.onLand;
 
     this._pose = {
       x: this._startPose.x,
@@ -206,6 +221,7 @@ export class FirstPersonMovementController implements MovementController {
   setMode(mode: MoveMode): void {
     this._mode = mode;
     this._bobAmp = 0;
+    this._cancelJump();
     this._offset = { y: 0, side: 0, fov: BASE_FOV_DEG };
     if (mode === 'free') return;
     this._rise = false;
@@ -221,6 +237,17 @@ export class FirstPersonMovementController implements MovementController {
     } else {
       this.reset();
     }
+  }
+
+  /** True while a Walk-mode jump is in the air */
+  get airborne(): boolean {
+    return this._jumpHeight > 0 || this._vy > 0;
+  }
+
+  private _cancelJump(): void {
+    this._jumpHeight = 0;
+    this._vy = 0;
+    this._landDip = 0;
   }
 
   private _fits(x: number, z: number): boolean {
@@ -277,6 +304,8 @@ export class FirstPersonMovementController implements MovementController {
     this._keys.sprint = false;
     this._rise = false;
     this._sink = false;
+    this._jumpHeld = false;
+    this._jumpArmed = true;
   }
 
   reset(): void {
@@ -294,6 +323,7 @@ export class FirstPersonMovementController implements MovementController {
     };
     this._pose = clampToBounds(this._pose, this._collision.bounds());
     this._bobAmp = 0;
+    this._cancelJump();
     if (this._mode === 'walk') this._offset = { y: 0, side: 0, fov: BASE_FOV_DEG };
   }
 
@@ -324,6 +354,9 @@ export class FirstPersonMovementController implements MovementController {
         break;
       case 'KeyQ':
         this._sink = true;
+        break;
+      case 'Space':
+        this._jumpHeld = true;
         break;
       case 'KeyR':
         this.reset();
@@ -358,6 +391,10 @@ export class FirstPersonMovementController implements MovementController {
         break;
       case 'KeyQ':
         this._sink = false;
+        break;
+      case 'Space':
+        this._jumpHeld = false;
+        this._jumpArmed = true;
         break;
     }
   }
@@ -482,7 +519,8 @@ export class FirstPersonMovementController implements MovementController {
 
     // Walk mode: fixed eye height (Q/E ignored), camera-only bob and FOV
     if (this._mode === 'walk') {
-      this._pose.y = this._eyeHeight;
+      this._updateJump(effectiveDt);
+      this._pose.y = this._eyeHeight + this._jumpHeight;
       this._updateWalkFeel(Math.hypot(this._pose.x - startX, this._pose.z - startZ), effectiveDt);
       return;
     }
@@ -504,16 +542,40 @@ export class FirstPersonMovementController implements MovementController {
     if (this._flying) this._collision.setFlight?.(this._pose.y);
   }
 
+  /** Walk-mode jump: take off on a fresh Space press from the ground, fall with gravity, stop at the ceiling. */
+  private _updateJump(dt: number): void {
+    const maxHeight = MAX_EYE_M - this._eyeHeight;
+    if (this._jumpHeld && this._jumpArmed && !this.airborne && maxHeight > 0) {
+      this._vy = JUMP_SPEED;
+      this._jumpArmed = false;
+    }
+    if (!this.airborne || dt <= 0) return;
+    this._vy -= GRAVITY * dt;
+    this._jumpHeight += this._vy * dt;
+    if (this._jumpHeight >= maxHeight) {
+      this._jumpHeight = maxHeight;
+      this._vy = Math.min(this._vy, 0);
+    }
+    if (this._jumpHeight <= 0) {
+      this._jumpHeight = 0;
+      this._vy = 0;
+      this._landDip = LAND_DIP_M;
+      this.onLand?.();
+    }
+  }
+
   /** Head bob, sway, footfalls and sprint FOV from the distance actually moved this frame. */
   private _updateWalkFeel(moved: number, dt: number): void {
     if (dt <= 0) return;
     const speed = moved / dt;
+    const air = this.airborne;
     const sprinting = this._keys.sprint && speed > WALK_SPEED * 1.1;
-    const targetAmp = Math.min(speed / WALK_SPEED, 1.3);
+    // No bob or footsteps in the air: the bob fades out during a jump
+    const targetAmp = air ? 0 : Math.min(speed / WALK_SPEED, 1.3);
     this._bobAmp += (targetAmp - this._bobAmp) * (1 - Math.exp(-dt / 0.12));
     if (this._bobAmp < 0.002) this._bobAmp = 0;
 
-    if (speed > 0.05) {
+    if (speed > 0.05 && !air) {
       const t = Math.min(1, Math.max(0, (speed - WALK_SPEED) / (SPRINT_SPEED - WALK_SPEED)));
       const stepsPerS = STEPS_PER_S_WALK + (STEPS_PER_S_SPRINT - STEPS_PER_S_WALK) * t;
       // One step per PI of phase; the camera is lowest (footfall) at PI/2 + k*PI
@@ -526,8 +588,10 @@ export class FirstPersonMovementController implements MovementController {
 
     const fovTarget = sprinting ? SPRINT_FOV_DEG : BASE_FOV_DEG;
     const fov = this._offset.fov + (fovTarget - this._offset.fov) * (1 - Math.exp(-dt / 0.2));
+    this._landDip *= Math.exp(-dt / 0.05);
+    if (this._landDip < 1e-4) this._landDip = 0;
     this._offset = {
-      y: BOB_Y_M * this._bobAmp * Math.cos(2 * this._bobPhase),
+      y: BOB_Y_M * this._bobAmp * Math.cos(2 * this._bobPhase) - this._landDip,
       side: BOB_SIDE_M * this._bobAmp * Math.sin(this._bobPhase),
       fov: Math.abs(fov - fovTarget) < 0.01 ? fovTarget : fov,
     };

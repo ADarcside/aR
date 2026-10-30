@@ -55,11 +55,20 @@ async function bootstrap() {
     moveMode = moveMode === 'walk' ? 'free' : 'walk';
     movementController?.setMode(moveMode);
     ui.setMoveMode(moveLabel(moveMode));
+    ui.setVolumeVisible(moveMode === 'walk');
   };
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
     if (e.code === 'KeyF') toggleMove();
-    if (e.code === 'KeyM') footsteps.toggleMute();
+    if (e.code === 'KeyM') {
+      footsteps.toggleMute();
+      ui.setVolume(footsteps.volume, footsteps.muted);
+    }
+    // Space jumps in Walk mode; keep it from scrolling or pressing a focused HUD button
+    if (e.code === 'Space') e.preventDefault();
+  });
+  window.addEventListener('keyup', (e: KeyboardEvent) => {
+    if (e.code === 'Space') e.preventDefault();
   });
 
   const ui = new VanillaAppUI({
@@ -70,6 +79,12 @@ async function bootstrap() {
     },
     initialMoveLabel: moveLabel(moveMode),
     onMoveToggle: toggleMove,
+    initialVolume: footsteps.muted ? 0 : footsteps.volume,
+    onVolumeChange: v => {
+      if (footsteps.muted && v > 0) footsteps.toggleMute();
+      footsteps.setVolume(v);
+    },
+    onVolumeCommit: () => footsteps.play(),
     onModeToggle: () => {
       if (!gridProvider) {
         alert('Grid collision data is not available for this scene. Running in Ghost mode.');
@@ -81,6 +96,8 @@ async function bootstrap() {
       ui.setMode(activeMode);
     },
   });
+
+  ui.setVolumeVisible(moveMode === 'walk');
 
   try {
     ui.showProgress(0.1);
@@ -142,6 +159,7 @@ async function bootstrap() {
       collision: gridProvider ?? ghostProvider,
       mode: moveMode,
       onFootstep: sprint => footsteps.play(sprint),
+      onLand: () => footsteps.play(false, true),
     });
     movementController.attachDomListeners(canvas);
 

@@ -14,6 +14,9 @@ import {
   MAX_PITCH_RAD,
   BASE_FOV_DEG,
   SPRINT_FOV_DEG,
+  JUMP_SPEED,
+  GRAVITY,
+  MAX_EYE_M,
 } from '../../viewer/src/controls/movement.js';
 import { GhostCollisionProvider } from '../../viewer/src/collision/ghost.js';
 import { GridCollisionProvider } from '../../viewer/src/collision/grid.js';
@@ -371,5 +374,107 @@ describe('Walk / Free roam modes', () => {
     const c = make('walk');
     c.reset();
     expect(c.mode).toBe('walk');
+  });
+});
+
+describe('Walk mode jump', () => {
+  const bounds: Bounds = { minX: -3.0, maxX: 3.0, minZ: -3.0, maxZ: 3.0 };
+  const make = (mode: 'free' | 'walk', eyeHeightM = 1.5) =>
+    new FirstPersonMovementController({
+      startPose: { x: 0, z: 0, yaw_deg: 0 },
+      eyeHeightM,
+      collision: new GhostCollisionProvider(bounds),
+      mode,
+    });
+  const run = (c: FirstPersonMovementController, frames: number) => {
+    for (let i = 0; i < frames; i++) c.update(1 / 60);
+  };
+
+  it('Space jumps up and lands back at eye height', () => {
+    const c = make('walk');
+    let landings = 0;
+    c.onLand = () => landings++;
+    c.handleKeyDown('Space');
+    run(c, 10);
+    expect(c.pose.y).toBeGreaterThan(1.5);
+    expect(c.airborne).toBe(true);
+    run(c, 120);
+    expect(c.pose.y).toBe(1.5);
+    expect(landings).toBe(1);
+  });
+
+  it('peaks at about JUMP_SPEED^2 / 2g', () => {
+    const c = make('walk');
+    c.handleKeyDown('Space');
+    let peak = 0;
+    for (let i = 0; i < 60; i++) {
+      c.update(1 / 60);
+      peak = Math.max(peak, c.pose.y - 1.5);
+    }
+    expect(peak).toBeCloseTo((JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY), 1);
+  });
+
+  it('holding Space gives one jump; a fresh press jumps again', () => {
+    const c = make('walk');
+    let landings = 0;
+    c.onLand = () => landings++;
+    c.handleKeyDown('Space');
+    run(c, 120);
+    expect(landings).toBe(1);
+    c.handleKeyUp('Space');
+    c.handleKeyDown('Space');
+    run(c, 120);
+    expect(landings).toBe(2);
+  });
+
+  it('free roam ignores Space', () => {
+    const c = make('free');
+    c.handleKeyDown('Space');
+    run(c, 20);
+    expect(c.pose.y).toBe(1.5);
+  });
+
+  it('never rises above MAX_EYE_M under a low ceiling', () => {
+    const c = make('walk', 2.5);
+    c.handleKeyDown('Space');
+    let top = 0;
+    for (let i = 0; i < 120; i++) {
+      c.update(1 / 60);
+      top = Math.max(top, c.pose.y);
+    }
+    expect(top).toBeLessThanOrEqual(MAX_EYE_M + 1e-9);
+    expect(c.pose.y).toBe(2.5);
+  });
+
+  it('reset and mode switches cancel a jump', () => {
+    const c = make('walk');
+    c.handleKeyDown('Space');
+    run(c, 10);
+    c.reset();
+    expect(c.pose.y).toBe(1.5);
+    expect(c.airborne).toBe(false);
+    c.handleKeyUp('Space');
+    c.handleKeyDown('Space');
+    run(c, 10);
+    c.setMode('free');
+    expect(c.airborne).toBe(false);
+  });
+
+  it('no footsteps in the air, and the landing dip eases back to zero', () => {
+    const c = make('walk');
+    let steps = 0;
+    c.onFootstep = () => steps++;
+    c.handleKeyDown('KeyW');
+    c.handleKeyDown('Space');
+    run(c, 3);
+    const before = steps;
+    run(c, 25); // still in the air (about 0.6 s total)
+    expect(c.airborne).toBe(true);
+    expect(steps).toBe(before);
+    c.clearKeys();
+    run(c, 30);
+    expect(c.airborne).toBe(false);
+    run(c, 30);
+    expect(Math.abs(c.cameraOffset.y)).toBeLessThan(1e-3);
   });
 });
