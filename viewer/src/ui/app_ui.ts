@@ -18,6 +18,9 @@ export interface AppUIOptions {
   initialMode?: 'Ghost' | 'Grid';
   onReset?: () => void;
   onModeToggle?: () => void;
+  /** Walk / Free roam switch (F) */
+  onMoveToggle?: () => void;
+  initialMoveLabel?: string;
 }
 
 export class VanillaAppUI implements AppUI {
@@ -33,6 +36,7 @@ export class VanillaAppUI implements AppUI {
   private readonly _fpsBadge: HTMLElement;
   private readonly _modeBadge: HTMLElement;
   private readonly _resetButton: HTMLElement;
+  private readonly _moveButton: HTMLElement;
 
   private _isHelpVisible = false;
   private _mode: 'Ghost' | 'Grid' = 'Ghost';
@@ -81,6 +85,16 @@ export class VanillaAppUI implements AppUI {
       this._onModeToggle?.();
     });
     topHud.appendChild(this._modeBadge);
+
+    this._moveButton = document.createElement('button');
+    this._moveButton.id = 'move-mode-btn';
+    this._moveButton.className = 'hud-badge mode-badge';
+    this._moveButton.title = 'Switch between Walk (fixed height) and Free roam (fly) (F)';
+    this._moveButton.textContent = `Move: ${options.initialMoveLabel ?? 'Free roam'}`;
+    this._moveButton.addEventListener('click', () => {
+      options.onMoveToggle?.();
+    });
+    topHud.appendChild(this._moveButton);
 
     this._resetButton = document.createElement('button');
     this._resetButton.id = 'reset-btn';
@@ -156,7 +170,9 @@ export class VanillaAppUI implements AppUI {
         <div class="help-grid">
           <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></div><div>Walk (Forward, Left, Back, Right)</div>
           <div><kbd>Shift</kbd></div><div>Fast Walk (2.5 m/s)</div>
-          <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Fly up / down (over or between furniture; R walks again)</div>
+          <div><kbd>F</kbd></div><div>Switch Walk (person height, game feel) / Free roam</div>
+          <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Free roam: fly up / down (over or between furniture; R walks again)</div>
+          <div><kbd>M</kbd></div><div>Walk: footstep sound on / off</div>
           <div><kbd>Mouse</kbd></div><div>Look around (Yaw & Pitch +/-85&deg;)</div>
           <div><kbd>Click</kbd></div><div>Lock mouse cursor to look</div>
           <div><kbd>Esc</kbd></div><div>Release mouse cursor</div>
@@ -187,6 +203,10 @@ export class VanillaAppUI implements AppUI {
   setMode(mode: 'Ghost' | 'Grid'): void {
     this._mode = mode;
     this._modeBadge.textContent = `Mode: ${this._mode}`;
+  }
+
+  setMoveMode(label: string): void {
+    this._moveButton.textContent = `Move: ${label}`;
   }
 
   showProgress(p: number): void {
