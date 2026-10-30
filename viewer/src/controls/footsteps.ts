@@ -79,8 +79,8 @@ export class Footsteps {
     filter.frequency.value = (landing ? 300 : sprint ? 520 : 380) * (0.9 + Math.random() * 0.2);
 
     const gain = ctx.createGain();
-    // Base levels are at full volume; the default 0.6 sounds about like the original fixed thump
-    const peak = Math.max(0.0002, (landing ? 0.4 : sprint ? 0.33 : 0.25) * this._volume);
+    // Base levels at full volume (raised 50% on 30 Oct: too quiet on laptop speakers)
+    const peak = Math.max(0.0002, (landing ? 0.6 : sprint ? 0.5 : 0.375) * this._volume);
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(peak, t + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + (landing ? 0.09 : 0.06));
