@@ -129,7 +129,7 @@ def validate_manifest(data: dict[str, Any]) -> None:
         assets = data["assets"]
         asset_table = data["asset_table"]
         if isinstance(assets, dict) and isinstance(asset_table, dict):
-            for ref_name in ("full", "lite", "grid"):
+            for ref_name in ("full", "lite", "grid", "pois"):
                 asset_id = assets.get(ref_name)
                 if asset_id and asset_id not in asset_table:
                     errors.append(f"asset_table is missing referenced asset '{ref_name}': {asset_id}")
