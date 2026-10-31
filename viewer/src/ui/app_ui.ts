@@ -28,6 +28,7 @@ export function isTypingTarget(e: KeyboardEvent): boolean {
 export interface AppUIOptions {
   container?: HTMLElement;
   isDevScene?: boolean;
+  isTagMode?: boolean;
   initialMode?: 'Ghost' | 'Grid';
   onReset?: () => void;
   onModeToggle?: () => void;
@@ -89,6 +90,14 @@ export class VanillaAppUI implements AppUI {
     // 2. Top-Right HUD: FPS, Mode Indicator, Help & Reset Buttons
     const topHud = document.createElement('div');
     topHud.className = 'hud-top-right';
+
+    if (options.isTagMode) {
+      const tagBadge = document.createElement('div');
+      tagBadge.id = 'tag-mode-badge';
+      tagBadge.className = 'hud-badge tag-badge';
+      tagBadge.textContent = 'TAG MODE';
+      topHud.appendChild(tagBadge);
+    }
 
     this._fpsBadge = document.createElement('div');
     this._fpsBadge.id = 'fps-counter';
@@ -213,6 +222,7 @@ export class VanillaAppUI implements AppUI {
     this._helpOverlay = document.createElement('div');
     this._helpOverlay.id = 'help-overlay';
     this._helpOverlay.className = 'help-overlay hidden';
+    const tagRow = options.isTagMode ? '<div><kbd>P</kbd></div><div>Tag mode: add place here</div>' : '';
     this._helpOverlay.innerHTML = `
       <div class="help-card">
         <h2>Controls & Navigation</h2>
@@ -225,6 +235,7 @@ export class VanillaAppUI implements AppUI {
           <div><kbd>M</kbd></div><div>Walk: footstep sound on / off (slider sets the volume)</div>
           <div><kbd>/</kbd></div><div>Search places</div>
           <div><kbd>Esc</kbd></div><div>Close search / release mouse</div>
+          ${tagRow}
           <div><kbd>Mouse</kbd></div><div>Look around (Yaw & Pitch +/-85&deg;)</div>
           <div><kbd>Click</kbd></div><div>Lock mouse cursor to look</div>
           <div><kbd>Esc</kbd></div><div>Release mouse cursor</div>
@@ -382,6 +393,12 @@ export class VanillaAppUI implements AppUI {
         font-size: 13px;
         font-weight: 600;
         color: #38bdf8;
+      }
+      .hud-badge.tag-badge {
+        background: #ea580c;
+        border-color: #f97316;
+        color: #ffffff;
+        letter-spacing: 0.5px;
       }
       .hud-button {
         background: rgba(15, 23, 42, 0.75);

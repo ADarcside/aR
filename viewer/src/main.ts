@@ -21,7 +21,8 @@ import { VanillaAppUI, isTypingTarget } from './ui/app_ui.js';
 import { NavUI } from './ui/nav_ui.js';
 import { RouteView } from './nav/route_view.js';
 import { NavPlanner, type Point2 } from './nav/astar.js';
-import { validatePoiSet } from './nav/pois.js';
+import { validatePoiSet, PoiDraftStore } from './nav/pois.js';
+import { TagUI } from './ui/tag_ui.js';
 import {
   parseSceneParam,
   fetchAndValidateManifest,
@@ -44,6 +45,9 @@ async function bootstrap() {
   // Configurable base URL
   const baseUrl = (import.meta.env.VITE_PUBLIC_BASE_URL as string) || '';
 
+  const searchParams = new URLSearchParams(window.location.search);
+  const isTagMode = searchParams.get('tag') === '1';
+
   // 2. UI Initialization
   let activeMode: 'Ghost' | 'Grid' = 'Ghost';
   let ghostProvider: GhostCollisionProvider | null = null;
@@ -52,7 +56,7 @@ async function bootstrap() {
   let adaptQuality: ((fps: number) => void) | null = null;
 
   // Movement mode: free roam (default, Q/E fly) or walk (fixed height, game feel); ?move=walk starts in walk
-  let moveMode: MoveMode = new URLSearchParams(window.location.search).get('move') === 'walk' ? 'walk' : 'free';
+  let moveMode: MoveMode = searchParams.get('move') === 'walk' ? 'walk' : 'free';
   const moveLabel = (m: MoveMode) => (m === 'walk' ? 'Walk' : 'Free roam');
   const footsteps = new Footsteps();
   const toggleMove = () => {
@@ -79,6 +83,7 @@ async function bootstrap() {
 
   const ui = new VanillaAppUI({
     isDevScene,
+    isTagMode,
     initialMode: 'Ghost',
     onReset: () => {
       movementController?.reset();
@@ -219,44 +224,6 @@ async function bootstrap() {
         });
     }
 
-    // 5b. Load POIs from manifest or ?pois=<url> (Round 2)
-    const searchParams = new URLSearchParams(window.location.search);
-    const devPoisUrl = searchParams.get('pois');
-    const loadPois = async () => {
-      try {
-        if (devPoisUrl) {
-          // Dev-only switch: load POI JSON directly from ?pois=<url> without hash verification
-          const res = await fetch(devPoisUrl);
-          if (!res.ok) throw new Error(`HTTP ${res.status} fetching dev pois from "${devPoisUrl}"`);
-          const data = (await res.json()) as unknown;
-          const errs = validatePoiSet(data);
-          if (errs.length > 0) {
-            console.warn('[Viewer] Invalid dev pois.json:', errs);
-            return;
-          }
-          const poiList = (data as { pois: POI[] }).pois;
-          navUI.setPois(poiList);
-          routeView.setPois(poiList);
-        } else if (manifest.assets.pois && manifest.asset_table[manifest.assets.pois]) {
-          const poisAsset = manifest.asset_table[manifest.assets.pois];
-          const buf = await fetchAssetWithVerification(poisAsset);
-          const text = new TextDecoder().decode(buf);
-          const data = JSON.parse(text) as unknown;
-          const errs = validatePoiSet(data);
-          if (errs.length > 0) {
-            console.warn('[Viewer] Invalid pois.json in manifest:', errs);
-            return;
-          }
-          const poiList = (data as { pois: POI[] }).pois;
-          navUI.setPois(poiList);
-          routeView.setPois(poiList);
-        }
-      } catch (err) {
-        console.warn('[Viewer] Optional POIs could not be loaded:', err);
-      }
-    };
-    void loadPois();
-
     // 6. Movement Controller
     movementController = new FirstPersonMovementController({
       startPose: manifest.start_pose,
@@ -277,8 +244,96 @@ async function bootstrap() {
       (window as unknown as { __movementController?: FirstPersonMovementController }).__movementController = movementController;
     }
 
+    // 6b. Tag Mode UI & POIs Loading (Round 2)
+    let tagUI: TagUI | null = null;
+    let activePois: POI[] = [];
+    let manifestPois: POI[] = [];
+
+    const draftStore = new PoiDraftStore(manifest.scene_id);
+    const initialDraft = isTagMode ? draftStore.load() : null;
+
+    if (isTagMode) {
+      tagUI = new TagUI({
+        sceneId: manifest.scene_id,
+        getPose: () => movementController!.pose,
+        isWalkable: (x, z) => (planner ? planner.isWalkable(x, z) : true),
+        onPoisChange: pois => {
+          activePois = pois;
+          navUI.setPois(activePois);
+          routeView.setPois(activePois);
+        },
+      });
+
+      if (initialDraft !== null) {
+        activePois = initialDraft;
+        navUI.setPois(activePois);
+        routeView.setPois(activePois);
+        tagUI.setPois(activePois);
+        tagUI.showToast(`Loaded draft (${initialDraft.length} places)`);
+      }
+
+      window.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (isTypingTarget(e)) return;
+        if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+        if (e.code === 'KeyP') {
+          e.preventDefault();
+          tagUI?.openAdd();
+        }
+      });
+    }
+
+    const applyPois = (poiList: POI[]) => {
+      manifestPois = poiList;
+      if (tagUI) {
+        tagUI.setManifestPois(manifestPois);
+      }
+      if (!isTagMode || initialDraft === null) {
+        activePois = poiList;
+        navUI.setPois(activePois);
+        routeView.setPois(activePois);
+        if (tagUI) {
+          tagUI.setPois(activePois);
+        }
+      }
+    };
+
+    const devPoisUrl = searchParams.get('pois');
+    const loadPois = async () => {
+      try {
+        if (devPoisUrl) {
+          // Dev-only switch: load POI JSON directly from ?pois=<url> without hash verification
+          const res = await fetch(devPoisUrl);
+          if (!res.ok) throw new Error(`HTTP ${res.status} fetching dev pois from "${devPoisUrl}"`);
+          const data = (await res.json()) as unknown;
+          const errs = validatePoiSet(data);
+          if (errs.length > 0) {
+            console.warn('[Viewer] Invalid dev pois.json:', errs);
+            return;
+          }
+          const poiList = (data as { pois: POI[] }).pois;
+          applyPois(poiList);
+        } else if (manifest.assets.pois && manifest.asset_table[manifest.assets.pois]) {
+          const poisAsset = manifest.asset_table[manifest.assets.pois];
+          const buf = await fetchAssetWithVerification(poisAsset);
+          const text = new TextDecoder().decode(buf);
+          const data = JSON.parse(text) as unknown;
+          const errs = validatePoiSet(data);
+          if (errs.length > 0) {
+            console.warn('[Viewer] Invalid pois.json in manifest:', errs);
+            return;
+          }
+          const poiList = (data as { pois: POI[] }).pois;
+          applyPois(poiList);
+        }
+      } catch (err) {
+        console.warn('[Viewer] Optional POIs could not be loaded:', err);
+      }
+    };
+    void loadPois();
+
     // Pointer Lock click-to-lock
     canvas.addEventListener('click', () => {
+      if (tagUI?.isFormOpen) return;
       if (document.pointerLockElement !== canvas) {
         canvas.requestPointerLock();
       }
