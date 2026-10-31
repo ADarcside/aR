@@ -12,6 +12,19 @@
 
 import type { AppUI, ViewerErrorCode } from '../types.js';
 
+/**
+ * Returns true when the event target is an interactive text input element or contentEditable.
+ * Used to avoid game shortcuts (WASD, F, M, Space, H, etc.) triggering while the user is typing in a search box.
+ */
+export function isTypingTarget(e: KeyboardEvent): boolean {
+  const el = e.target as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName ? el.tagName.toLowerCase() : '';
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+  if (el.isContentEditable) return true;
+  return false;
+}
+
 export interface AppUIOptions {
   container?: HTMLElement;
   isDevScene?: boolean;
@@ -210,6 +223,8 @@ export class VanillaAppUI implements AppUI {
           <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Free roam: fly up / down (over or between furniture; R walks again)</div>
           <div><kbd>Space</kbd></div><div>Walk: jump</div>
           <div><kbd>M</kbd></div><div>Walk: footstep sound on / off (slider sets the volume)</div>
+          <div><kbd>/</kbd></div><div>Search places</div>
+          <div><kbd>Esc</kbd></div><div>Close search / release mouse</div>
           <div><kbd>Mouse</kbd></div><div>Look around (Yaw & Pitch +/-85&deg;)</div>
           <div><kbd>Click</kbd></div><div>Lock mouse cursor to look</div>
           <div><kbd>Esc</kbd></div><div>Release mouse cursor</div>
@@ -229,6 +244,7 @@ export class VanillaAppUI implements AppUI {
 
     // 6. Global keyboard listeners for H and R
     window.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (isTypingTarget(e)) return;
       if (e.code === 'KeyH' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         this.toggleHelp();
       }

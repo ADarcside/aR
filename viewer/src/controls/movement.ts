@@ -15,6 +15,7 @@
 
 import type { CollisionProvider, MovementController, Pose3D, Vec2, Bounds } from '../types.js';
 import type { Pose2D } from '../contracts/types.js';
+import { isTypingTarget } from '../ui/app_ui.js';
 
 export const WALK_SPEED = 1.4;
 export const SPRINT_SPEED = 2.5;
@@ -147,6 +148,7 @@ export interface MovementControllerOptions {
   onFootstep?: (sprint: boolean) => void;
   /** Walk mode: called when a jump lands */
   onLand?: () => void;
+  onReset?: () => void;
 }
 
 export class FirstPersonMovementController implements MovementController {
@@ -177,6 +179,7 @@ export class FirstPersonMovementController implements MovementController {
   private _offset: CameraOffset = { y: 0, side: 0, fov: BASE_FOV_DEG };
   onFootstep?: (sprint: boolean) => void;
   onLand?: () => void;
+  private readonly _onReset?: () => void;
   private _jumpHeld = false;
   /** A new jump needs a fresh Space press: holding Space does not repeat */
   private _jumpArmed = true;
@@ -189,6 +192,7 @@ export class FirstPersonMovementController implements MovementController {
     this._eyeHeight = options.eyeHeightM;
     this._collision = options.collision;
     this._mouseSensitivity = options.mouseSensitivity ?? 0.002;
+    this._onReset = options.onReset;
     this.onFootstep = options.onFootstep;
     this.onLand = options.onLand;
 
@@ -274,6 +278,14 @@ export class FirstPersonMovementController implements MovementController {
     return { ...this._pose };
   }
 
+  setPose(p: Partial<Pose3D>): void {
+    if (p.x !== undefined) this._pose.x = p.x;
+    if (p.y !== undefined) this._pose.y = p.y;
+    if (p.z !== undefined) this._pose.z = p.z;
+    if (p.yaw !== undefined) this._pose.yaw = p.yaw;
+    if (p.pitch !== undefined) this._pose.pitch = p.pitch;
+  }
+
   get currentSpeed(): number {
     return this._currentSpeed;
   }
@@ -325,6 +337,7 @@ export class FirstPersonMovementController implements MovementController {
     this._bobAmp = 0;
     this._cancelJump();
     if (this._mode === 'walk') this._offset = { y: 0, side: 0, fov: BASE_FOV_DEG };
+    this._onReset?.();
   }
 
   handleKeyDown(code: string): void {
@@ -412,6 +425,7 @@ export class FirstPersonMovementController implements MovementController {
 
   attachDomListeners(targetElement: HTMLElement): void {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingTarget(e)) return;
       // Don't intercept browser shortcuts if modifier keys other than Shift are held
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       this.handleKeyDown(e.code);
