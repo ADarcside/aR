@@ -333,6 +333,9 @@ export class TagUI {
   closeForm(): void {
     this._formOverlay.classList.add('hidden');
     this._editingPoi = null;
+    this._nameInput.blur();
+    this._aliasesInput.blur();
+    this._categorySelect.blur();
   }
 
   private _submitForm(): void {

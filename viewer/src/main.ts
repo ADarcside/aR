@@ -311,6 +311,7 @@ async function bootstrap() {
             return;
           }
           const poiList = (data as { pois: POI[] }).pois;
+          console.info('[Viewer] Loaded POIs from manifest:', poiList.length);
           applyPois(poiList);
         } else if (manifest.assets.pois && manifest.asset_table[manifest.assets.pois]) {
           const poisAsset = manifest.asset_table[manifest.assets.pois];
@@ -323,6 +324,7 @@ async function bootstrap() {
             return;
           }
           const poiList = (data as { pois: POI[] }).pois;
+          console.info('[Viewer] Loaded POIs from manifest:', poiList.length);
           applyPois(poiList);
         }
       } catch (err) {

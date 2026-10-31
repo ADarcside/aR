@@ -148,7 +148,10 @@ def check_pois(scene_dir: str | Path) -> None:
         z = pos.get("z", 0.0)
 
         if grid_data is not None and free_mask is not None:
-            origin = (grid_data["origin"]["x"], grid_data["origin"]["z"])
+            if isinstance(grid_data["origin"], (list, tuple)):
+                origin = (grid_data["origin"][0], grid_data["origin"][1])
+            else:
+                origin = (grid_data["origin"]["x"], grid_data["origin"]["z"])
             cell_m = grid_data.get("cell_size_m", grid_data.get("cell_m", 0.05))
             row, col = to_cell(x, z, origin, cell_m)
             height, width = free_mask.shape
