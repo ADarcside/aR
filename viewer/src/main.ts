@@ -17,7 +17,11 @@ import { GhostCollisionProvider } from './collision/ghost.js';
 import { GridCollisionProvider } from './collision/grid.js';
 import { FirstPersonMovementController, BASE_FOV_DEG, type MoveMode } from './controls/movement.js';
 import { Footsteps } from './controls/footsteps.js';
-import { VanillaAppUI } from './ui/app_ui.js';
+import { VanillaAppUI, isTypingTarget } from './ui/app_ui.js';
+import { NavUI } from './ui/nav_ui.js';
+import { RouteView } from './nav/route_view.js';
+import { NavPlanner, type Point2 } from './nav/astar.js';
+import { validatePoiSet } from './nav/pois.js';
 import {
   parseSceneParam,
   fetchAndValidateManifest,
@@ -25,7 +29,7 @@ import {
   fetchAssetWithVerification,
 } from './loader/manifest.js';
 import { ViewerError } from './types.js';
-import type { NavGrid } from './contracts/types.js';
+import type { NavGrid, POI } from './contracts/types.js';
 
 async function bootstrap() {
   const canvas = document.getElementById('viewer-canvas') as HTMLCanvasElement;
@@ -58,6 +62,7 @@ async function bootstrap() {
     ui.setVolumeVisible(moveMode === 'walk');
   };
   window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (isTypingTarget(e)) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
     if (e.code === 'KeyF') toggleMove();
     if (e.code === 'KeyM') {
@@ -68,6 +73,7 @@ async function bootstrap() {
     if (e.code === 'Space') e.preventDefault();
   });
   window.addEventListener('keyup', (e: KeyboardEvent) => {
+    if (isTypingTarget(e)) return;
     if (e.code === 'Space') e.preventDefault();
   });
 
@@ -134,6 +140,63 @@ async function bootstrap() {
     // 5. Collision Providers (Ghost is default)
     ghostProvider = new GhostCollisionProvider(manifest.bounds);
 
+    const routeView = new RouteView(renderer.scene);
+    const navUI = new NavUI();
+
+    let planner: NavPlanner | null = null;
+    let targetPoi: POI | null = null;
+    let currentPathPoints: Point2[] | null = null;
+    let lastPlanPose: { x: number; z: number } | null = null;
+    let lastPlanTime = 0;
+
+    const planRoute = (poi: POI) => {
+      targetPoi = poi;
+      if (!movementController) return;
+      const pose = movementController.pose;
+      lastPlanPose = { x: pose.x, z: pose.z };
+      lastPlanTime = performance.now();
+
+      if (planner) {
+        const path = planner.findPath(
+          { x: pose.x, z: pose.z },
+          { x: poi.position.x, z: poi.position.z }
+        );
+        if (path) {
+          currentPathPoints = path.points;
+          routeView.setPath(path.points);
+          navUI.setRoute(poi.name, path.lengthM);
+          routeView.setHighlight(poi.poi_id);
+        } else {
+          currentPathPoints = null;
+          routeView.setPath(null);
+          navUI.setRoute(poi.name, null);
+          routeView.setHighlight(poi.poi_id);
+        }
+      } else {
+        // If there is no grid (Ghost-only scene), draw a straight line and append "(straight line, no floor map)"
+        const points: Point2[] = [
+          { x: pose.x, z: pose.z },
+          { x: poi.position.x, z: poi.position.z },
+        ];
+        const dist = Math.hypot(poi.position.x - pose.x, poi.position.z - pose.z);
+        currentPathPoints = points;
+        routeView.setPath(points);
+        navUI.setRoute(poi.name, dist, ' (straight line, no floor map)');
+        routeView.setHighlight(poi.poi_id);
+      }
+    };
+
+    navUI.onPick(poi => {
+      planRoute(poi);
+    });
+
+    navUI.onClear(() => {
+      targetPoi = null;
+      currentPathPoints = null;
+      routeView.setPath(null);
+      routeView.setHighlight(null);
+    });
+
     // If grid asset is defined in manifest, attempt to load it in background
     if (manifest.assets.grid && manifest.asset_table[manifest.assets.grid]) {
       const gridAsset = manifest.asset_table[manifest.assets.grid];
@@ -142,6 +205,10 @@ async function bootstrap() {
           const text = new TextDecoder().decode(buf);
           const gridData = JSON.parse(text) as NavGrid;
           gridProvider = new GridCollisionProvider(gridData);
+          planner = new NavPlanner(gridData);
+          if (targetPoi) {
+            planRoute(targetPoi);
+          }
           // Walls and furniture are solid by default once the walkable grid is in; the Mode button switches back to Ghost
           activeMode = 'Grid';
           movementController?.setCollision(gridProvider);
@@ -152,6 +219,44 @@ async function bootstrap() {
         });
     }
 
+    // 5b. Load POIs from manifest or ?pois=<url> (Round 2)
+    const searchParams = new URLSearchParams(window.location.search);
+    const devPoisUrl = searchParams.get('pois');
+    const loadPois = async () => {
+      try {
+        if (devPoisUrl) {
+          // Dev-only switch: load POI JSON directly from ?pois=<url> without hash verification
+          const res = await fetch(devPoisUrl);
+          if (!res.ok) throw new Error(`HTTP ${res.status} fetching dev pois from "${devPoisUrl}"`);
+          const data = (await res.json()) as unknown;
+          const errs = validatePoiSet(data);
+          if (errs.length > 0) {
+            console.warn('[Viewer] Invalid dev pois.json:', errs);
+            return;
+          }
+          const poiList = (data as { pois: POI[] }).pois;
+          navUI.setPois(poiList);
+          routeView.setPois(poiList);
+        } else if (manifest.assets.pois && manifest.asset_table[manifest.assets.pois]) {
+          const poisAsset = manifest.asset_table[manifest.assets.pois];
+          const buf = await fetchAssetWithVerification(poisAsset);
+          const text = new TextDecoder().decode(buf);
+          const data = JSON.parse(text) as unknown;
+          const errs = validatePoiSet(data);
+          if (errs.length > 0) {
+            console.warn('[Viewer] Invalid pois.json in manifest:', errs);
+            return;
+          }
+          const poiList = (data as { pois: POI[] }).pois;
+          navUI.setPois(poiList);
+          routeView.setPois(poiList);
+        }
+      } catch (err) {
+        console.warn('[Viewer] Optional POIs could not be loaded:', err);
+      }
+    };
+    void loadPois();
+
     // 6. Movement Controller
     movementController = new FirstPersonMovementController({
       startPose: manifest.start_pose,
@@ -160,8 +265,14 @@ async function bootstrap() {
       mode: moveMode,
       onFootstep: sprint => footsteps.play(sprint),
       onLand: () => footsteps.play(false, true),
+      onReset: () => {
+        if (targetPoi) {
+          planRoute(targetPoi);
+        }
+      },
     });
     movementController.attachDomListeners(canvas);
+    (window as unknown as { __movementController?: FirstPersonMovementController }).__movementController = movementController;
 
     // Pointer Lock click-to-lock
     canvas.addEventListener('click', () => {
@@ -171,7 +282,6 @@ async function bootstrap() {
     });
 
     // Temporary dev diagnostic option: allow loading dev_full.ply directly via ?format=ply or ?ply=true
-    const searchParams = new URLSearchParams(window.location.search);
     const forcePly = isDevScene && (searchParams.get('format') === 'ply' || searchParams.get('ply') === 'true');
 
     if (forcePly) {
@@ -314,7 +424,38 @@ async function bootstrap() {
           camera.fov = off.fov;
           camera.updateProjectionMatrix();
         }
+
+        // Route progress & arrival check
+        if (targetPoi) {
+          if (currentPathPoints && currentPathPoints.length > 0) {
+            const goal = currentPathPoints[currentPathPoints.length - 1];
+            const distToGoal = Math.hypot(pose.x - goal.x, pose.z - goal.z);
+            if (distToGoal < 0.6) {
+              const arrivedName = targetPoi.name;
+              targetPoi = null;
+              currentPathPoints = null;
+              routeView.setPath(null);
+              routeView.setHighlight(null);
+              navUI.showArrived(arrivedName);
+            } else if (
+              lastPlanPose &&
+              currentTime - lastPlanTime >= 500 &&
+              Math.hypot(pose.x - lastPlanPose.x, pose.z - lastPlanPose.z) > 0.25
+            ) {
+              planRoute(targetPoi);
+            }
+          } else if (
+            lastPlanPose &&
+            currentTime - lastPlanTime >= 500 &&
+            Math.hypot(pose.x - lastPlanPose.x, pose.z - lastPlanPose.z) > 0.25
+          ) {
+            planRoute(targetPoi);
+          }
+        }
       }
+
+      // Update route ribbon animation and POI label overlays
+      routeView.update(camera, dt);
 
       renderer.render(camera);
     };
