@@ -272,7 +272,10 @@ async function bootstrap() {
       },
     });
     movementController.attachDomListeners(canvas);
-    (window as unknown as { __movementController?: FirstPersonMovementController }).__movementController = movementController;
+    // Dev builds only: lets screenshot scripts place the camera
+    if (import.meta.env.DEV) {
+      (window as unknown as { __movementController?: FirstPersonMovementController }).__movementController = movementController;
+    }
 
     // Pointer Lock click-to-lock
     canvas.addEventListener('click', () => {

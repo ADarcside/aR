@@ -86,6 +86,8 @@ describe('searchPois', () => {
     expect(top('bunk')).toBe('Top bunk');
     expect(top('mr4')).toBe('Meeting Room 4');
     expect(top('exit')).toBe('Exit door');
+    expect(top('dor')).toBe('Exit door');
+    expect(top('bnk')).toBe('Top bunk');
   });
 
   it('does not confuse room 4 with room 14', () => {

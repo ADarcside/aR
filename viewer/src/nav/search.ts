@@ -2,7 +2,7 @@
  * Namma Space: POI search (Round 2)
  * Small, dependency-free ranking over name, aliases and category. Handles case, punctuation,
  * word order ("room 4 meeting"), prefixes ("meet"), digits written as words ("four"), and
- * one typo per word ("meting room").
+ * one typo per word ("meting room", "dor").
  */
 
 import type { POI } from '../contracts/types.js';
@@ -49,6 +49,8 @@ function wordScore(q: string, t: string): number {
   if (/^\d+$/.test(q) || /^\d+$/.test(t)) return 0;
   if (t.startsWith(q)) return q.length >= 2 ? 0.8 : 0.4;
   if (q.length >= 4 && editDistance(q, t, 1) <= 1) return 0.7;
+  // Short words: one typo, same first letter ("dor" finds "door", "bot" doesn't find "top")
+  if (q.length === 3 && q[0] === t[0] && editDistance(q, t, 1) <= 1) return 0.6;
   if (q.length >= 7 && editDistance(q, t, 2) <= 2) return 0.55;
   return 0;
 }
