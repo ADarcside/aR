@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { PoiDraftStore, makePoi, makePoiSet, validatePoiSet, POI_CATEGORIES } from '../../viewer/src/nav/pois.js';
 import { isTypingTarget } from '../../viewer/src/ui/app_ui.js';
-import type { POI } from '../../viewer/src/contracts/types.js';
 
 describe('PoiDraftStore and Tag Mode Logic', () => {
   const sceneId = 'scn_testroomaa34';
