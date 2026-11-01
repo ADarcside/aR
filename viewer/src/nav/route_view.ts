@@ -112,6 +112,8 @@ export class RouteView {
   private readonly _labelContainer: HTMLElement;
   private readonly _labelElements = new Map<string, HTMLElement>();
   private readonly _pickCallbacks: ((poi: POI) => void)[] = [];
+  private readonly _pillDownCallbacks: ((poi: POI, e: PointerEvent) => boolean)[] = [];
+  private _suppressClick = false;
 
   private _pulseTime = 0;
   private _fullPoints: Point2[] | null = null;
@@ -150,6 +152,22 @@ export class RouteView {
     this._pickCallbacks.push(cb);
   }
 
+  /** Tag mode: lets main.ts start a drag when a label is pressed. Return true to take over. */
+  onPillPointerDown(cb: (poi: POI, e: PointerEvent) => boolean): void {
+    this._pillDownCallbacks.push(cb);
+  }
+
+  /** Swallows the click that follows a finished drag so it doesn't open the POI card */
+  suppressNextClick(): void {
+    this._suppressClick = true;
+    setTimeout(() => (this._suppressClick = false), 0);
+  }
+
+  /** Grab cursor on labels while tags can be dragged */
+  setDraggable(on: boolean): void {
+    this._labelContainer.classList.toggle('draggable', on);
+  }
+
   setPois(pois: POI[]): void {
     this._pois = pois;
     this._labelElements.forEach(el => el.remove());
@@ -164,9 +182,19 @@ export class RouteView {
       pill.dataset.poiId = poi.poi_id;
 
       // Click/tap to open POI card (only active when pointer is unlocked)
+      pill.addEventListener('pointerdown', (e: PointerEvent) => {
+        if (document.pointerLockElement || e.button !== 0) return;
+        for (const cb of this._pillDownCallbacks) {
+          if (cb(poi, e)) {
+            e.preventDefault();
+            return;
+          }
+        }
+      });
       pill.addEventListener('click', (e: MouseEvent) => {
         if (document.pointerLockElement) return;
         e.stopPropagation();
+        if (this._suppressClick) return;
         for (const cb of this._pickCallbacks) {
           cb(poi);
         }
@@ -506,6 +534,8 @@ export class RouteView {
           box-shadow: var(--ns-shadow-sm), 0 0 0 3px rgba(56, 189, 248, 0.18);
         }
       }
+      .namma-poi-labels-container.draggable .namma-poi-pill { cursor: grab; touch-action: none; }
+      .namma-poi-labels-container.draggable .namma-poi-pill.dragging { cursor: grabbing; }
       .namma-poi-pill.highlight {
         background: rgba(14, 116, 144, 0.95);
         border: 1.5px solid var(--ns-route);

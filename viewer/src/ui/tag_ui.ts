@@ -431,7 +431,7 @@ export class TagUI {
     this._panel.classList.toggle('adjusting', on);
     this._renderList();
     this._onAdjustChange?.(on);
-    this.showToast(on ? 'Adjust mode on: click the floor or the map to place the selected tag' : 'Adjust mode off');
+    this.showToast(on ? 'Adjust mode on: drag any tag to move it' : 'Adjust mode off');
   }
 
   toggleAdjust(): void {
@@ -451,6 +451,12 @@ export class TagUI {
       this.showToast('Pick a place in the list first');
       return null;
     }
+    return this.movePoi(poi, x, z);
+  }
+
+  /** Puts a tag at (x, z), saves the draft and selects it (end of a drag) */
+  movePoi(poi: POI, x: number, z: number): POI {
+    this._selectedId = poi.poi_id;
     poi.position.x = Math.round(x * 1000) / 1000;
     poi.position.z = Math.round(z * 1000) / 1000;
     const walkable = this._isWalkable ? this._isWalkable(x, z) : true;
@@ -653,11 +659,8 @@ export class TagUI {
 
   private _renderList(): void {
     this._countBadge.textContent = `(${this._pois.length})`;
-    const sel = this.selectedPoi;
     this._adjustHint.classList.toggle('hidden', !this._adjust);
-    this._adjustHint.textContent = sel
-      ? `Click the floor in the view, or a spot on the map, to place "${sel.name}".`
-      : 'Pick a place below, then click the floor or the map to place it.';
+    this._adjustHint.textContent = 'Drag a tag label in the view, or its dot on the map, to move it.';
     this._poiListContainer.innerHTML = '';
 
     if (this._pois.length === 0) {

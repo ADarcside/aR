@@ -364,7 +364,10 @@ async function bootstrap() {
           navUI.setPois(activePois);
           routeView.setPois(activePois);
         },
-        onAdjustChange: on => minimap?.setPlaceMode(on),
+        onAdjustChange: on => {
+          minimap?.setPlaceMode(on);
+          routeView.setDraggable(on);
+        },
       });
 
       if (initialDraft !== null) {
@@ -398,6 +401,79 @@ async function bootstrap() {
         }
       };
       minimap.onRelocate((x, z) => placeTag?.(x, z));
+
+      // Adjust mode drags: the label follows live (labels are projected from poi.position each frame),
+      // and the drop saves the draft and replans a route that goes to this tag.
+      const dropTag = (poi: POI, x: number, z: number) => {
+        if (!tagUI) return;
+        tagUI.movePoi(poi, x, z);
+        if (targetPoi?.poi_id === poi.poi_id) {
+          planRoute(poi, false);
+          navUI.showPoiCard(poi, getDistanceToPoi(poi));
+        }
+      };
+      minimap.onDragPoi((poi, x, z, done) => {
+        if (done) dropTag(poi, x, z);
+        else {
+          poi.position.x = x;
+          poi.position.z = z;
+        }
+      });
+
+      const floorRay = new THREE.Raycaster();
+      const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const floorAt = (clientX: number, clientY: number): THREE.Vector3 | null => {
+        const rect = canvas.getBoundingClientRect();
+        const ndc = new THREE.Vector2(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1
+        );
+        floorRay.setFromCamera(ndc, camera);
+        const hit = floorRay.ray.intersectPlane(floorPlane, new THREE.Vector3());
+        return hit && hit.distanceTo(camera.position) <= 30 ? hit : null;
+      };
+      routeView.onPillPointerDown((poi, down) => {
+        if (!tagUI?.adjustMode) return false;
+        const start = { x: down.clientX, y: down.clientY, px: poi.position.x, pz: poi.position.z };
+        let moved = false;
+        const onMove = (e: PointerEvent) => {
+          if (e.pointerId !== down.pointerId) return;
+          if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
+          moved = true;
+          document.body.style.cursor = 'grabbing';
+          const hit = floorAt(e.clientX, e.clientY);
+          if (hit) {
+            poi.position.x = hit.x;
+            poi.position.z = hit.z;
+          }
+        };
+        const onUp = (e: PointerEvent) => {
+          if (e.pointerId !== down.pointerId) return;
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          document.body.style.cursor = '';
+          if (!moved) {
+            // A plain press still opens the card, as before
+            routeView.suppressNextClick();
+            tagUI?.selectPoi(poi.poi_id);
+            targetPoi = poi;
+            navUI.showPoiCard(poi, getDistanceToPoi(poi));
+            routeView.setHighlight(poi.poi_id);
+            return;
+          }
+          routeView.suppressNextClick();
+          if (poi.position.x === start.px && poi.position.z === start.pz) {
+            tagUI?.showToast('Drag onto the floor to move a tag');
+            return;
+          }
+          dropTag(poi, poi.position.x, poi.position.z);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+        return true;
+      });
     }
 
     const applyPois = (poiList: POI[]) => {
@@ -452,31 +528,8 @@ async function bootstrap() {
     void loadPois();
 
     // Pointer Lock click-to-lock
-    // Tag mode Adjust: a click aims a ray at the floor (y = 0) and puts the selected tag there.
-    // Shift-click still locks the pointer so you can look around without leaving Adjust mode.
-    const floorRay = new THREE.Raycaster();
-    const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const placeOnFloor = (e: MouseEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const ndc = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      floorRay.setFromCamera(ndc, camera);
-      const hit = floorRay.ray.intersectPlane(floorPlane, new THREE.Vector3());
-      if (!hit || hit.distanceTo(camera.position) > 30) {
-        tagUI?.showToast('Aim lower, at the floor');
-        return;
-      }
-      placeTag?.(hit.x, hit.z);
-    };
-
-    canvas.addEventListener('click', (e: MouseEvent) => {
+    canvas.addEventListener('click', () => {
       if (tagUI?.isFormOpen) return;
-      if (tagUI?.adjustMode && document.pointerLockElement !== canvas && !e.shiftKey) {
-        placeOnFloor(e);
-        return;
-      }
       if (document.pointerLockElement !== canvas) {
         canvas.requestPointerLock();
       }

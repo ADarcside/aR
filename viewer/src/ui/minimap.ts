@@ -8,7 +8,7 @@
  * - Dynamic walker arrow (showing camera yaw, North is up)
  * - Tagged POIs as dots with their first letter
  * - Active navigation route as cyan polyline
- * - Shift-click to relocate selected POI in tag mode (?tag=1)
+ * - Shift-click to relocate selected POI in tag mode (?tag=1); in Adjust mode drag a dot to move it
  * - Click POI dot to open its POI info card
  * - Toggled with N key and HUD button
  */
@@ -114,6 +114,9 @@ export class MinimapUI {
   private readonly _selectPoiCallbacks: ((poi: POI) => void)[] = [];
   private readonly _relocateCallbacks: ((x: number, z: number) => void)[] = [];
   private _placeMode = false;
+  private readonly _dragCallbacks: ((poi: POI, x: number, z: number, done: boolean) => void)[] = [];
+  private _drag: { poi: POI; id: number; moved: boolean; sx: number; sy: number } | null = null;
+  private _suppressClick = false;
 
   constructor(options: MinimapOptions = {}) {
     this._isTagMode = Boolean(options.isTagMode);
@@ -164,10 +167,32 @@ export class MinimapUI {
     this._selectPoiCallbacks.push(cb);
   }
 
-  /** Tag mode Adjust: a plain click on an empty map spot places the selected tag (no Shift needed) */
+  /** Tag mode Adjust: POI dots can be dragged to a new spot */
   setPlaceMode(on: boolean): void {
     this._placeMode = on;
-    this._canvas.style.cursor = on ? 'crosshair' : '';
+    this._canvas.style.cursor = on ? 'grab' : '';
+    this._canvas.style.touchAction = on ? 'none' : '';
+  }
+
+  /** Fires while a dot is dragged (done=false) and once on release (done=true), with world x, z */
+  onDragPoi(cb: (poi: POI, x: number, z: number, done: boolean) => void): void {
+    this._dragCallbacks.push(cb);
+  }
+
+  /** Nearest POI dot within the click radius of a canvas pixel, or null */
+  private _poiAt(px: number, py: number): POI | null {
+    let closestPoi: POI | null = null;
+    // 12 px click radius with a mouse, 20 px with a finger
+    let minDist = window.matchMedia?.('(pointer: coarse)').matches ? 20 : 12;
+    for (const poi of this._lastPois) {
+      const pt = this.worldToPixel(poi.position.x, poi.position.z);
+      const d = Math.hypot(pt.px - px, pt.py - py);
+      if (d < minDist) {
+        minDist = d;
+        closestPoi = poi;
+      }
+    }
+    return closestPoi;
   }
 
   onRelocate(cb: (x: number, z: number) => void): void {
@@ -384,15 +409,56 @@ export class MinimapUI {
       this._updateSize();
     });
 
+    // Adjust mode: press a dot, drag, release
+    const local = (e: PointerEvent) => {
+      const r = this._canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    this._canvas.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (!this._isTagMode || !this._placeMode || document.pointerLockElement || e.button !== 0) return;
+      const pt = local(e);
+      const poi = this._poiAt(pt.x, pt.y);
+      if (!poi) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this._drag = { poi, id: e.pointerId, moved: false, sx: pt.x, sy: pt.y };
+      this._canvas.setPointerCapture(e.pointerId);
+      this._canvas.style.cursor = 'grabbing';
+    });
+    this._canvas.addEventListener('pointermove', (e: PointerEvent) => {
+      const d = this._drag;
+      if (!d || e.pointerId !== d.id) return;
+      const pt = local(e);
+      if (!d.moved && Math.hypot(pt.x - d.sx, pt.y - d.sy) < 4) return;
+      d.moved = true;
+      const w = this.pixelToWorld(pt.x, pt.y);
+      for (const cb of this._dragCallbacks) cb(d.poi, w.x, w.z, false);
+    });
+    const endDrag = (e: PointerEvent) => {
+      const d = this._drag;
+      if (!d || e.pointerId !== d.id) return;
+      this._drag = null;
+      this._canvas.style.cursor = this._placeMode ? 'grab' : '';
+      if (!d.moved) return; // a plain press: the click handler selects the dot
+      const pt = local(e);
+      const w = this.pixelToWorld(pt.x, pt.y);
+      for (const cb of this._dragCallbacks) cb(d.poi, w.x, w.z, true);
+      this._suppressClick = true;
+      setTimeout(() => (this._suppressClick = false), 0);
+    };
+    this._canvas.addEventListener('pointerup', endDrag);
+    this._canvas.addEventListener('pointercancel', endDrag);
+
     this._canvas.addEventListener('click', (e: MouseEvent) => {
       if (document.pointerLockElement) return;
       e.stopPropagation();
+      if (this._suppressClick) return;
 
       const rect = this._canvas.getBoundingClientRect();
       const clickX = e.clientX - rect.left;
       const clickY = e.clientY - rect.top;
 
-      // In tag mode: Shift-click (or any click on an empty spot in Adjust mode) relocates the selected POI
+      // In tag mode: Shift-click relocates the selected POI (Adjust mode drags dots instead)
       const relocate = () => {
         const world = this.pixelToWorld(clickX, clickY);
         for (const cb of this._relocateCallbacks) {
@@ -405,24 +471,11 @@ export class MinimapUI {
       }
 
       // Normal click: select POI dot if clicked
-      let closestPoi: POI | null = null;
-      // 12 px click radius with a mouse, 20 px with a finger
-      let minDist = window.matchMedia?.('(pointer: coarse)').matches ? 20 : 12;
-      for (const poi of this._lastPois) {
-        const pt = this.worldToPixel(poi.position.x, poi.position.z);
-        const d = Math.hypot(pt.px - clickX, pt.py - clickY);
-        if (d < minDist) {
-          minDist = d;
-          closestPoi = poi;
-        }
-      }
-
+      const closestPoi = this._poiAt(clickX, clickY);
       if (closestPoi) {
         for (const cb of this._selectPoiCallbacks) {
           cb(closestPoi);
         }
-      } else if (this._isTagMode && this._placeMode) {
-        relocate();
       }
     });
   }
