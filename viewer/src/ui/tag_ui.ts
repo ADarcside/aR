@@ -28,6 +28,8 @@ export interface TagUIOptions {
   isWalkable?: (x: number, z: number) => boolean;
   onPoisChange: (pois: POI[]) => void;
   manifestPois?: POI[];
+  /** Called when the Adjust switch flips (main.ts stops pointer lock while it is on) */
+  onAdjustChange?: (on: boolean) => void;
 }
 
 interface ConfirmOptions {
@@ -52,6 +54,11 @@ export class TagUI {
   private _editingPoi: POI | null = null;
   private _isPanelCollapsed = false;
   private _formReturnFocus: HTMLElement | null = null;
+  private _adjust = false;
+  private _selectedId: Id | null = null;
+  private readonly _onAdjustChange?: (on: boolean) => void;
+  private readonly _adjustSwitch: HTMLButtonElement;
+  private readonly _adjustHint: HTMLElement;
 
   // DOM Elements
   private readonly _toastContainer: HTMLElement;
@@ -84,6 +91,7 @@ export class TagUI {
     this._getPose = options.getPose;
     this._isWalkable = options.isWalkable;
     this._onPoisChange = options.onPoisChange;
+    this._onAdjustChange = options.onAdjustChange;
     this._draftStore = new PoiDraftStore(this._sceneId);
     this._manifestPois = options.manifestPois ? [...options.manifestPois] : [];
     this._phoneQuery = window.matchMedia ? window.matchMedia(PHONE_QUERY) : null;
@@ -147,6 +155,30 @@ export class TagUI {
     this._panelBody = document.createElement('div');
     this._panelBody.id = 'tag-panel-body';
     this._panelBody.className = 'tag-panel-body';
+
+    // Adjust switch: pick a place in the list, then click the floor (or the map) to put it there
+    const adjustRow = document.createElement('div');
+    adjustRow.className = 'tag-adjust-row';
+    const adjustLabel = document.createElement('span');
+    adjustLabel.className = 'tag-adjust-label';
+    adjustLabel.id = 'tag-adjust-label';
+    adjustLabel.textContent = 'Adjust mode';
+    const adjustKey = document.createElement('kbd');
+    adjustKey.className = 'tag-adjust-kbd';
+    adjustKey.textContent = 'T';
+    adjustLabel.appendChild(adjustKey);
+    this._adjustSwitch = document.createElement('button');
+    this._adjustSwitch.type = 'button';
+    this._adjustSwitch.className = 'tag-switch ns-press';
+    this._adjustSwitch.setAttribute('role', 'switch');
+    this._adjustSwitch.setAttribute('aria-checked', 'false');
+    this._adjustSwitch.setAttribute('aria-labelledby', 'tag-adjust-label');
+    this._adjustSwitch.innerHTML = '<span class="tag-switch-knob" aria-hidden="true"></span>';
+    this._adjustSwitch.addEventListener('click', () => this.toggleAdjust());
+    adjustRow.append(adjustLabel, this._adjustSwitch);
+    this._adjustHint = document.createElement('div');
+    this._adjustHint.className = 'tag-adjust-hint hidden';
+    this._panelBody.append(adjustRow, this._adjustHint);
 
     this._poiListContainer = document.createElement('div');
     this._poiListContainer.className = 'tag-poi-list';
@@ -378,12 +410,64 @@ export class TagUI {
     return !this._formOverlay.classList.contains('hidden') || !this._confirmOverlay.classList.contains('hidden');
   }
 
+  /** True while the Adjust switch is on: clicks on the floor or map place the selected tag */
+  get adjustMode(): boolean {
+    return this._adjust;
+  }
+
+  get selectedPoi(): POI | null {
+    return this._pois.find(p => p.poi_id === this._selectedId) ?? null;
+  }
+
+  setAdjust(on: boolean): void {
+    if (this._adjust === on) return;
+    this._adjust = on;
+    if (on) {
+      document.exitPointerLock?.();
+      if (this._isPanelCollapsed) this.toggleCollapse();
+      if (!this.selectedPoi && this._pois.length > 0) this._selectedId = this._pois[0].poi_id;
+    }
+    this._adjustSwitch.setAttribute('aria-checked', String(on));
+    this._panel.classList.toggle('adjusting', on);
+    this._renderList();
+    this._onAdjustChange?.(on);
+    this.showToast(on ? 'Adjust mode on: click the floor or the map to place the selected tag' : 'Adjust mode off');
+  }
+
+  toggleAdjust(): void {
+    this.setAdjust(!this._adjust);
+  }
+
+  /** Marks a place as the one the next floor or map click moves */
+  selectPoi(id: Id | null): void {
+    this._selectedId = id;
+    this._renderList();
+  }
+
+  /** Moves the selected tag to (x, z). Returns the moved POI, or null if nothing is selected. */
+  moveSelected(x: number, z: number): POI | null {
+    const poi = this.selectedPoi;
+    if (!poi) {
+      this.showToast('Pick a place in the list first');
+      return null;
+    }
+    poi.position.x = Math.round(x * 1000) / 1000;
+    poi.position.z = Math.round(z * 1000) / 1000;
+    const walkable = this._isWalkable ? this._isWalkable(x, z) : true;
+    this._draftStore.save(this._pois);
+    this._onPoisChange(this._pois);
+    this._renderList();
+    this.showToast(`Placed ${poi.name}${walkable ? '' : ' (off the floor map, routes end at the nearest floor spot)'}`);
+    return poi;
+  }
+
   setManifestPois(pois: POI[]): void {
     this._manifestPois = pois.map(p => ({ ...p }));
   }
 
   setPois(pois: POI[]): void {
     this._pois = pois;
+    if (this._selectedId && !pois.some(p => p.poi_id === this._selectedId)) this._selectedId = null;
     this._renderList();
   }
 
@@ -569,6 +653,11 @@ export class TagUI {
 
   private _renderList(): void {
     this._countBadge.textContent = `(${this._pois.length})`;
+    const sel = this.selectedPoi;
+    this._adjustHint.classList.toggle('hidden', !this._adjust);
+    this._adjustHint.textContent = sel
+      ? `Click the floor in the view, or a spot on the map, to place "${sel.name}".`
+      : 'Pick a place below, then click the floor or the map to place it.';
     this._poiListContainer.innerHTML = '';
 
     if (this._pois.length === 0) {
@@ -582,6 +671,14 @@ export class TagUI {
     this._pois.forEach(poi => {
       const row = document.createElement('div');
       row.className = 'tag-poi-row';
+      if (this._adjust && poi.poi_id === this._selectedId) {
+        row.classList.add('selected');
+        row.setAttribute('aria-current', 'true');
+      }
+      row.addEventListener('click', e => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        this.selectPoi(poi.poi_id);
+      });
 
       const info = document.createElement('div');
       info.className = 'tag-poi-info';
@@ -817,6 +914,70 @@ export class TagUI {
         padding: var(--ns-space-1) var(--ns-space-1) var(--ns-space-1) var(--ns-space-3);
         gap: var(--ns-space-2);
       }
+      .tag-poi-row { cursor: pointer; }
+      .tag-poi-row.selected {
+        border-color: var(--ns-accent);
+        box-shadow: inset 0 0 0 1px var(--ns-accent);
+        background: var(--ns-accent-soft);
+      }
+      .tag-adjust-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--ns-space-2);
+        padding: var(--ns-space-2) var(--ns-space-2) var(--ns-space-2) var(--ns-space-4);
+        border-bottom: 1px solid var(--ns-border);
+      }
+      .tag-adjust-label {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--ns-space-2);
+        font-size: var(--ns-fs-md);
+        font-weight: 600;
+        color: var(--ns-text-strong);
+      }
+      .tag-adjust-kbd {
+        font: inherit;
+        font-size: var(--ns-fs-xs);
+        color: var(--ns-text-muted);
+        border: 1px solid var(--ns-border);
+        border-radius: var(--ns-radius-sm);
+        padding: 0 6px;
+      }
+      .tag-switch {
+        position: relative;
+        flex: none;
+        width: 48px;
+        height: 28px;
+        padding: 0;
+        border-radius: var(--ns-radius-pill);
+        border: 1px solid var(--ns-border-strong);
+        background: var(--ns-row);
+        cursor: pointer;
+        transition: background var(--ns-dur) var(--ns-ease-out);
+      }
+      .tag-switch-knob {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: var(--ns-text-muted);
+        transition: translate var(--ns-dur) var(--ns-ease-out), background var(--ns-dur) var(--ns-ease-out);
+      }
+      .tag-switch[aria-checked="true"] { background: var(--ns-accent); border-color: var(--ns-accent); }
+      .tag-switch[aria-checked="true"] .tag-switch-knob { translate: 20px 0; background: var(--ns-on-fill); }
+      .tag-adjust-hint {
+        padding: var(--ns-space-2) var(--ns-space-4);
+        font-size: var(--ns-fs-sm);
+        line-height: 1.45;
+        color: var(--ns-warn-text);
+        background: var(--ns-warn-soft);
+        border-bottom: 1px solid var(--ns-warn-border);
+      }
+      .tag-adjust-hint.hidden { display: none; }
+      .tag-panel.adjusting { border-color: var(--ns-accent); }
       .tag-poi-info {
         flex: 1;
         min-width: 0;

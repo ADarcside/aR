@@ -232,6 +232,7 @@ async function bootstrap() {
     // Clicking POI label in 3D scene opens POI card
     routeView.onPick(poi => {
       targetPoi = poi;
+      tagUI?.selectPoi(poi.poi_id);
       const dist = getDistanceToPoi(poi);
       navUI.showPoiCard(poi, dist);
       routeView.setHighlight(poi.poi_id);
@@ -240,6 +241,7 @@ async function bootstrap() {
     // Clicking POI dot on minimap opens POI card
     minimap.onSelectPoi(poi => {
       targetPoi = poi;
+      tagUI?.selectPoi(poi.poi_id);
       const dist = getDistanceToPoi(poi);
       navUI.showPoiCard(poi, dist);
       routeView.setHighlight(poi.poi_id);
@@ -345,6 +347,7 @@ async function bootstrap() {
 
     // 6b. Tag Mode UI & POIs Loading (Round 2)
     let tagUI: TagUI | null = null;
+    let placeTag: ((x: number, z: number) => void) | null = null;
     let activePois: POI[] = [];
     let manifestPois: POI[] = [];
 
@@ -361,6 +364,7 @@ async function bootstrap() {
           navUI.setPois(activePois);
           routeView.setPois(activePois);
         },
+        onAdjustChange: on => minimap?.setPlaceMode(on),
       });
 
       if (initialDraft !== null) {
@@ -377,29 +381,23 @@ async function bootstrap() {
         if (e.code === 'KeyP') {
           e.preventDefault();
           tagUI?.openAdd();
+        } else if (e.code === 'KeyT' && !tagUI?.isFormOpen) {
+          e.preventDefault();
+          tagUI?.toggleAdjust();
         }
       });
 
-      minimap.onRelocate((x, z) => {
-        const poiToMove = targetPoi ?? (activePois.length > 0 ? activePois[0] : null);
-        if (!poiToMove) {
-          tagUI?.showToast('Select a place first to relocate it');
-          return;
+      // Moves the selected tag (Adjust mode floor/map click, or Shift-click on the map)
+      placeTag = (x: number, z: number) => {
+        if (!tagUI) return;
+        if (!tagUI.selectedPoi && targetPoi) tagUI.selectPoi(targetPoi.poi_id);
+        const moved = tagUI.moveSelected(x, z);
+        if (moved && targetPoi?.poi_id === moved.poi_id) {
+          planRoute(moved, false);
+          navUI.showPoiCard(moved, getDistanceToPoi(moved));
         }
-        poiToMove.position.x = Math.round(x * 1000) / 1000;
-        poiToMove.position.z = Math.round(z * 1000) / 1000;
-        draftStore.save(activePois);
-        tagUI?.setPois(activePois);
-        navUI.setPois(activePois);
-        routeView.setPois(activePois);
-        const walkable = planner ? planner.isWalkable(x, z) : true;
-        tagUI?.showToast(`Moved ${poiToMove.name}${walkable ? '' : ' (not on floor map)'}`);
-        if (targetPoi?.poi_id === poiToMove.poi_id) {
-          planRoute(poiToMove, false);
-          const dist = getDistanceToPoi(poiToMove);
-          navUI.showPoiCard(poiToMove, dist);
-        }
-      });
+      };
+      minimap.onRelocate((x, z) => placeTag?.(x, z));
     }
 
     const applyPois = (poiList: POI[]) => {
@@ -454,8 +452,31 @@ async function bootstrap() {
     void loadPois();
 
     // Pointer Lock click-to-lock
-    canvas.addEventListener('click', () => {
+    // Tag mode Adjust: a click aims a ray at the floor (y = 0) and puts the selected tag there.
+    // Shift-click still locks the pointer so you can look around without leaving Adjust mode.
+    const floorRay = new THREE.Raycaster();
+    const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const placeOnFloor = (e: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      floorRay.setFromCamera(ndc, camera);
+      const hit = floorRay.ray.intersectPlane(floorPlane, new THREE.Vector3());
+      if (!hit || hit.distanceTo(camera.position) > 30) {
+        tagUI?.showToast('Aim lower, at the floor');
+        return;
+      }
+      placeTag?.(hit.x, hit.z);
+    };
+
+    canvas.addEventListener('click', (e: MouseEvent) => {
       if (tagUI?.isFormOpen) return;
+      if (tagUI?.adjustMode && document.pointerLockElement !== canvas && !e.shiftKey) {
+        placeOnFloor(e);
+        return;
+      }
       if (document.pointerLockElement !== canvas) {
         canvas.requestPointerLock();
       }
@@ -649,7 +670,7 @@ async function bootstrap() {
           movementController.pose,
           activePois,
           currentPathPoints,
-          targetPoi?.poi_id ?? null
+          (tagUI?.adjustMode ? tagUI.selectedPoi?.poi_id : null) ?? targetPoi?.poi_id ?? null
         );
       }
 

@@ -25,6 +25,8 @@ export const PREFERRED_CLEARANCE_M = 0.45;
 export const NEAR_OBSTACLE_PENALTY = 2.5;
 /** How far a start or goal may be moved to reach a walkable cell (POIs often sit on furniture). */
 export const MAX_SNAP_M = 2.0;
+/** A tag placed anywhere (on a bunk, a wall) routes to the closest floor cell within this distance */
+export const GOAL_SNAP_M = 6.0;
 
 const SQRT2 = Math.SQRT2;
 const NEIGHBOURS: [number, number, number][] = [
@@ -144,12 +146,13 @@ export class NavPlanner {
   }
 
   /**
-   * Shortest comfortable walkable path from `from` to `to`, or null if either end has no walkable
-   * cell within MAX_SNAP_M or the two are not connected.
+   * Shortest comfortable walkable path from `from` to `to`, or null if the start has no walkable
+   * cell within MAX_SNAP_M, the goal none within `goalSnapM`, or the two are not connected.
+   * The goal snaps further because tags can sit on furniture or walls, away from the floor map.
    */
-  findPath(from: Point2, to: Point2): NavPath | null {
+  findPath(from: Point2, to: Point2, goalSnapM = GOAL_SNAP_M): NavPath | null {
     const s = this.nearestFreeCell(from.x, from.z);
-    const t = this.nearestFreeCell(to.x, to.z);
+    const t = this.nearestFreeCell(to.x, to.z, goalSnapM);
     if (s < 0 || t < 0) return null;
     const cells = this._astar(s, t);
     if (!cells) return null;

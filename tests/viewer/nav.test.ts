@@ -61,6 +61,17 @@ describe('NavPlanner', () => {
     expect(new NavPlanner(gridFrom(closed)).findPath({ x: 0.15, z: 0.15 }, { x: 0.95, z: 0.15 })).toBeNull();
   });
 
+  it('routes to a tag placed off the floor map (e.g. on a bunk 3 m away) via the nearest floor cell', () => {
+    const p = new NavPlanner(gridFrom(ROOM));
+    const tag = { x: 1.0, z: 3.5 }; // 2.5 m beyond the grid's last row
+    const path = p.findPath({ x: 0.15, z: 0.15 }, tag)!;
+    expect(path).not.toBeNull();
+    const end = path.points[path.points.length - 1];
+    expect(p.isWalkable(end.x, end.z)).toBe(true);
+    expect(end.z).toBeGreaterThan(0.85); // ends on the row closest to the tag
+    expect(p.findPath({ x: 0.15, z: 0.15 }, tag, 2.0)).toBeNull(); // the old 2 m snap could not reach it
+  });
+
   it('gives a straight two-point path across open floor', () => {
     const open = Array.from({ length: 20 }, () => '.'.repeat(20));
     const path = new NavPlanner(gridFrom(open)).findPath({ x: 0.5, z: 0.5 }, { x: 1.55, z: 1.55 })!;

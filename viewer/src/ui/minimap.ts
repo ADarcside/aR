@@ -113,6 +113,7 @@ export class MinimapUI {
   private _lastPois: POI[] = [];
   private readonly _selectPoiCallbacks: ((poi: POI) => void)[] = [];
   private readonly _relocateCallbacks: ((x: number, z: number) => void)[] = [];
+  private _placeMode = false;
 
   constructor(options: MinimapOptions = {}) {
     this._isTagMode = Boolean(options.isTagMode);
@@ -161,6 +162,12 @@ export class MinimapUI {
 
   onSelectPoi(cb: (poi: POI) => void): void {
     this._selectPoiCallbacks.push(cb);
+  }
+
+  /** Tag mode Adjust: a plain click on an empty map spot places the selected tag (no Shift needed) */
+  setPlaceMode(on: boolean): void {
+    this._placeMode = on;
+    this._canvas.style.cursor = on ? 'crosshair' : '';
   }
 
   onRelocate(cb: (x: number, z: number) => void): void {
@@ -385,12 +392,15 @@ export class MinimapUI {
       const clickX = e.clientX - rect.left;
       const clickY = e.clientY - rect.top;
 
-      // In tag mode: Shift-click empty floor spot to relocate selected POI
-      if (this._isTagMode && e.shiftKey) {
+      // In tag mode: Shift-click (or any click on an empty spot in Adjust mode) relocates the selected POI
+      const relocate = () => {
         const world = this.pixelToWorld(clickX, clickY);
         for (const cb of this._relocateCallbacks) {
           cb(world.x, world.z);
         }
+      };
+      if (this._isTagMode && e.shiftKey) {
+        relocate();
         return;
       }
 
@@ -411,6 +421,8 @@ export class MinimapUI {
         for (const cb of this._selectPoiCallbacks) {
           cb(closestPoi);
         }
+      } else if (this._isTagMode && this._placeMode) {
+        relocate();
       }
     });
   }
