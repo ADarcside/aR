@@ -105,3 +105,71 @@ I looked at techfest.org on 1 Nov 2026 with Playwright CLI and GPU Chrome, at 14
 **What the loading screen takes from this:** the near-black dusk with a linear amber horizon (no radial glow), gold for the progress and accents, a symmetric inline-SVG "gate" whose chamfered frame traces the measured download, a chamfered glass panel with cyan corner ticks, wide-tracked caps labels, and a blur-and-fade dissolve into the 3D view.
 
 **What it doesn't use:** Techfest's logo, wordmark, mascot, images, video, font files or code. Nothing is loaded from techfest.org. The type is the system sans (`--ns-font`), because Space Grotesk would need a font download.
+
+## Techfest sibling theme
+
+Measured on techfest.org (home page and `/competitions`) on 1 Nov 2026 with Playwright CLI and GPU Chrome, at 1440x900 and 390x844. All values come from `getComputedStyle`, apart from the dusk colours, which were sampled from screenshots (see the section above).
+
+**Colours**
+
+| Role | Value | Where on the site |
+|---|---|---|
+| Page background | `#0a0a0c` | `html`, `body` |
+| Inner-page background | `#0d0603` | `/competitions` body |
+| Surface (glass) | `rgba(10, 15, 30, 0.6)` + `blur(20px)` | side rails |
+| Border | `1px rgba(150, 200, 255, 0.15)` | side rails |
+| Shadow | `0 10px 40px rgba(0, 0, 0, 0.6)` | side rails |
+| Text | `#ffffff` | nav labels, body copy |
+| Accent | `#ffd700` | section headings |
+| Primary button | `linear-gradient(90deg, #ffd700, #ffaa00)`, text `#0a0a0c`, glow `0 4px 15px rgba(255, 215, 0, 0.3)` | "Join now" |
+| Secondary fill | `#b53b26` | EXPLORE / REGISTER, prize box |
+| Hover | `#6fc4f2` (text colour) | side-rail items |
+| Badge | `#ffe600`, weight 900 | "FESTIVE DISCOUNT" |
+| Muted accent | `#e0b48a` | `/competitions` details |
+
+**Type**
+
+| Use | Family | Size / weight / tracking / case |
+|---|---|---|
+| Body | Space Grotesk | 12.8 px, 400 |
+| Headings | Space Grotesk | 18.4 px, 700, 0.8 px, gold |
+| Nav labels | Space Grotesk | 15 px, 700, 1.44 px, uppercase |
+| Rail labels | Space Grotesk | 10 px, 400, 0.5 px, capitalised |
+| Primary button | Space Grotesk | 13.6 px, 700 |
+| Inner-page title | Bleeding_Cowboys | 115 px, 700, 11.5 px (0.1 em), uppercase |
+
+**Shapes and motion**
+
+- Buttons have 8 px corners and rails 12 px.
+- EXPLORE / REGISTER are slanted pairs: `clip-path: polygon(0 0, 100% 0, 80% 100%, 0 100%)` and its mirror.
+- The nav strip and card frames use chamfered, notched gold frames.
+- Hover scales buttons to 1.05 over 0.2 s, and rail items fade to sky blue over 0.3 s.
+
+**How the viewer follows it.** Everything lives in `viewer/src/ui/tokens.ts`: the `--ns-*` variables, plus a `THEME` object for the minimap canvas, the route ribbon and the WebGL clear colour.
+
+- **Colours:**
+  - page `#0a0a0c`, used by `index.html`, `theme-color`, the renderer clear colour and the loading screen
+  - navy glass with the pale-blue hairline
+  - gold gradient primary buttons with dark text and a gold glow
+  - rust `#b53b26` for danger
+  - sky `#6fc4f2` for hover and focus. This is the site's own blue, and the only blue left.
+  - `#ffe600` TAG MODE badge
+  - copper category tags
+- **Type:** Space Grotesk throughout, with gold headings and uppercase tracked labels.
+- **Shapes:** slanted Navigate / Look and Export / Clear pairs, and a gold route on both the floor and the minimap.
+
+Deliberate differences from the site:
+
+- Panels are more opaque (0.74 and 0.93 instead of 0.6), to keep AA contrast over a bright 3D scene.
+- The blur is 10 px instead of 20 px. That held FPS within budget in an interleaved A/B at 6x CPU throttle (−1.6 fps).
+- Transitions are 150-250 ms, and none with reduced motion.
+
+**Fonts**
+
+| Font | Licence | Use here | Source |
+|---|---|---|---|
+| Space Grotesk | SIL OFL 1.1 | All viewer UI. Self-hosted latin woff2 in `viewer/src/assets/fonts/`, bundled by Vite. | github.com/floriankarsten/space-grotesk, woff2 downloaded from Google Fonts |
+| Bleeding_Cowboys | Not OFL. It circulates as a freeware display font with no open licence I could verify. | Not used | — |
+| Rye | SIL OFL 1.1 (Reserved Font Name "Rye") | Closest OFL substitute for the site's western display face. Used only for the loading-screen room name, unmodified. | github.com/google/fonts/tree/main/ofl/rye |
+
+Nothing is loaded from techfest.org or Google Fonts at runtime, and no Techfest logo, wordmark, mascot, image, video or code is used.
