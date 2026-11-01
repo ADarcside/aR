@@ -188,7 +188,7 @@ export class TagUI {
     footer.className = 'tag-panel-footer';
 
     const exportBtn = document.createElement('button');
-    exportBtn.className = 'ns-btn ns-btn-primary ns-press';
+    exportBtn.className = 'ns-btn ns-btn-primary ns-slant-r ns-press';
     exportBtn.textContent = 'Export pois.json';
     exportBtn.title = 'Download pois.json file';
     exportBtn.addEventListener('click', () => {
@@ -197,7 +197,7 @@ export class TagUI {
     });
 
     const clearBtn = document.createElement('button');
-    clearBtn.className = 'ns-btn ns-btn-danger-soft ns-press';
+    clearBtn.className = 'ns-btn ns-btn-danger-soft ns-slant-l ns-press';
     clearBtn.textContent = 'Clear draft';
     clearBtn.title = 'Clear browser draft and revert to original places';
     clearBtn.addEventListener('click', () => {
@@ -849,7 +849,8 @@ export class TagUI {
         margin: 0;
         font-weight: 700;
         font-size: var(--ns-fs-lg);
-        color: var(--ns-text-strong);
+        letter-spacing: var(--ns-heading-ls);
+        color: var(--ns-accent);
       }
       .tag-count-badge {
         font-size: var(--ns-fs-md);
@@ -860,13 +861,14 @@ export class TagUI {
         display: none;
         align-self: center;
         margin-left: var(--ns-space-1);
-        padding: 2px 8px;
-        border-radius: var(--ns-radius-pill);
-        background: var(--ns-warn);
-        color: var(--ns-on-fill);
-        font-size: var(--ns-fs-xs);
-        font-weight: 700;
-        letter-spacing: 0.06em;
+        padding: 1px 8px;
+        border: 1px solid var(--ns-badge-border);
+        border-radius: 4px;
+        background: transparent;
+        color: var(--ns-badge);
+        font-size: 10px;
+        font-weight: 900;
+        letter-spacing: 0.12em;
         text-transform: uppercase;
         white-space: nowrap;
       }
@@ -920,9 +922,10 @@ export class TagUI {
       .tag-poi-row { cursor: pointer; }
       .tag-poi-row.selected {
         border-color: var(--ns-accent);
-        box-shadow: inset 0 0 0 1px var(--ns-accent);
+        box-shadow: inset 0 0 0 1px var(--ns-accent), inset 3px 0 0 var(--ns-accent);
         background: var(--ns-accent-soft);
       }
+      .tag-poi-row.selected .tag-poi-name { color: var(--ns-accent); }
       .tag-adjust-row {
         display: flex;
         align-items: center;
@@ -935,16 +938,20 @@ export class TagUI {
         display: inline-flex;
         align-items: center;
         gap: var(--ns-space-2);
-        font-size: var(--ns-fs-md);
-        font-weight: 600;
+        font-size: var(--ns-fs-sm);
+        font-weight: 700;
+        letter-spacing: var(--ns-label-ls);
+        text-transform: uppercase;
         color: var(--ns-text-strong);
       }
       .tag-adjust-kbd {
         font: inherit;
         font-size: var(--ns-fs-xs);
         color: var(--ns-text-muted);
-        border: 1px solid var(--ns-border);
-        border-radius: var(--ns-radius-sm);
+        border: 1px solid var(--ns-border-strong);
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        background: var(--ns-kbd-bg);
         padding: 0 6px;
       }
       .tag-switch {
@@ -969,8 +976,8 @@ export class TagUI {
         background: var(--ns-text-muted);
         transition: translate var(--ns-dur) var(--ns-ease-out), background var(--ns-dur) var(--ns-ease-out);
       }
-      .tag-switch[aria-checked="true"] { background: var(--ns-accent); border-color: var(--ns-accent); }
-      .tag-switch[aria-checked="true"] .tag-switch-knob { translate: 20px 0; background: var(--ns-on-fill); }
+      .tag-switch[aria-checked="true"] { background: var(--ns-primary); border-color: var(--ns-accent); box-shadow: var(--ns-glow); }
+      .tag-switch[aria-checked="true"] .tag-switch-knob { translate: 20px 0; background: var(--ns-on-accent); }
       .tag-adjust-hint {
         padding: var(--ns-space-2) var(--ns-space-4);
         font-size: var(--ns-fs-sm);
@@ -1004,13 +1011,15 @@ export class TagUI {
       }
       .tag-poi-category {
         flex: none;
-        font-size: var(--ns-fs-xs);
-        font-weight: 600;
-        text-transform: lowercase;
-        background: var(--ns-accent-soft);
-        color: var(--ns-accent);
-        padding: 1px 8px;
-        border-radius: var(--ns-radius-pill);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: var(--ns-label-ls);
+        text-transform: uppercase;
+        background: transparent;
+        color: var(--ns-copper);
+        padding: 0 6px;
+        border: 1px solid currentColor;
+        border-radius: 4px;
       }
       .tag-poi-pos {
         min-width: 0;
@@ -1031,7 +1040,7 @@ export class TagUI {
         display: flex;
         gap: var(--ns-space-2);
       }
-      .tag-panel-footer .ns-btn { flex: 1; padding: 0 var(--ns-space-2); font-size: var(--ns-fs-sm); }
+      .tag-panel-footer .ns-btn { flex: 1; padding: 0 var(--ns-space-2); font-size: var(--ns-fs-xs); letter-spacing: 0.06em; white-space: nowrap; }
       @media (hover: hover) and (pointer: fine) {
         .tag-poi-row:hover { background: var(--ns-row-hover); }
         .tag-icon-btn:hover { background: var(--ns-surface-hover); color: var(--ns-text-strong); }
