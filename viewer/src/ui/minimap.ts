@@ -17,6 +17,7 @@ import type { NavGrid, POI } from '../contracts/types.js';
 import type { Pose3D } from '../types.js';
 import type { Point2 } from '../nav/astar.js';
 import { decodeBase64ToBytes } from '../collision/grid.js';
+import { ensureTokens } from './tokens.js';
 
 export interface MinimapMapping {
   minX: number;
@@ -119,7 +120,7 @@ export class MinimapUI {
 
     this._root = document.createElement('div');
     this._root.id = 'namma-minimap-container';
-    this._root.className = 'namma-minimap-container';
+    this._root.className = 'namma-minimap-container ns-ui';
     this._root.setAttribute('role', 'region');
     this._root.setAttribute('aria-label', 'Floor plan minimap');
 
@@ -128,6 +129,7 @@ export class MinimapUI {
     this._ctx = this._canvas.getContext('2d');
 
     this._root.appendChild(this._canvas);
+    ensureTokens();
     this._injectStyles();
     parent.appendChild(this._root);
 
@@ -303,7 +305,8 @@ export class MinimapUI {
   }
 
   private _updateSize(): void {
-    if (this._isTagMode) {
+    // The large tag-mode map only fits beside the Places panel on wide screens
+    if (this._isTagMode && window.innerWidth >= 900) {
       this._size = 360;
     } else if (window.innerWidth < 640) {
       this._size = 140;
@@ -393,7 +396,8 @@ export class MinimapUI {
 
       // Normal click: select POI dot if clicked
       let closestPoi: POI | null = null;
-      let minDist = 12; // 12 px click radius
+      // 12 px click radius with a mouse, 20 px with a finger
+      let minDist = window.matchMedia?.('(pointer: coarse)').matches ? 20 : 12;
       for (const poi of this._lastPois) {
         const pt = this.worldToPixel(poi.position.x, poi.position.z);
         const d = Math.hypot(pt.px - clickX, pt.py - clickY);
@@ -418,30 +422,43 @@ export class MinimapUI {
     style.textContent = `
       .namma-minimap-container {
         position: absolute;
-        bottom: 24px;
-        right: 16px;
+        bottom: var(--ns-hud-bottom);
+        right: var(--ns-hud-right);
         z-index: 90;
-        background: rgba(15, 23, 42, 0.92);
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 12px;
-        overflow: hidden;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        padding: 4px;
+        background: var(--ns-surface-strong);
+        border: 1px solid var(--ns-border);
+        border-radius: var(--ns-radius-lg);
+        box-shadow: var(--ns-shadow);
         pointer-events: auto;
         user-select: none;
-        transition: opacity 0.2s, transform 0.2s;
+        transform-origin: bottom right;
+        transition: opacity var(--ns-dur) var(--ns-ease-out), scale var(--ns-dur) var(--ns-ease-out),
+          display var(--ns-dur) allow-discrete;
+        @starting-style { opacity: 0; scale: 0.96; }
       }
       .namma-minimap-container.hidden {
         display: none;
+        opacity: 0;
+        scale: 0.96;
+        transition-duration: var(--ns-dur-fast);
       }
       .namma-minimap-canvas {
         display: block;
+        border-radius: calc(var(--ns-radius-lg) - 4px);
         cursor: crosshair;
       }
-      @media (pointer: coarse) {
+      /* Narrow screens: top-right under the HUD row, clear of the bottom cards and the centre */
+      @media (max-width: 900px) {
         .namma-minimap-container {
-          bottom: 16px;
-          right: 12px;
+          top: calc(var(--ns-hud-top) + var(--ns-target) + 16px);
+          bottom: auto;
+          transform-origin: top right;
+        }
+      }
+      @media (max-width: 760px) {
+        .namma-minimap-container {
+          top: calc(var(--ns-hud-top) + 2 * var(--ns-target) + 40px);
         }
       }
     `;
