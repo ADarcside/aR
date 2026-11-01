@@ -66,8 +66,12 @@ interface LookAtTransition {
 interface AutoWalkState {
   points: Point2[];
   targetIndex: number;
+  stuckTimerS: number;
+  stuckSampleX: number;
+  stuckSampleZ: number;
+  stuck?: boolean;
   onArrive?: () => void;
-  onCancel?: () => void;
+  onCancel?: (stuck?: boolean) => void;
 }
 
 export interface CameraOffset {
@@ -349,24 +353,28 @@ export class FirstPersonMovementController implements MovementController {
    * Auto-walks the camera along the path waypoints at walking speed (1.4 m/s),
    * facing along the path with collision enabled. Any WASD key or mouse look cancels it.
    */
-  startAutoWalk(points: Point2[], onArrive?: () => void, onCancel?: () => void): void {
+  startAutoWalk(points: Point2[], onArrive?: () => void, onCancel?: (stuck?: boolean) => void): void {
     if (!points || points.length < 2) return;
     this.clearKeys();
     this._lookAtTransition = null;
     this._autoWalk = {
       points,
       targetIndex: 1,
+      stuckTimerS: 0,
+      stuckSampleX: this._pose.x,
+      stuckSampleZ: this._pose.z,
       onArrive,
       onCancel,
     };
   }
 
-  stopAutoWalk(canceled = false): void {
+  stopAutoWalk(canceled = false, stuck = false): void {
     if (!this._autoWalk) return;
+    const wasStuck = stuck || (this._autoWalk.stuck ?? false);
     const cb = canceled ? this._autoWalk.onCancel : this._autoWalk.onArrive;
     this._autoWalk = null;
     this._currentSpeed = 0;
-    cb?.();
+    cb?.(wasStuck);
   }
 
   get isAutoWalking(): boolean {
@@ -643,6 +651,24 @@ export class FirstPersonMovementController implements MovementController {
         this._pose.x = clamped.x;
         this._pose.z = clamped.z;
         this._currentSpeed = WALK_SPEED;
+
+        // Stuck detection: if walker moves less than 0.05m in total over 1.5s while auto-walking, stop
+        const distFromSample = Math.hypot(
+          this._pose.x - this._autoWalk.stuckSampleX,
+          this._pose.z - this._autoWalk.stuckSampleZ
+        );
+        if (distFromSample >= 0.05) {
+          this._autoWalk.stuckSampleX = this._pose.x;
+          this._autoWalk.stuckSampleZ = this._pose.z;
+          this._autoWalk.stuckTimerS = 0;
+        } else {
+          this._autoWalk.stuckTimerS += effectiveDt;
+          if (this._autoWalk.stuckTimerS >= 1.5) {
+            this._autoWalk.stuck = true;
+            this.stopAutoWalk(true);
+            return;
+          }
+        }
 
         if (this._mode === 'walk') {
           this._updateJump(effectiveDt);

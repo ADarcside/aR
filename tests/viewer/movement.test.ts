@@ -575,5 +575,61 @@ describe('Walk mode jump', () => {
       expect(canceled).toBe(true);
       expect(arrived).toBe(false);
     });
+
+    it('auto-walk stops within 2s of simulated time when path is blocked by grid obstacle', () => {
+      // 3x3 synthetic NavGrid (1m x 1m):
+      // Row 0 (z in [0, 1)): free
+      // Row 1 (z in [1, 2)): BLOCKED
+      // Row 2 (z in [2, 3)): free
+      const bytes = new Uint8Array([0xe3, 0x80]);
+      const b64 = Buffer.from(bytes).toString('base64');
+      const navgrid: NavGrid = {
+        schema_version: 1,
+        nav_id: 'nav_blocked_test',
+        transform_scene: 'scn_test',
+        cell_m: 1.0,
+        origin: [0, 0],
+        width: 3,
+        height: 3,
+        agent_radius_m: 0.25,
+        free_bits_b64: b64,
+      };
+
+      const gridCol = new GridCollisionProvider(navgrid);
+      const c = new FirstPersonMovementController({
+        startPose: { x: 0.5, z: 0.5, yaw_deg: 0 },
+        eyeHeightM: 1.5,
+        collision: gridCol,
+      });
+
+      // Path was planned to (0.5, 2.5), but row 1 is blocked
+      const path = [
+        { x: 0.5, z: 0.5 },
+        { x: 0.5, z: 2.5 },
+      ];
+
+      let canceledStuck: boolean | undefined = undefined;
+      c.startAutoWalk(
+        path,
+        () => {},
+        (stuck?: boolean) => {
+          canceledStuck = stuck;
+        }
+      );
+      expect(c.isAutoWalking).toBe(true);
+
+      let simulatedTimeS = 0;
+      const dt = 0.05;
+      while (c.isAutoWalking && simulatedTimeS < 5.0) {
+        c.update(dt);
+        simulatedTimeS += dt;
+      }
+
+      // Must stop within 2s of simulated time (1.5s stuck detection + initial travel)
+      expect(c.isAutoWalking).toBe(false);
+      expect(simulatedTimeS).toBeLessThanOrEqual(2.0);
+      expect(simulatedTimeS).toBeGreaterThanOrEqual(1.5);
+      expect(canceledStuck).toBe(true);
+    });
   });
 });

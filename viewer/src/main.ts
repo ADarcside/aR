@@ -278,8 +278,11 @@ async function bootstrap() {
             navUI.showArrived(arrivedName);
           }
         },
-        () => {
+        (stuck?: boolean) => {
           navUI.setAutoWalking(false);
+          if (stuck && targetPoi) {
+            navUI.showBlocked(targetPoi.name);
+          }
         }
       );
     });

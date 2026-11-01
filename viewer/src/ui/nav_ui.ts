@@ -47,6 +47,7 @@ export class NavUI {
   private _currentHits: SearchHit[] = [];
   private _selectedIndex = -1;
   private _arrivedTimer: number | null = null;
+  private _blockedTimer: number | null = null;
 
   private readonly _pickCallbacks: ((poi: POI) => void)[] = [];
   private readonly _clearCallbacks: (() => void)[] = [];
@@ -267,6 +268,10 @@ export class NavUI {
       window.clearTimeout(this._arrivedTimer);
       this._arrivedTimer = null;
     }
+    if (this._blockedTimer !== null) {
+      window.clearTimeout(this._blockedTimer);
+      this._blockedTimer = null;
+    }
 
     if (metres !== null) {
       this._routeContent.innerHTML = `To <strong>${escapeHtml(name)}</strong> · ${metres.toFixed(1)} m${escapeHtml(suffix)}`;
@@ -280,6 +285,10 @@ export class NavUI {
     if (this._arrivedTimer !== null) {
       window.clearTimeout(this._arrivedTimer);
     }
+    if (this._blockedTimer !== null) {
+      window.clearTimeout(this._blockedTimer);
+      this._blockedTimer = null;
+    }
     this._routeContent.innerHTML = `You've arrived at <strong>${escapeHtml(name)}</strong>`;
     this._routeCard.classList.remove('hidden');
 
@@ -288,10 +297,36 @@ export class NavUI {
     }, 3000);
   }
 
+  showBlocked(name: string): void {
+    if (this._arrivedTimer !== null) {
+      window.clearTimeout(this._arrivedTimer);
+      this._arrivedTimer = null;
+    }
+    if (this._blockedTimer !== null) {
+      window.clearTimeout(this._blockedTimer);
+      this._blockedTimer = null;
+    }
+
+    const previousHtml = this._routeContent.innerHTML;
+    this._routeContent.innerHTML = `Couldn't reach <strong>${escapeHtml(name)}</strong>, blocked`;
+    this._routeCard.classList.remove('hidden');
+
+    this._blockedTimer = window.setTimeout(() => {
+      this._blockedTimer = null;
+      if (previousHtml && !this._routeCard.classList.contains('hidden')) {
+        this._routeContent.innerHTML = previousHtml;
+      }
+    }, 3000);
+  }
+
   clearRoute(): void {
     if (this._arrivedTimer !== null) {
       window.clearTimeout(this._arrivedTimer);
       this._arrivedTimer = null;
+    }
+    if (this._blockedTimer !== null) {
+      window.clearTimeout(this._blockedTimer);
+      this._blockedTimer = null;
     }
     this._routeCard.classList.add('hidden');
     this._input.value = '';
@@ -308,6 +343,9 @@ export class NavUI {
   dispose(): void {
     if (this._arrivedTimer !== null) {
       window.clearTimeout(this._arrivedTimer);
+    }
+    if (this._blockedTimer !== null) {
+      window.clearTimeout(this._blockedTimer);
     }
     this._root.remove();
   }
