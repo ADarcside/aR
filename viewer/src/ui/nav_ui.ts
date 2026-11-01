@@ -512,11 +512,13 @@ export class NavUI {
   private _showResults(): void {
     this._resultsList.classList.remove('hidden');
     this._input.setAttribute('aria-expanded', 'true');
+    document.documentElement.classList.add('ns-search-open');
   }
 
   private _hideResults(): void {
     this._resultsList.classList.add('hidden');
     this._input.setAttribute('aria-expanded', 'false');
+    document.documentElement.classList.remove('ns-search-open');
     this._input.removeAttribute('aria-activedescendant');
   }
 
@@ -922,6 +924,8 @@ export class NavUI {
           width: auto;
         }
         .nav-search-input { font-size: 16px; } /* 16 px stops iOS zooming into the field */
+        /* The open results list covers the HUD row; hide the row so its blurred glass can't show through */
+        html.ns-search-open .hud-top-right { visibility: hidden; }
         .nav-bottom-stack { right: var(--ns-hud-right); width: auto; }
         .nav-poi-card { padding: var(--ns-space-2) var(--ns-space-2) var(--ns-space-2) var(--ns-space-3); gap: 6px; }
       }
