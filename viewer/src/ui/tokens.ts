@@ -1,25 +1,71 @@
 /**
- * Namma Space: shared UI tokens
+ * Namma Space: shared UI tokens (Techfest sibling theme)
  * One spacing, radius, colour, type and motion scale for every overlay (HUD, search, cards,
- * minimap, tag panel, POI labels). Each UI module calls ensureTokens() before injecting its own
- * styles; the sheet is added once.
+ * minimap, tag panel, POI labels, loading screen). Each UI module calls ensureTokens() before
+ * injecting its own styles; the sheet is added once.
+ *
+ * The palette, type and shapes follow techfest.org's computed styles (see docs/ui-audit.md,
+ * "Techfest sibling theme"): near-black #0a0a0c page, navy glass rails with a pale-blue hairline,
+ * gold #ffd700 -> #ffaa00 accents with dark text, rust #b53b26 secondary fills, sky #6fc4f2 hover,
+ * Space Grotesk with uppercase tracked labels. Nothing is loaded from techfest.org.
  *
  * Contrast: text tokens are checked against --ns-surface over a bright scene (>= 4.5:1).
  * Motion: every transition uses the --ns-dur-* tokens, which drop to 0 under prefers-reduced-motion.
  */
 
+// Self-hosted OFL fonts, bundled by Vite (licences next to the files in src/assets/fonts/)
+import spaceGroteskUrl from '../assets/fonts/space-grotesk-latin-wght.woff2';
+import ryeUrl from '../assets/fonts/rye-latin-400.woff2';
+
+/**
+ * The same palette for code that cannot read CSS variables: the minimap canvas, the Three.js route
+ * ribbon and goal ring, and the WebGL clear colour.
+ */
+export const THEME = {
+  bg: '#0a0a0c',
+  gold: '#ffd700',
+  goldDeep: '#ffaa00',
+  rust: '#b53b26',
+  sky: '#6fc4f2',
+  copper: '#e0b48a',
+  ink: '#0a0a0c',
+  white: '#ffffff',
+  mapBg: '#0d1220',
+  mapFree: [216, 210, 196, 235] as const,
+  mapBlocked: [10, 10, 12, 255] as const,
+  mapBorder: 'rgba(150, 200, 255, 0.15)',
+  mapDot: '#14182a',
+  routeTexture: ['rgba(255, 255, 255, 0.95)', 'rgba(255, 215, 0, 0.92)', 'rgba(255, 170, 0, 0.6)', 'rgba(181, 59, 38, 0.25)'] as const,
+} as const;
+
 export const TOKENS_STYLE_ID = 'namma-ui-tokens';
 
 export const TOKENS_CSS = `
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("${spaceGroteskUrl}") format("woff2");
+    font-weight: 300 700;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Rye";
+    src: url("${ryeUrl}") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+  }
   :root {
-    /* Type */
-    --ns-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --ns-font-display: "Bahnschrift", "Avenir Next Condensed", "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", system-ui, sans-serif;
+    /* Type: Space Grotesk like techfest.org; Rye stands in for its display face on the loading screen */
+    --ns-font: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --ns-font-display: "Rye", Georgia, "Times New Roman", serif;
     --ns-fs-xs: 11px;
     --ns-fs-sm: 12px;
     --ns-fs-md: 13px;
     --ns-fs-lg: 15px;
     --ns-fs-xl: 18px;
+    --ns-label-ls: 0.096em;   /* nav labels: 15 px / 1.44 px */
+    --ns-heading-ls: 0.04em;  /* gold headings: 18.4 px / 0.8 px */
 
     /* Spacing (4 px grid) */
     --ns-space-1: 4px;
@@ -28,52 +74,95 @@ export const TOKENS_CSS = `
     --ns-space-4: 16px;
     --ns-space-5: 24px;
 
-    /* Radius */
-    --ns-radius-sm: 6px;
+    /* Radius: 8 px buttons, 12 px rails and cards, 10 px slant on paired buttons */
+    --ns-radius-sm: 8px;
     --ns-radius-md: 10px;
-    --ns-radius-lg: 14px;
+    --ns-radius-lg: 12px;
     --ns-radius-pill: 999px;
+    --ns-slant: 10px;
 
-    /* Colour: dark glass over the 3D scene */
-    --ns-surface: rgba(10, 17, 32, 0.84);
-    --ns-surface-strong: rgba(10, 17, 32, 0.94);
-    --ns-surface-raised: rgba(37, 50, 72, 0.92);
-    --ns-surface-hover: rgba(255, 255, 255, 0.1);
-    --ns-border: rgba(255, 255, 255, 0.14);
-    --ns-border-strong: rgba(255, 255, 255, 0.26);
-    --ns-text: #f1f5f9;
+    /* Colour */
+    --ns-bg: ${THEME.bg};
+    --ns-surface: rgba(10, 15, 30, 0.74);
+    --ns-surface-strong: rgba(10, 15, 30, 0.93);
+    --ns-surface-raised: rgba(24, 32, 54, 0.94);
+    --ns-surface-hover: rgba(255, 255, 255, 0.08);
+    --ns-surface-hover-strong: rgba(255, 255, 255, 0.14);
+    --ns-border: rgba(150, 200, 255, 0.15);
+    --ns-border-strong: rgba(150, 200, 255, 0.3);
+    --ns-text: #ffffff;
     --ns-text-strong: #ffffff;
+    --ns-text-muted: #c8ccd6;
+    --ns-text-subtle: #9aa1b0;
     --ns-on-fill: #ffffff;
-    --ns-text-muted: #b4c0d0;
-    --ns-text-subtle: #94a3b8;
-    --ns-accent: #38bdf8;
-    --ns-accent-soft: rgba(56, 189, 248, 0.16);
-    --ns-primary: #0369a1;
-    --ns-primary-hover: #075985;
-    --ns-route: #22d3ee;
-    --ns-route-soft: rgba(34, 211, 238, 0.45);
-    --ns-danger: #dc2626;
-    --ns-danger-hover: #b91c1c;
-    --ns-danger-text: #fca5a5;
-    --ns-danger-soft: rgba(239, 68, 68, 0.16);
-    --ns-danger-soft-hover: rgba(239, 68, 68, 0.3);
-    --ns-danger-border: rgba(239, 68, 68, 0.5);
-    --ns-warn: #c2410c;
-    --ns-warn-soft: rgba(234, 88, 12, 0.16);
-    --ns-warn-border: #ea580c;
-    --ns-warn-text: #fdba74;
-    --ns-row: rgba(37, 50, 72, 0.5);
-    --ns-row-hover: rgba(37, 50, 72, 0.85);
-    --ns-row-border: rgba(255, 255, 255, 0.08);
-    --ns-surface-hover-strong: rgba(255, 255, 255, 0.16);
-    --ns-input: rgba(2, 6, 23, 0.6);
-    --ns-input-solid: #0f172a;
-    --ns-accent-ring: rgba(56, 189, 248, 0.25);
-    --ns-scrim: rgba(2, 6, 23, 0.72);
-    --ns-focus: #7dd3fc;
-    --ns-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
-    --ns-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    --ns-on-accent: ${THEME.ink};
+    --ns-accent: ${THEME.gold};
+    --ns-accent-deep: ${THEME.goldDeep};
+    --ns-accent-soft: rgba(255, 215, 0, 0.14);
+    --ns-accent-ring: rgba(255, 215, 0, 0.28);
+    --ns-primary: linear-gradient(90deg, ${THEME.gold}, ${THEME.goldDeep});
+    --ns-primary-hover: linear-gradient(90deg, #ffe14d, #ffb933);
+    --ns-glow: 0 4px 15px rgba(255, 215, 0, 0.3);
+    --ns-glow-strong: 0 6px 22px rgba(255, 215, 0, 0.45);
+    --ns-route: ${THEME.gold};
+    --ns-route-soft: rgba(255, 215, 0, 0.45);
+    --ns-sky: ${THEME.sky};
+    --ns-copper: ${THEME.copper};
+    --ns-badge: #ffe600;
+    --ns-badge-border: rgba(255, 230, 0, 0.5);
+    --ns-success-border: rgba(74, 222, 128, 0.6);
+    --ns-nopath-border: rgba(255, 170, 0, 0.65);
+    --ns-danger: ${THEME.rust};
+    --ns-danger-hover: #9c3220;
+    --ns-danger-text: #f6a896;
+    --ns-danger-soft: rgba(181, 59, 38, 0.22);
+    --ns-danger-soft-hover: rgba(181, 59, 38, 0.38);
+    --ns-danger-border: rgba(224, 110, 80, 0.6);
+    --ns-error-bg: rgba(52, 12, 6, 0.95);
+    --ns-error-text: #ffc9bd;
+    --ns-warn: ${THEME.goldDeep};
+    --ns-warn-soft: rgba(255, 170, 0, 0.14);
+    --ns-warn-border: rgba(255, 170, 0, 0.7);
+    --ns-warn-text: #ffd27a;
+    --ns-row: rgba(255, 255, 255, 0.04);
+    --ns-row-hover: rgba(255, 255, 255, 0.08);
+    --ns-row-border: rgba(150, 200, 255, 0.1);
+    --ns-input: rgba(5, 8, 16, 0.72);
+    --ns-input-solid: #0d1220;
+    --ns-kbd-bg: rgba(255, 255, 255, 0.08);
+    --ns-scrim: rgba(5, 5, 8, 0.74);
+    --ns-focus: ${THEME.sky};
+    --ns-selection: rgba(255, 215, 0, 0.3);
+    --ns-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.45);
+    --ns-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+    /* techfest.org uses blur(20px); 10 px is what was measured inside the FPS budget
+       (interleaved A/B at 6x CPU throttle: -1.6 fps against the previous UI) */
     --ns-blur: blur(10px);
+
+    /* POI labels over the scene */
+    --ns-pill-bg: rgba(10, 15, 30, 0.88);
+    --ns-pill-bg-hover: rgba(24, 32, 54, 0.96);
+    --ns-pill-border: rgba(255, 215, 0, 0.45);
+    --ns-pill-border-hover: rgba(255, 215, 0, 0.9);
+    --ns-pill-highlight-bg: linear-gradient(90deg, ${THEME.gold}, ${THEME.goldDeep});
+
+    /* Loading screen (dusk sky sampled from techfest.org's intro and hero) */
+    --ns-ld-dusk: #2d314a;
+    --ns-ld-plum: #392329;
+    --ns-ld-amber: #e9822e;
+    --ns-ld-gold-soft: #f8d169;
+    --ns-ld-glass: rgba(10, 15, 30, 0.6);
+    --ns-ld-text-dim: #d9cbb8;
+    --ns-ld-edge: rgba(248, 209, 105, 0.35);
+    --ns-ld-line: rgba(248, 209, 105, 0.16);
+    --ns-ld-track: rgba(248, 209, 105, 0.18);
+    --ns-ld-inner: rgba(248, 209, 105, 0.45);
+    --ns-ld-inner-b: rgba(233, 130, 46, 0.55);
+    --ns-ld-ray: rgba(250, 189, 116, 0.35);
+    --ns-ld-glow: rgba(255, 215, 0, 0.55);
+    --ns-ld-core-glow: rgba(233, 130, 46, 0.9);
+    --ns-ld-name-glow: rgba(233, 130, 46, 0.35);
+    --ns-ld-credit: rgba(217, 203, 184, 0.78);
 
     /* Motion */
     --ns-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -112,10 +201,10 @@ export const TOKENS_CSS = `
     outline: 2px solid var(--ns-focus);
     outline-offset: 2px;
   }
-  .ns-ui ::selection { background: rgba(56, 189, 248, 0.35); }
+  .ns-ui ::selection { background: var(--ns-selection); }
   .ns-press {
     transition: transform var(--ns-dur-press) var(--ns-ease-out), background-color var(--ns-dur-fast) ease,
-      border-color var(--ns-dur-fast) ease, color var(--ns-dur-fast) ease;
+      border-color var(--ns-dur-fast) ease, color var(--ns-dur-fast) ease, box-shadow var(--ns-dur) ease;
   }
   .ns-press:active { transform: scale(0.97); }
   .ns-num { font-variant-numeric: tabular-nums; }
@@ -127,7 +216,8 @@ export const TOKENS_CSS = `
     border: 1px solid var(--ns-border-strong);
     border-bottom-width: 2px;
     border-radius: 4px;
-    font: 600 10px/1.4 var(--ns-font);
+    background: var(--ns-kbd-bg);
+    font: 700 10px/1.4 var(--ns-font);
     color: var(--ns-text-muted);
     text-align: center;
   }
@@ -135,7 +225,14 @@ export const TOKENS_CSS = `
     .ns-kbd { display: none; }
   }
 
-  /* Buttons (help, error, tag mode) */
+  /* Uppercase tracked label, like techfest.org's nav ("ACCOMMODATION") */
+  .ns-label {
+    font-weight: 700;
+    letter-spacing: var(--ns-label-ls);
+    text-transform: uppercase;
+  }
+
+  /* Buttons (help, error, tag mode): uppercase tracked labels, 8 px corners */
   .ns-btn {
     min-height: var(--ns-target);
     padding: 0 var(--ns-space-4);
@@ -143,18 +240,35 @@ export const TOKENS_CSS = `
     border: 1px solid var(--ns-border-strong);
     background: var(--ns-surface-hover);
     color: var(--ns-text);
-    font-size: var(--ns-fs-md);
-    font-weight: 600;
+    font-size: var(--ns-fs-sm);
+    font-weight: 700;
+    letter-spacing: var(--ns-label-ls);
+    text-transform: uppercase;
     cursor: pointer;
   }
-  .ns-btn-primary { background: var(--ns-primary); border-color: transparent; color: var(--ns-on-fill); }
+  /* Gold gradient with dark text and a soft gold glow, like the site's "Join now" */
+  .ns-btn-primary {
+    background: var(--ns-primary);
+    border-color: transparent;
+    color: var(--ns-on-accent);
+    box-shadow: var(--ns-glow);
+  }
   .ns-btn-danger { background: var(--ns-danger); border-color: transparent; color: var(--ns-on-fill); }
   .ns-btn-danger-soft { background: var(--ns-danger-soft); border-color: var(--ns-danger-border); color: var(--ns-danger-text); }
   @media (hover: hover) and (pointer: fine) {
-    .ns-btn:hover { background: var(--ns-surface-hover-strong); }
-    .ns-btn-primary:hover { background: var(--ns-primary-hover); }
-    .ns-btn-danger:hover { background: var(--ns-danger-hover); }
-    .ns-btn-danger-soft:hover { background: var(--ns-danger-soft-hover); }
+    .ns-btn:hover { background: var(--ns-surface-hover-strong); color: var(--ns-sky); }
+    .ns-btn-primary:hover { background: var(--ns-primary-hover); color: var(--ns-on-accent); box-shadow: var(--ns-glow-strong); }
+    .ns-btn-danger:hover { background: var(--ns-danger-hover); color: var(--ns-on-fill); }
+    .ns-btn-danger-soft:hover { background: var(--ns-danger-soft-hover); color: var(--ns-danger-text); }
+  }
+
+  /* Slanted button pairs, like the site's EXPLORE / REGISTER: the inner edges lean towards each other.
+     clip-path would cut the outline, so these show focus as an inset ring instead. */
+  .ns-slant-r { clip-path: polygon(0 0, 100% 0, calc(100% - var(--ns-slant)) 100%, 0 100%); padding-right: calc(var(--ns-space-4) + 4px); }
+  .ns-slant-l { clip-path: polygon(var(--ns-slant) 0, 100% 0, 100% 100%, 0 100%); padding-left: calc(var(--ns-space-4) + 4px); }
+  .ns-ui .ns-slant-r:focus-visible, .ns-ui .ns-slant-l:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--ns-focus);
   }
 
   /* Text inputs and selects: same focus treatment as the search box */
@@ -210,11 +324,13 @@ export const TOKENS_CSS = `
     transition: scale var(--ns-dur) var(--ns-ease-out);
     @starting-style { scale: 0.97; }
   }
+  /* Gold heading, like the site's section titles */
   .ns-dialog-title {
     margin: 0 0 var(--ns-space-4);
     font-size: var(--ns-fs-xl);
     font-weight: 700;
-    color: var(--ns-text-strong);
+    letter-spacing: var(--ns-heading-ls);
+    color: var(--ns-accent);
     text-wrap: balance;
     overflow-wrap: anywhere;
   }
