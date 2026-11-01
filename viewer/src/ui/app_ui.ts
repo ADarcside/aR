@@ -9,8 +9,8 @@
  * - Error panel mapping codes (E_MANIFEST, E_ASSET, E_WEBGL, E_SPZ) with lite retry
  * - Permanent "DEV SYNTHETIC SCENE" banner when running dev synthetic scene
  *
- * The loading screen is the one Techfest-styled surface (deep navy, sky blue, condensed type,
- * angled panels); everything else uses the shared dark-glass tokens from tokens.ts.
+ * The loading screen takes its feel from techfest.org (near-black dusk, gold, a symmetric glowing
+ * gate that traces the real download progress); everything else uses the shared tokens from tokens.ts.
  */
 
 import type { AppUI, ViewerErrorCode } from '../types.js';
@@ -74,7 +74,7 @@ export interface AppUIOptions {
 export class VanillaAppUI implements AppUI {
   private readonly _root: HTMLElement;
   private readonly _progressContainer: HTMLElement;
-  private readonly _progressBar: HTMLElement;
+  private readonly _progressBar: SVGElement;
   private readonly _progressTrack: HTMLElement;
   private readonly _progressPct: HTMLElement;
   private readonly _progressStage: HTMLElement;
@@ -248,39 +248,36 @@ export class VanillaAppUI implements AppUI {
     this._progressContainer.id = 'loading-overlay';
     this._progressContainer.className = 'loading-overlay';
     this._progressContainer.innerHTML = `
-      <div class="ld-shapes" aria-hidden="true">
-        <span class="ld-slab ld-slab-a"></span>
-        <span class="ld-slab ld-slab-b"></span>
-        <span class="ld-slab ld-slab-c"></span>
-        <svg class="ld-plan" viewBox="0 0 240 240" fill="none">
-          <path d="M20 20h200v200H20z" stroke="currentColor" stroke-width="3"/>
-          <path d="M20 120h70M150 20v60M150 160v60M90 170h60" stroke="currentColor" stroke-width="3"/>
-          <path class="ld-plan-route" d="M52 196 L52 146 L118 146 L118 96 L188 96 L188 52" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="188" cy="52" r="9" class="ld-plan-goal"/>
-          <circle cx="52" cy="196" r="6" class="ld-plan-start"/>
-        </svg>
-      </div>
-      <div class="ld-panel">
-        <h1 class="ld-room" translate="no"></h1>
-        <p class="ld-kind"></p>
-        <div class="ld-progress">
-          <div class="ld-readout">
-            <span class="ld-pct ns-num">0</span><span class="ld-pct-unit">%</span>
-            <span class="ld-stage" aria-live="polite"></span>
-          </div>
-          <div class="ld-track" role="progressbar" aria-label="Scene download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <div id="progress-bar" class="ld-fill"></div>
-          </div>
+      <div class="ld-sky" aria-hidden="true"></div>
+      <div class="ld-stage-wrap">
+        <div class="ld-gate" role="progressbar" aria-label="Scene download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <svg class="ld-gate-svg" viewBox="0 0 200 200" fill="none" aria-hidden="true" focusable="false">
+            <path class="ld-gate-track" pathLength="100" d="M70 8 H130 L192 70 V130 L130 192 H70 L8 130 V70 Z"/>
+            <path class="ld-gate-fill" pathLength="100" d="M100 8 H130 L192 70 V130 L130 192 H70 L8 130 V70 L70 8 Z"/>
+            <g class="ld-gate-spin">
+              <path class="ld-gate-inner" d="M100 34 L124 58 L166 100 L124 142 L100 166 L76 142 L34 100 L76 58 Z"/>
+              <path class="ld-gate-inner ld-gate-inner-b" d="M100 52 L148 100 L100 148 L52 100 Z"/>
+              <path class="ld-gate-ray" d="M100 20 V60 M100 140 V180 M20 100 H60 M140 100 H180"/>
+            </g>
+            <circle class="ld-gate-core" cx="100" cy="100" r="11"/>
+            <path class="ld-gate-tick" d="M70 8 h-6 M130 8 h6 M70 192 h-6 M130 192 h6 M8 70 v-6 M192 70 v-6 M8 130 v6 M192 130 v6"/>
+          </svg>
+          <span class="ld-pct-wrap"><span class="ld-pct ns-num">0</span><span class="ld-pct-unit">%</span></span>
         </div>
-        <p class="ld-tip"><span class="ld-tip-tag">Tip</span><span class="ld-tip-text"></span></p>
+        <div class="ld-panel">
+          <h1 class="ld-room" translate="no"></h1>
+          <p class="ld-kind"></p>
+          <p class="ld-stage" aria-live="polite"></p>
+          <p class="ld-tip"><span class="ld-tip-tag">Tip</span><span class="ld-tip-text"></span></p>
+        </div>
       </div>
       <p class="ld-credit">Namma Space · Team NoGrass · Techfest IIT Bombay 2026, Round 2</p>
     `;
     const q = (sel: string) => this._progressContainer.querySelector(sel) as HTMLElement;
     this._roomName = q('.ld-room');
     this._roomKind = q('.ld-kind');
-    this._progressBar = q('.ld-fill');
-    this._progressTrack = q('.ld-track');
+    this._progressBar = this._progressContainer.querySelector('.ld-gate-fill') as SVGElement;
+    this._progressTrack = q('.ld-gate');
     this._progressPct = q('.ld-pct');
     this._progressStage = q('.ld-stage');
     this._tipText = q('.ld-tip-text');
@@ -403,7 +400,8 @@ export class VanillaAppUI implements AppUI {
   showProgress(p: number): void {
     const clamped = Math.max(0, Math.min(1.0, p));
     const percent = Math.round(clamped * 100);
-    this._progressBar.style.transform = `scaleX(${clamped})`;
+    // The gate frame has pathLength 100, so the dash offset is the share still to download
+    this._progressBar.style.strokeDashoffset = String(100 - clamped * 100);
     this._progressPct.textContent = String(percent);
     this._progressTrack.setAttribute('aria-valuenow', String(percent));
     const stage = loadingStage(clamped);
@@ -631,184 +629,230 @@ export class VanillaAppUI implements AppUI {
         .volume-box input[type='range'] { width: 72px; }
       }
 
-      /* ---------- Loading screen (Techfest-inspired) ---------- */
+      /* ---------- Loading screen (inspired by techfest.org: dark dusk, gold, a symmetric glowing gate) ---------- */
       .loading-overlay {
-        --ld-navy: #0b1f3a;
-        --ld-navy-deep: #071428;
-        --ld-sky: #8ecdf2;
-        --ld-sky-dim: rgba(142, 205, 242, 0.16);
+        --ld-base: #0a0a0c;
+        --ld-dusk: #2d314a;
+        --ld-plum: #392329;
+        --ld-amber: #e9822e;
+        --ld-sunset: #fabd74;
+        --ld-gold: #ffd700;
+        --ld-gold-soft: #f8d169;
+        --ld-glass: rgba(15, 25, 45, 0.65);
+        --ld-cyan: var(--ns-focus);
+        --ld-text-dim: #d9cbb8;
+        --ld-out: 420ms;
         position: absolute;
         inset: 0;
         z-index: 120;
         display: flex;
         flex-direction: column;
+        align-items: center;
         justify-content: center;
-        padding: max(32px, env(safe-area-inset-top)) max(40px, env(safe-area-inset-right))
-          max(32px, env(safe-area-inset-bottom)) max(40px, env(safe-area-inset-left));
+        padding: max(32px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+          max(64px, calc(env(safe-area-inset-bottom) + 48px)) max(24px, env(safe-area-inset-left));
         overflow: hidden;
         pointer-events: auto;
-        color: #ffffff;
-        background:
-          repeating-linear-gradient(118deg, rgba(142, 205, 242, 0.045) 0 1px, transparent 1px 18px),
-          var(--ld-navy);
-        transition: opacity var(--ns-dur-slow) var(--ns-ease-out), display var(--ns-dur-slow) allow-discrete;
+        color: var(--ns-text-strong);
+        background: var(--ld-base);
+        font-family: var(--ns-font);
+        transition: opacity var(--ld-out) var(--ns-ease-out), display var(--ld-out) allow-discrete;
       }
       .loading-overlay.hidden { opacity: 0; }
-      .ld-shapes { position: absolute; inset: 0; pointer-events: none; }
-      .ld-slab { position: absolute; top: 0; bottom: 0; }
-      .ld-slab-a {
-        right: 0;
-        width: 52%;
-        background: var(--ld-sky-dim);
-        clip-path: polygon(34% 0, 100% 0, 100% 100%, 0 100%);
+      @media (prefers-reduced-motion: reduce) {
+        .loading-overlay { --ld-out: 0ms; }
       }
-      .ld-slab-b {
-        right: 0;
-        width: 30%;
-        background: var(--ld-sky);
-        clip-path: polygon(52% 0, 100% 0, 100% 100%, 16% 100%);
-      }
-      .ld-slab-c {
-        right: 31%;
-        width: 3.2%;
-        background: var(--ld-sky);
-        clip-path: polygon(64% 0, 100% 0, 36% 100%, 0 100%);
-        opacity: 0.55;
-      }
-      .ld-plan {
+
+      /* Dusk sky: a linear horizon (indigo, plum, an amber band, ground) plus fine grain */
+      .ld-sky {
         position: absolute;
-        right: 3%;
-        top: 50%;
-        width: min(19vw, 220px);
-        height: auto;
-        transform: translateY(-50%);
-        color: var(--ld-navy);
+        inset: -4% 0;
+        pointer-events: none;
+        background:
+          linear-gradient(180deg, var(--ld-base) 0%, var(--ld-dusk) 38%, var(--ld-plum) 58%,
+            color-mix(in srgb, var(--ld-amber) 70%, var(--ld-plum)) 68%, var(--ld-plum) 74%, var(--ld-base) 100%);
+        opacity: 0.85;
+        animation: ld-breathe 7s ease-in-out infinite alternate;
       }
-      .ld-plan-route { stroke: var(--ld-navy); stroke-dasharray: 14 10; }
-      .ld-plan-goal { fill: var(--ld-navy); }
-      .ld-plan-start { fill: #ffffff; stroke: var(--ld-navy); stroke-width: 3; }
-      .ld-panel {
+      .ld-sky::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        opacity: 0.09;
+        mix-blend-mode: overlay;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+      }
+      @keyframes ld-breathe {
+        from { opacity: 0.72; transform: translateY(0); }
+        to { opacity: 0.92; transform: translateY(-1.5%); }
+      }
+
+      .ld-stage-wrap {
         position: relative;
-        max-width: min(560px, 58vw);
-        animation: ld-enter var(--ns-dur-slow) var(--ns-ease-out) both;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: clamp(20px, 4vh, 36px);
+        width: 100%;
+        max-width: 560px;
+        transition: scale var(--ld-out) var(--ns-ease-out), filter var(--ld-out) var(--ns-ease-out);
+        animation: ld-enter 600ms var(--ns-ease-out) backwards;
       }
+      .loading-overlay.hidden .ld-stage-wrap { scale: 1.04; filter: blur(6px); }
       @keyframes ld-enter {
-        from { opacity: 0; transform: translateX(-16px); }
+        from { opacity: 0; filter: blur(8px); scale: 0.98; }
       }
-      .ld-room {
-        margin: 0;
-        font-family: var(--ns-font-display);
-        font-stretch: condensed;
-        font-weight: 700;
-        font-size: clamp(64px, 11vw, 148px);
-        line-height: 0.88;
-        letter-spacing: -0.01em;
-        text-transform: uppercase;
-        color: #ffffff;
-        overflow-wrap: anywhere;
-        text-wrap: balance;
+
+      /* Gate: the chamfered outer frame traces round as the download progresses */
+      .ld-gate {
+        position: relative;
+        width: clamp(168px, 26vh, 236px);
+        aspect-ratio: 1;
       }
-      .ld-room.is-long { font-size: clamp(40px, 8vw, 96px); }
-      .ld-kind {
-        margin: 10px 0 0;
-        font-family: var(--ns-font-display);
-        font-stretch: condensed;
-        font-weight: 600;
-        font-size: clamp(18px, 2vw, 24px);
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--ld-sky);
+      .ld-gate-svg { width: 100%; height: 100%; overflow: visible; }
+      .ld-gate-track { stroke: rgba(248, 209, 105, 0.18); stroke-width: 2; }
+      .ld-gate-fill {
+        stroke: var(--ld-gold);
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-dasharray: 100 100;
+        stroke-dashoffset: 100;
+        filter: drop-shadow(0 0 6px rgba(255, 215, 0, 0.55));
+        transition: stroke-dashoffset var(--ns-dur-slow) var(--ns-ease-out);
       }
-      .ld-progress { margin-top: clamp(28px, 6vh, 56px); }
-      .ld-readout {
+      .ld-gate-spin {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: ld-spin 28s linear infinite;
+      }
+      .ld-gate-inner { stroke: rgba(248, 209, 105, 0.45); stroke-width: 1.5; }
+      .ld-gate-inner-b { stroke: rgba(233, 130, 46, 0.55); }
+      .ld-gate-ray { stroke: rgba(250, 189, 116, 0.35); stroke-width: 1; stroke-dasharray: 2 4; }
+      .ld-gate-core {
+        fill: var(--ld-gold-soft);
+        filter: drop-shadow(0 0 10px rgba(233, 130, 46, 0.9)) drop-shadow(0 0 22px rgba(255, 215, 0, 0.45));
+        opacity: 0.9;
+      }
+      .ld-gate-tick { stroke: var(--ld-cyan); stroke-width: 2; stroke-linecap: round; }
+      @keyframes ld-spin { to { rotate: 360deg; } }
+      .ld-pct-wrap {
+        position: absolute;
+        left: 50%;
+        bottom: -6px;
+        translate: -50% 100%;
         display: flex;
         align-items: baseline;
         gap: 2px;
-        margin-bottom: 10px;
       }
       .ld-pct {
-        font-family: var(--ns-font-display);
-        font-stretch: condensed;
+        font-size: 30px;
         font-weight: 700;
-        font-size: 44px;
         line-height: 1;
+        letter-spacing: -0.02em;
+        color: var(--ld-gold);
         min-width: 2ch;
-        color: #ffffff;
+        text-align: right;
       }
-      .ld-pct-unit {
-        font-family: var(--ns-font-display);
+      .ld-pct-unit { font-size: 15px; font-weight: 700; color: var(--ld-gold-soft); }
+
+      /* Glass panel with chamfered corners and cyan corner ticks */
+      .ld-panel {
+        position: relative;
+        width: 100%;
+        margin-top: 28px;
+        padding: 22px 28px 20px;
+        text-align: center;
+        /* Corner gradients draw the gold edge along each 14 px chamfer (the inset shadow does the straight edges) */
+        --ld-edge: rgba(248, 209, 105, 0.35);
+        background:
+          linear-gradient(to bottom right, transparent calc(50% - 1px), var(--ld-edge) 50%, transparent calc(50% + 1px)) top left / 14px 14px no-repeat,
+          linear-gradient(to bottom left, transparent calc(50% - 1px), var(--ld-edge) 50%, transparent calc(50% + 1px)) top right / 14px 14px no-repeat,
+          linear-gradient(to bottom left, transparent calc(50% - 1px), var(--ld-edge) 50%, transparent calc(50% + 1px)) bottom left / 14px 14px no-repeat,
+          linear-gradient(to bottom right, transparent calc(50% - 1px), var(--ld-edge) 50%, transparent calc(50% + 1px)) bottom right / 14px 14px no-repeat,
+          var(--ld-glass);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px),
+          calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+        box-shadow: inset 0 0 0 1px var(--ld-edge);
+      }
+      .ld-panel::before, .ld-panel::after {
+        content: "";
+        position: absolute;
+        width: 18px;
+        height: 2px;
+        background: var(--ld-cyan);
+        top: 7px;
+      }
+      .ld-panel::before { left: 14px; }
+      .ld-panel::after { right: 14px; }
+      .ld-room {
+        margin: 0;
+        font-size: clamp(34px, 6vw, 56px);
         font-weight: 700;
-        font-size: 22px;
-        color: var(--ld-sky);
+        line-height: 1;
+        letter-spacing: -0.01em;
+        color: var(--ns-text-strong);
+        text-shadow: 0 0 24px rgba(233, 130, 46, 0.35);
+        overflow-wrap: anywhere;
+        text-wrap: balance;
+      }
+      .ld-room.is-long { font-size: clamp(26px, 5vw, 40px); }
+      .ld-kind {
+        margin: 10px 0 0;
+        font-size: var(--ns-fs-sm);
+        font-weight: 700;
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+        color: var(--ld-gold);
       }
       .ld-stage {
-        margin-left: var(--ns-space-3);
+        margin: 16px 0 0;
         font-size: var(--ns-fs-md);
-        color: #c9e6f8;
-      }
-      .ld-track {
-        position: relative;
-        height: 14px;
-        background: rgba(142, 205, 242, 0.18);
-        clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-        overflow: hidden;
-      }
-      .ld-fill {
-        position: absolute;
-        inset: 0;
-        background: var(--ld-sky);
-        transform: scaleX(0);
-        transform-origin: left center;
-        transition: transform var(--ns-dur-slow) var(--ns-ease-out);
+        color: var(--ld-text-dim);
       }
       .ld-tip {
         display: flex;
         align-items: center;
-        gap: var(--ns-space-3);
-        margin: var(--ns-space-5) 0 0;
-        min-height: 28px;
-        font-size: var(--ns-fs-lg);
-        color: #ffffff;
+        justify-content: center;
+        gap: 10px;
+        margin: 14px 0 0;
+        padding-top: 14px;
+        border-top: 1px solid rgba(248, 209, 105, 0.16);
+        min-height: 24px;
+        font-size: var(--ns-fs-md);
+        color: var(--ns-text);
       }
       .ld-tip-tag {
         flex: none;
-        padding: 4px 14px 4px 10px;
-        background: var(--ld-sky);
-        color: var(--ld-navy);
-        font-family: var(--ns-font-display);
-        font-stretch: condensed;
+        font-size: var(--ns-fs-xs);
         font-weight: 700;
-        font-size: var(--ns-fs-sm);
-        letter-spacing: 0.1em;
+        letter-spacing: 0.24em;
         text-transform: uppercase;
-        clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+        color: var(--ld-cyan);
       }
       .ld-tip-text { transition: opacity var(--ns-dur-fast) ease; }
       .ld-tip-text.is-swapping { opacity: 0; }
       .ld-credit {
         position: absolute;
-        left: max(40px, env(safe-area-inset-left));
-        bottom: max(24px, env(safe-area-inset-bottom));
+        left: 0;
+        right: 0;
+        bottom: max(22px, env(safe-area-inset-bottom));
         margin: 0;
-        max-width: 60%;
-        font-size: var(--ns-fs-sm);
+        padding: 0 20px;
+        text-align: center;
+        font-size: var(--ns-fs-xs);
         font-weight: 600;
-        letter-spacing: 0.04em;
-        color: rgba(201, 230, 248, 0.86);
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: rgba(217, 203, 184, 0.78);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ld-sky, .ld-gate-spin, .ld-stage-wrap { animation: none; }
       }
       @media (max-width: 760px) {
-        .loading-overlay {
-          justify-content: flex-end;
-          padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
-            max(72px, calc(env(safe-area-inset-bottom) + 56px)) max(20px, env(safe-area-inset-left));
-        }
-        .ld-slab { top: 0; bottom: auto; left: 0; right: 0; width: auto; }
-        .ld-slab-a { height: 50%; clip-path: polygon(0 0, 100% 0, 100% 72%, 0 100%); }
-        .ld-slab-b { height: 34%; clip-path: polygon(0 0, 100% 0, 100% 58%, 0 100%); }
-        .ld-slab-c { top: 35%; height: 8px; right: 0; width: auto; clip-path: polygon(0 100%, 100% 0, 100% 40%, 0 100%); }
-        .ld-plan { top: 6%; right: 50%; width: min(42vw, 180px); transform: translateX(50%); }
-        .ld-panel { max-width: none; }
-        .ld-credit { left: max(20px, env(safe-area-inset-left)); right: max(20px, env(safe-area-inset-right)); max-width: none; }
+        .ld-panel { padding: 18px 18px 16px; }
+        .ld-credit { letter-spacing: 0.1em; line-height: 1.6; }
       }
 
       /* ---------- Error panel ---------- */

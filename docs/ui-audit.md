@@ -89,3 +89,19 @@ Still open:
 - Everything was checked on the synthetic test room, not on K-720.
 
 After the fixes, Impeccable's detector reports 0 findings on the rendered page. It first flagged a radial-gradient glow on the new loading screen, which was removed.
+
+## Loading screen reference (techfest.org)
+
+I looked at techfest.org on 1 Nov 2026 with Playwright CLI and GPU Chrome, at 1440x900 and 390x844 (intro frames at 0.3, 1.2 and 2.5 s, the hero, and three scroll positions). Colours marked *computed* come from the page's computed styles. The rest are 5x5 px averages sampled from the screenshots.
+
+- **Dark, cinematic base.** The page background is near-black `#0a0a0c` (computed). Full-bleed video backdrops in dusk tones sit over it: indigo `#2d314a` at the top, plum haze `#392329`, and a warm sunset `#fabd74` near the horizon. The hero video is heavily depth-of-field blurred, so the UI stays readable.
+- **The intro is a symmetric, glowing kaleidoscope.** Mirrored mechanical shapes in amber `#e9822e` and gold glow `#c5972d` around a bright core resolve into the hero. The motion is slow and atmospheric, not snappy.
+- **Gold is the accent.** Section headings and the primary "Join now" pill are gold `#ffd700` (computed), with dark `#0a0a0c` text on the pill. Card frames are a softer metallic gold, about `#f8d169`, with a faint glow.
+- **Chamfered sci-fi frames.** Cards and the top nav use clipped 45° corners, notched metal borders and small cyan corner lights. That cyan was too small to sample cleanly, so I matched it to our `#7dd3fc` focus colour.
+- **Glass rails.** The side navigation and the Sign in button are translucent navy `rgba(15, 25, 45, 0.65)` (computed button background) with blur and a thin light border.
+- **Type.** Space Grotesk (computed), a geometric grotesque. Headings are bold 700 with a small positive tracking (0.8 px). Nav labels and the "SCROLL" cue are uppercase with wide letter-spacing.
+- **Motion on scroll.** Cards fade in from blurred and transparent to sharp, and a thin vertical line under "SCROLL" invites you down.
+
+**What the loading screen takes from this:** the near-black dusk with a linear amber horizon (no radial glow), gold for the progress and accents, a symmetric inline-SVG "gate" whose chamfered frame traces the measured download, a chamfered glass panel with cyan corner ticks, wide-tracked caps labels, and a blur-and-fade dissolve into the 3D view.
+
+**What it doesn't use:** Techfest's logo, wordmark, mascot, images, video, font files or code. Nothing is loaded from techfest.org. The type is the system sans (`--ns-font`), because Space Grotesk would need a font download.
