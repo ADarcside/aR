@@ -87,6 +87,7 @@ async function bootstrap() {
   const ui = new VanillaAppUI({
     isDevScene,
     isTagMode,
+    sceneId: sceneParam,
     initialMode: 'Ghost',
     onReset: () => {
       movementController?.reset();
