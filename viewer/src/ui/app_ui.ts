@@ -604,24 +604,6 @@ export class VanillaAppUI implements AppUI {
         cursor: pointer;
       }
 
-      /* Shared buttons (help, error) */
-      .ns-btn {
-        min-height: var(--ns-target);
-        padding: 0 var(--ns-space-4);
-        border-radius: var(--ns-radius-sm);
-        border: 1px solid var(--ns-border-strong);
-        background: var(--ns-surface-hover);
-        color: var(--ns-text);
-        font-size: var(--ns-fs-md);
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .ns-btn-primary { background: var(--ns-primary); border-color: transparent; color: #ffffff; }
-      @media (hover: hover) and (pointer: fine) {
-        .ns-btn:hover { background: rgba(255, 255, 255, 0.16); }
-        .ns-btn-primary:hover { background: var(--ns-primary-hover); }
-      }
-
       /* Narrow desktop and tablet: action buttons go icon-only so search and HUD fit one row */
       @media (max-width: 1100px) {
         .hud-label { display: none; }
@@ -640,7 +622,9 @@ export class VanillaAppUI implements AppUI {
           gap: 6px;
         }
         .hud-top-right::-webkit-scrollbar { display: none; }
-        .hud-group, .hud-tag-badge { flex: none; }
+        .hud-group { flex: none; }
+        /* Tag mode is shown in the Places sheet header on phones, so the HUD row keeps Map and Help */
+        .hud-tag-badge { display: none; }
         .hud-label, .hud-chip-btn .hud-chip-k { display: none; }
         .hud-button { padding: 0; width: var(--ns-target); justify-content: center; }
         .hud-chip { padding: 0 8px; }
@@ -866,7 +850,7 @@ export class VanillaAppUI implements AppUI {
       .help-overlay {
         position: absolute;
         inset: 0;
-        background: rgba(2, 6, 23, 0.72);
+        background: var(--ns-scrim);
         display: flex;
         align-items: center;
         justify-content: center;

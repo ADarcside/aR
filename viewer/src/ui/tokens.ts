@@ -42,6 +42,8 @@ export const TOKENS_CSS = `
     --ns-border: rgba(255, 255, 255, 0.14);
     --ns-border-strong: rgba(255, 255, 255, 0.26);
     --ns-text: #f1f5f9;
+    --ns-text-strong: #ffffff;
+    --ns-on-fill: #ffffff;
     --ns-text-muted: #b4c0d0;
     --ns-text-subtle: #94a3b8;
     --ns-accent: #38bdf8;
@@ -53,7 +55,21 @@ export const TOKENS_CSS = `
     --ns-danger: #dc2626;
     --ns-danger-hover: #b91c1c;
     --ns-danger-text: #fca5a5;
+    --ns-danger-soft: rgba(239, 68, 68, 0.16);
+    --ns-danger-soft-hover: rgba(239, 68, 68, 0.3);
+    --ns-danger-border: rgba(239, 68, 68, 0.5);
     --ns-warn: #c2410c;
+    --ns-warn-soft: rgba(234, 88, 12, 0.16);
+    --ns-warn-border: #ea580c;
+    --ns-warn-text: #fdba74;
+    --ns-row: rgba(37, 50, 72, 0.5);
+    --ns-row-hover: rgba(37, 50, 72, 0.85);
+    --ns-row-border: rgba(255, 255, 255, 0.08);
+    --ns-surface-hover-strong: rgba(255, 255, 255, 0.16);
+    --ns-input: rgba(2, 6, 23, 0.6);
+    --ns-input-solid: #0f172a;
+    --ns-accent-ring: rgba(56, 189, 248, 0.25);
+    --ns-scrim: rgba(2, 6, 23, 0.72);
     --ns-focus: #7dd3fc;
     --ns-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
     --ns-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -118,7 +134,121 @@ export const TOKENS_CSS = `
   @media (pointer: coarse) {
     .ns-kbd { display: none; }
   }
+
+  /* Buttons (help, error, tag mode) */
+  .ns-btn {
+    min-height: var(--ns-target);
+    padding: 0 var(--ns-space-4);
+    border-radius: var(--ns-radius-sm);
+    border: 1px solid var(--ns-border-strong);
+    background: var(--ns-surface-hover);
+    color: var(--ns-text);
+    font-size: var(--ns-fs-md);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .ns-btn-primary { background: var(--ns-primary); border-color: transparent; color: var(--ns-on-fill); }
+  .ns-btn-danger { background: var(--ns-danger); border-color: transparent; color: var(--ns-on-fill); }
+  .ns-btn-danger-soft { background: var(--ns-danger-soft); border-color: var(--ns-danger-border); color: var(--ns-danger-text); }
+  @media (hover: hover) and (pointer: fine) {
+    .ns-btn:hover { background: var(--ns-surface-hover-strong); }
+    .ns-btn-primary:hover { background: var(--ns-primary-hover); }
+    .ns-btn-danger:hover { background: var(--ns-danger-hover); }
+    .ns-btn-danger-soft:hover { background: var(--ns-danger-soft-hover); }
+  }
+
+  /* Text inputs and selects: same focus treatment as the search box */
+  .ns-input {
+    min-height: var(--ns-target);
+    width: 100%;
+    background: var(--ns-input);
+    border: 1px solid var(--ns-border-strong);
+    color: var(--ns-text-strong);
+    padding: 0 10px;
+    border-radius: var(--ns-radius-sm);
+    font-size: var(--ns-fs-md);
+    outline: none;
+    transition: border-color var(--ns-dur-fast) ease, box-shadow var(--ns-dur-fast) ease;
+  }
+  .ns-input::placeholder { color: var(--ns-text-subtle); }
+  .ns-input option { background: var(--ns-input-solid); color: var(--ns-text-strong); }
+  .ns-ui .ns-input:focus-visible {
+    outline: none;
+    border-color: var(--ns-accent);
+    box-shadow: 0 0 0 3px var(--ns-accent-ring);
+  }
+  /* 16 px stops iOS Safari zooming into a focused field */
+  @media (max-width: 760px), (pointer: coarse) {
+    .ns-input { font-size: 16px; }
+  }
+
+  /* Modal dialogs (help, tag form, tag confirm) */
+  .ns-scrim {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--ns-edge);
+    background: var(--ns-scrim);
+    pointer-events: auto;
+    overscroll-behavior: contain;
+    transition: opacity var(--ns-dur) var(--ns-ease-out), display var(--ns-dur) allow-discrete;
+    @starting-style { opacity: 0; }
+  }
+  .ns-scrim.hidden { opacity: 0; transition-duration: var(--ns-dur-fast); }
+  .ns-dialog {
+    width: 100%;
+    max-width: 400px;
+    max-height: 100%;
+    overflow-y: auto;
+    background: var(--ns-surface-strong);
+    border: 1px solid var(--ns-border);
+    border-radius: var(--ns-radius-lg);
+    padding: var(--ns-space-5);
+    box-shadow: var(--ns-shadow);
+    transition: scale var(--ns-dur) var(--ns-ease-out);
+    @starting-style { scale: 0.97; }
+  }
+  .ns-dialog-title {
+    margin: 0 0 var(--ns-space-4);
+    font-size: var(--ns-fs-xl);
+    font-weight: 700;
+    color: var(--ns-text-strong);
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .ns-dialog-text {
+    margin: calc(-1 * var(--ns-space-2)) 0 var(--ns-space-4);
+    font-size: var(--ns-fs-md);
+    line-height: 1.45;
+    color: var(--ns-text-muted);
+  }
+  .ns-dialog-actions {
+    display: flex;
+    gap: var(--ns-space-2);
+    margin-top: var(--ns-space-2);
+  }
+  .ns-dialog-actions .ns-btn { flex: 1; }
 `;
+
+/** Keeps Tab and Shift+Tab inside an open dialog. Call from the dialog's keydown handler. */
+export function trapTab(container: HTMLElement, e: KeyboardEvent): void {
+  if (e.key !== 'Tab') return;
+  const focusables = Array.from(
+    container.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')
+  ).filter(el => !el.hasAttribute('disabled') && el.offsetParent !== null);
+  if (focusables.length === 0) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
 
 /** Injects the shared token sheet once. Safe to call from every UI constructor. */
 export function ensureTokens(): void {
