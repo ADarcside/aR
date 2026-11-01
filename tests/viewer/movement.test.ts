@@ -477,4 +477,103 @@ describe('Walk mode jump', () => {
     run(c, 30);
     expect(Math.abs(c.cameraOffset.y)).toBeLessThan(1e-3);
   });
+
+  describe('lookAt smooth transition', () => {
+    it('eases yaw and pitch to face target, taking shortest direction across ±π', () => {
+      const c = new FirstPersonMovementController({
+        startPose: { x: 0, z: 0, yaw_deg: 175 }, // yaw ≈ +3.054 rad
+        eyeHeightM: 1.5,
+        collision: new GhostCollisionProvider({ minX: -5, maxX: 5, minZ: -5, maxZ: 5 }),
+      });
+
+      // Target is at (-0.1, 1.5, 1.0) -> in +Z direction, slightly -X
+      // Direction: dx = -0.1, dz = 1.0. targetYaw = atan2(0.1, -1.0) ≈ -3.042 rad
+      // Starting from +3.054 rad to -3.042 rad across ±π is a jump of ~0.186 rad,
+      // NOT the long way round (~6.1 rad).
+      const target = { x: -0.1, y: 1.5, z: 1.0 };
+      const durationS = 0.6;
+      c.lookAt(target.x, target.y, target.z, durationS);
+
+      const startYaw = c.pose.yaw;
+      expect(startYaw).toBeCloseTo((175 * Math.PI) / 180, 2);
+
+      // Midpoint: t = 0.3s
+      for (let i = 0; i < 6; i++) {
+        c.update(0.05); // 0.3s total
+      }
+
+      // Easing should be halfway at midpoint
+      const midYaw = c.pose.yaw;
+      // Should have moved towards π boundary (increasing above 3.054 or wrapping), NOT decreasing towards 0
+      expect(Math.abs(midYaw)).toBeGreaterThan(3.0);
+
+      // Finish duration: another 0.3s (0.6s total)
+      for (let i = 0; i < 6; i++) {
+        c.update(0.05);
+      }
+
+      // After duration, yaw is within 0.01 rad of the target
+      const expectedTargetYaw = Math.atan2(-(-0.1), -1.0);
+      let diff = Math.abs(c.pose.yaw - expectedTargetYaw);
+      if (diff > Math.PI) diff = 2 * Math.PI - diff;
+      expect(diff).toBeLessThan(0.01);
+
+      // Pitch should be 0 since target y == eyeHeight
+      expect(c.pose.pitch).toBeCloseTo(0, 2);
+
+      // Position should be completely unchanged
+      expect(c.pose.x).toBe(0);
+      expect(c.pose.y).toBe(1.5);
+      expect(c.pose.z).toBe(0);
+    });
+
+    it('cancels lookAt when user moves mouse', () => {
+      const c = new FirstPersonMovementController({
+        startPose: { x: 0, z: 0, yaw_deg: 0 },
+        eyeHeightM: 1.5,
+        collision: new GhostCollisionProvider({ minX: -5, maxX: 5, minZ: -5, maxZ: 5 }),
+      });
+
+      c.lookAt(5, 1.5, 0, 1.0); // Target at 90 deg
+      c.update(0.1);
+      const yawBefore = c.pose.yaw;
+
+      // Mouse look cancels transition
+      c.handleMouseMove(10, 0);
+      c.update(0.5);
+
+      // Since transition was canceled, yaw should only have changed by mouse look, not continued lookAt
+      const expectedYaw = yawBefore - 10 * 0.002;
+      expect(c.pose.yaw).toBeCloseTo(expectedYaw, 3);
+    });
+
+    it('auto-walk steps along path points and stops on WASD key', () => {
+      const c = new FirstPersonMovementController({
+        startPose: { x: 0, z: 0, yaw_deg: 0 },
+        eyeHeightM: 1.5,
+        collision: new GhostCollisionProvider({ minX: -5, maxX: 5, minZ: -5, maxZ: 5 }),
+      });
+
+      const path = [
+        { x: 0, z: 0 },
+        { x: 0, z: -1.0 },
+        { x: 0, z: -2.0 },
+      ];
+
+      let arrived = false;
+      let canceled = false;
+      c.startAutoWalk(path, () => { arrived = true; }, () => { canceled = true; });
+      expect(c.isAutoWalking).toBe(true);
+
+      // Step forward along path
+      c.update(0.05);
+      expect(c.pose.z).toBeLessThan(0); // Moved forward towards -Z
+
+      // Pressing KeyS cancels auto-walk
+      c.handleKeyDown('KeyS');
+      expect(c.isAutoWalking).toBe(false);
+      expect(canceled).toBe(true);
+      expect(arrived).toBe(false);
+    });
+  });
 });
