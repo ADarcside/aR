@@ -109,8 +109,13 @@ export class RouteView {
   private _highlightId: string | null = null;
   private readonly _labelContainer: HTMLElement;
   private readonly _labelElements = new Map<string, HTMLElement>();
+  private readonly _pickCallbacks: ((poi: POI) => void)[] = [];
 
   private _pulseTime = 0;
+  private _fullPoints: Point2[] | null = null;
+  private _isGrowing = false;
+  private _growElapsed = 0;
+  private readonly _growDuration = 0.5;
 
   constructor(scene: THREE.Scene, container?: HTMLElement) {
     this._scene = scene;
@@ -135,6 +140,10 @@ export class RouteView {
     this._injectStyles();
   }
 
+  onPick(cb: (poi: POI) => void): void {
+    this._pickCallbacks.push(cb);
+  }
+
   setPois(pois: POI[]): void {
     this._pois = pois;
     this._labelElements.forEach(el => el.remove());
@@ -145,6 +154,16 @@ export class RouteView {
       pill.className = 'namma-poi-pill';
       pill.textContent = poi.name;
       pill.dataset.poiId = poi.poi_id;
+
+      // Click/tap to open POI card (only active when pointer is unlocked)
+      pill.addEventListener('click', (e: MouseEvent) => {
+        if (document.pointerLockElement) return;
+        e.stopPropagation();
+        for (const cb of this._pickCallbacks) {
+          cb(poi);
+        }
+      });
+
       this._labelContainer.appendChild(pill);
       this._labelElements.set(poi.poi_id, pill);
     }
@@ -161,32 +180,62 @@ export class RouteView {
     }
   }
 
-  setPath(points: Point2[] | null): void {
-    // 1. Dispose previous ribbon
+  setPath(points: Point2[] | null, animate = true): void {
+    this._clearMeshes();
+
+    if (!points || points.length < 2) {
+      this._fullPoints = null;
+      this._isGrowing = false;
+      return;
+    }
+
+    this._fullPoints = points;
+    if (animate) {
+      this._isGrowing = true;
+      this._growElapsed = 0;
+      const initial = this._interpolatePathFraction(points, 0.02);
+      this._rebuildRibbonMesh(initial);
+    } else {
+      this._isGrowing = false;
+      this._rebuildRibbonMesh(points);
+      this._buildGoalRing(points[points.length - 1]);
+    }
+  }
+
+  private _clearMeshes(): void {
     if (this._ribbonMesh) {
       this._scene.remove(this._ribbonMesh);
       this._ribbonMesh.geometry.dispose();
       this._ribbonMesh = null;
     }
-
-    // 2. Dispose previous goal ring
     if (this._ringMesh) {
       this._scene.remove(this._ringMesh);
       this._ringMesh.geometry.dispose();
       (this._ringMesh.material as THREE.Material).dispose();
       this._ringMesh = null;
     }
+  }
 
-    if (!points || points.length < 2) return;
-
-    // 3. Build ribbon geometry (0.12 m wide at y = 0.03 m with round joins)
+  private _rebuildRibbonMesh(points: Point2[]): void {
+    if (this._ribbonMesh) {
+      this._scene.remove(this._ribbonMesh);
+      this._ribbonMesh.geometry.dispose();
+      this._ribbonMesh = null;
+    }
+    if (points.length < 2) return;
     const ribbonGeo = this._buildRibbonGeometry(points, 0.12, 0.03);
     this._ribbonMesh = new THREE.Mesh(ribbonGeo, this._ribbonMat);
     this._ribbonMesh.renderOrder = 10;
     this._scene.add(this._ribbonMesh);
+  }
 
-    // 4. Build pulsing ring at destination (0.35 m radius at y = 0.03 m)
-    const goal = points[points.length - 1];
+  private _buildGoalRing(goal: Point2): void {
+    if (this._ringMesh) {
+      this._scene.remove(this._ringMesh);
+      this._ringMesh.geometry.dispose();
+      (this._ringMesh.material as THREE.Material).dispose();
+      this._ringMesh = null;
+    }
     const ringGeo = new THREE.RingGeometry(0.27, 0.35, 32);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
@@ -203,11 +252,69 @@ export class RouteView {
     this._scene.add(this._ringMesh);
   }
 
+  private _interpolatePathFraction(points: Point2[], fraction: number): Point2[] {
+    if (points.length < 2) return [...points];
+    if (fraction <= 0) {
+      return [
+        points[0],
+        {
+          x: points[0].x + 0.001 * (points[1].x - points[0].x),
+          z: points[0].z + 0.001 * (points[1].z - points[0].z),
+        },
+      ];
+    }
+    if (fraction >= 1) return [...points];
+
+    let totalLen = 0;
+    for (let i = 1; i < points.length; i++) {
+      totalLen += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+    }
+    const targetDist = fraction * totalLen;
+
+    const result: Point2[] = [points[0]];
+    let accum = 0;
+
+    for (let i = 1; i < points.length; i++) {
+      const p0 = points[i - 1];
+      const p1 = points[i];
+      const segLen = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+
+      if (accum + segLen >= targetDist) {
+        const remain = targetDist - accum;
+        const t = segLen > 1e-6 ? remain / segLen : 0;
+        result.push({
+          x: p0.x + (p1.x - p0.x) * t,
+          z: p0.z + (p1.z - p0.z) * t,
+        });
+        break;
+      } else {
+        result.push(p1);
+        accum += segLen;
+      }
+    }
+    if (result.length < 2 && points.length >= 2) {
+      result.push(points[1]);
+    }
+    return result;
+  }
+
   update(camera: THREE.Camera, dtS: number): void {
     camera.updateMatrixWorld();
 
-    // Animate path dashes towards goal
-    if (this._ribbonMesh) {
+    // Growing animation or dash scrolling
+    if (this._isGrowing && this._fullPoints) {
+      this._growElapsed += dtS;
+      const progress = Math.min(1.0, this._growElapsed / this._growDuration);
+      const easedProgress = 0.5 * (1 - Math.cos(Math.PI * progress));
+      const subPoints = this._interpolatePathFraction(this._fullPoints, Math.max(0.01, easedProgress));
+      this._rebuildRibbonMesh(subPoints);
+
+      if (progress >= 1.0) {
+        this._isGrowing = false;
+        this._buildGoalRing(this._fullPoints[this._fullPoints.length - 1]);
+      }
+    } else if (this._ribbonMesh) {
+      // Animate path dashes towards goal
       this._texture.offset.y -= 1.4 * dtS;
     }
 
@@ -365,8 +472,16 @@ export class RouteView {
         white-space: nowrap;
         letter-spacing: 0.2px;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-        transition: opacity 0.15s ease-out;
+        transition: opacity 0.15s ease-out, background 0.15s, border-color 0.15s, transform 0.15s;
         display: none;
+        pointer-events: auto;
+        cursor: pointer;
+        user-select: none;
+      }
+      .namma-poi-pill:hover {
+        background: rgba(30, 41, 59, 0.95);
+        border-color: rgba(56, 189, 248, 0.85);
+        transform: translate(-50%, -50%) scale(1.05);
       }
       .namma-poi-pill.highlight {
         background: rgba(14, 116, 144, 0.95);

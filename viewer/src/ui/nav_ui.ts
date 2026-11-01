@@ -28,7 +28,20 @@ export class NavUI {
 
   private readonly _routeCard: HTMLElement;
   private readonly _routeContent: HTMLElement;
+  private readonly _routeWalkBtn: HTMLButtonElement;
   private readonly _routeClearBtn: HTMLButtonElement;
+
+  private readonly _poiCard: HTMLElement;
+  private readonly _poiCardTitle: HTMLElement;
+  private readonly _poiCardCategory: HTMLElement;
+  private readonly _poiCardDist: HTMLElement;
+  private readonly _poiCardDesc: HTMLElement;
+  private readonly _poiCardAliases: HTMLElement;
+  private readonly _poiCardCloseBtn: HTMLButtonElement;
+  private readonly _poiCardNavBtn: HTMLButtonElement;
+  private readonly _poiCardLookBtn: HTMLButtonElement;
+  private _currentPoiCardItem: POI | null = null;
+  private _isAutoWalking = false;
 
   private _pois: POI[] = [];
   private _currentHits: SearchHit[] = [];
@@ -37,6 +50,9 @@ export class NavUI {
 
   private readonly _pickCallbacks: ((poi: POI) => void)[] = [];
   private readonly _clearCallbacks: (() => void)[] = [];
+  private readonly _navigateCallbacks: ((poi: POI) => void)[] = [];
+  private readonly _lookCallbacks: ((poi: POI) => void)[] = [];
+  private readonly _toggleAutoWalkCallbacks: (() => void)[] = [];
 
   constructor(options: NavUIOptions = {}) {
     const parent = options.container ?? document.body;
@@ -89,14 +105,77 @@ export class NavUI {
     this._routeContent = document.createElement('div');
     this._routeContent.className = 'nav-route-content';
 
+    this._routeWalkBtn = document.createElement('button');
+    this._routeWalkBtn.className = 'nav-route-walk-btn';
+    this._routeWalkBtn.title = 'Auto-walk along this path (1.4 m/s)';
+    this._routeWalkBtn.textContent = 'Take me there';
+
     this._routeClearBtn = document.createElement('button');
     this._routeClearBtn.className = 'nav-route-clear-btn';
     this._routeClearBtn.setAttribute('aria-label', 'Clear route');
     this._routeClearBtn.title = 'Clear route';
     this._routeClearBtn.textContent = '✕';
 
-    this._routeCard.append(this._routeContent, this._routeClearBtn);
+    this._routeCard.append(this._routeContent, this._routeWalkBtn, this._routeClearBtn);
     this._root.appendChild(this._routeCard);
+
+    // 3. POI Info Card (bottom-left)
+    this._poiCard = document.createElement('div');
+    this._poiCard.className = 'nav-poi-card hidden';
+    this._poiCard.setAttribute('role', 'region');
+    this._poiCard.setAttribute('aria-label', 'Place details');
+
+    const cardHeader = document.createElement('div');
+    cardHeader.className = 'nav-poi-card-header';
+
+    this._poiCardTitle = document.createElement('span');
+    this._poiCardTitle.className = 'nav-poi-card-title';
+
+    this._poiCardCloseBtn = document.createElement('button');
+    this._poiCardCloseBtn.className = 'nav-poi-card-close';
+    this._poiCardCloseBtn.setAttribute('aria-label', 'Close card');
+    this._poiCardCloseBtn.textContent = '✕';
+
+    cardHeader.append(this._poiCardTitle, this._poiCardCloseBtn);
+
+    const metaRow = document.createElement('div');
+    metaRow.className = 'nav-poi-card-meta';
+
+    this._poiCardCategory = document.createElement('span');
+    this._poiCardCategory.className = 'nav-poi-card-cat';
+
+    this._poiCardDist = document.createElement('span');
+    this._poiCardDist.className = 'nav-poi-card-dist';
+
+    metaRow.append(this._poiCardCategory, this._poiCardDist);
+
+    this._poiCardDesc = document.createElement('div');
+    this._poiCardDesc.className = 'nav-poi-card-desc hidden';
+
+    this._poiCardAliases = document.createElement('div');
+    this._poiCardAliases.className = 'nav-poi-card-aliases hidden';
+
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'nav-poi-card-actions';
+
+    this._poiCardNavBtn = document.createElement('button');
+    this._poiCardNavBtn.className = 'nav-poi-btn primary';
+    this._poiCardNavBtn.textContent = 'Navigate';
+
+    this._poiCardLookBtn = document.createElement('button');
+    this._poiCardLookBtn.className = 'nav-poi-btn secondary';
+    this._poiCardLookBtn.textContent = 'Look';
+
+    actionsRow.append(this._poiCardNavBtn, this._poiCardLookBtn);
+
+    this._poiCard.append(
+      cardHeader,
+      metaRow,
+      this._poiCardDesc,
+      this._poiCardAliases,
+      actionsRow
+    );
+    this._root.appendChild(this._poiCard);
 
     this._injectStyles();
     parent.appendChild(this._root);
@@ -117,6 +196,70 @@ export class NavUI {
 
   onClear(cb: () => void): void {
     this._clearCallbacks.push(cb);
+  }
+
+  onNavigate(cb: (poi: POI) => void): void {
+    this._navigateCallbacks.push(cb);
+  }
+
+  onLook(cb: (poi: POI) => void): void {
+    this._lookCallbacks.push(cb);
+  }
+
+  onToggleAutoWalk(cb: () => void): void {
+    this._toggleAutoWalkCallbacks.push(cb);
+  }
+
+  get isAutoWalking(): boolean {
+    return this._isAutoWalking;
+  }
+
+  setAutoWalking(walking: boolean): void {
+    this._isAutoWalking = walking;
+    if (walking) {
+      this._routeWalkBtn.textContent = 'Stop';
+      this._routeWalkBtn.classList.add('walking');
+    } else {
+      this._routeWalkBtn.textContent = 'Take me there';
+      this._routeWalkBtn.classList.remove('walking');
+    }
+  }
+
+  showPoiCard(poi: POI, distanceM: number | null): void {
+    this._currentPoiCardItem = poi;
+    this._poiCardTitle.textContent = poi.name;
+    this._poiCardCategory.textContent = poi.category || 'other';
+
+    if (distanceM !== null) {
+      this._poiCardDist.textContent = `${distanceM.toFixed(1)} m`;
+    } else {
+      this._poiCardDist.textContent = 'not reachable';
+    }
+
+    if (poi.description && poi.description.trim()) {
+      this._poiCardDesc.textContent = poi.description;
+      this._poiCardDesc.classList.remove('hidden');
+    } else {
+      this._poiCardDesc.classList.add('hidden');
+    }
+
+    if (poi.aliases && poi.aliases.length > 0) {
+      this._poiCardAliases.textContent = `Aliases: ${poi.aliases.join(', ')}`;
+      this._poiCardAliases.classList.remove('hidden');
+    } else {
+      this._poiCardAliases.classList.add('hidden');
+    }
+
+    this._poiCard.classList.remove('hidden');
+  }
+
+  hidePoiCard(): void {
+    this._poiCard.classList.add('hidden');
+    this._currentPoiCardItem = null;
+  }
+
+  isPoiCardOpen(): boolean {
+    return !this._poiCard.classList.contains('hidden');
   }
 
   setRoute(name: string, metres: number | null, suffix = ''): void {
@@ -261,6 +404,39 @@ export class NavUI {
     this._routeClearBtn.addEventListener('click', () => {
       this.clearRoute();
       this._clearCallbacks.forEach(cb => cb());
+    });
+
+    // POI Card actions
+    this._poiCardCloseBtn.addEventListener('click', () => {
+      this.hidePoiCard();
+    });
+
+    this._poiCardNavBtn.addEventListener('click', () => {
+      if (this._currentPoiCardItem) {
+        const poi = this._currentPoiCardItem;
+        this._navigateCallbacks.forEach(cb => cb(poi));
+      }
+    });
+
+    this._poiCardLookBtn.addEventListener('click', () => {
+      if (this._currentPoiCardItem) {
+        const poi = this._currentPoiCardItem;
+        this._lookCallbacks.forEach(cb => cb(poi));
+      }
+    });
+
+    // Auto-walk button
+    this._routeWalkBtn.addEventListener('click', () => {
+      this._toggleAutoWalkCallbacks.forEach(cb => cb());
+    });
+
+    // Close POI card on Escape
+    window.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (isTypingTarget(e)) return;
+      if (e.key === 'Escape' && this.isPoiCardOpen()) {
+        e.preventDefault();
+        this.hidePoiCard();
+      }
     });
   }
 
@@ -477,6 +653,129 @@ export class NavUI {
       .nav-route-clear-btn:hover {
         color: #f8fafc;
         background: rgba(255, 255, 255, 0.15);
+      }
+      .nav-route-walk-btn {
+        background: #0284c7;
+        color: #ffffff;
+        border: none;
+        border-radius: 9999px;
+        padding: 4px 12px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+      .nav-route-walk-btn:hover {
+        background: #0369a1;
+      }
+      .nav-route-walk-btn.walking {
+        background: #ef4444;
+      }
+      .nav-route-walk-btn.walking:hover {
+        background: #dc2626;
+      }
+      .nav-poi-card {
+        position: absolute;
+        bottom: 24px;
+        left: 16px;
+        z-index: 90;
+        width: 280px;
+        max-width: calc(100vw - 32px);
+        background: rgba(15, 23, 42, 0.94);
+        backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 12px;
+        padding: 14px 16px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        pointer-events: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .nav-poi-card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .nav-poi-card-title {
+        font-size: 15px;
+        font-weight: 700;
+        color: #f8fafc;
+      }
+      .nav-poi-card-close {
+        background: transparent;
+        border: none;
+        color: #94a3b8;
+        font-size: 14px;
+        cursor: pointer;
+        padding: 2px 6px;
+        border-radius: 50%;
+        line-height: 1;
+        transition: color 0.15s, background 0.15s;
+      }
+      .nav-poi-card-close:hover {
+        color: #f8fafc;
+        background: rgba(255, 255, 255, 0.15);
+      }
+      .nav-poi-card-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .nav-poi-card-cat {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: lowercase;
+        background: rgba(56, 189, 248, 0.15);
+        color: #38bdf8;
+        padding: 2px 8px;
+        border-radius: 4px;
+        border: 1px solid rgba(56, 189, 248, 0.3);
+      }
+      .nav-poi-card-dist {
+        font-size: 12px;
+        font-weight: 500;
+        color: #cbd5e1;
+      }
+      .nav-poi-card-desc {
+        font-size: 12px;
+        color: #94a3b8;
+        line-height: 1.4;
+      }
+      .nav-poi-card-aliases {
+        font-size: 11px;
+        color: #64748b;
+        font-style: italic;
+      }
+      .nav-poi-card-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      .nav-poi-btn {
+        flex: 1;
+        padding: 6px 12px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s, border-color 0.15s;
+      }
+      .nav-poi-btn.primary {
+        background: #0284c7;
+        color: #ffffff;
+        border: none;
+      }
+      .nav-poi-btn.primary:hover {
+        background: #0369a1;
+      }
+      .nav-poi-btn.secondary {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f1f5f9;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      }
+      .nav-poi-btn.secondary:hover {
+        background: rgba(255, 255, 255, 0.16);
       }
       @media (pointer: coarse) {
         .nav-search-container {
