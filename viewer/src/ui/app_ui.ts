@@ -39,6 +39,8 @@ export interface AppUIOptions {
   initialVolume?: number;
   onVolumeChange?: (v: number) => void;
   onVolumeCommit?: () => void;
+  /** Floor-plan minimap toggle (N) */
+  onMinimapToggle?: () => void;
 }
 
 export class VanillaAppUI implements AppUI {
@@ -164,6 +166,17 @@ export class VanillaAppUI implements AppUI {
     });
     topHud.appendChild(this._resetButton);
 
+    const mapBtn = document.createElement('button');
+    mapBtn.id = 'minimap-toggle-btn';
+    mapBtn.className = 'hud-button';
+    mapBtn.title = 'Toggle Minimap (N)';
+    mapBtn.textContent = 'Map (N)';
+    mapBtn.addEventListener('click', () => {
+      mapBtn.blur();
+      options.onMinimapToggle?.();
+    });
+    topHud.appendChild(mapBtn);
+
     const helpBtn = document.createElement('button');
     helpBtn.id = 'help-toggle-btn';
     helpBtn.className = 'hud-button';
@@ -235,6 +248,7 @@ export class VanillaAppUI implements AppUI {
           <div><kbd>M</kbd></div><div>Walk: footstep sound on / off (slider sets the volume)</div>
           <div><kbd>/</kbd></div><div>Search places</div>
           <div><kbd>Esc</kbd></div><div>Close search / release mouse</div>
+          <div><kbd>N</kbd></div><div>Toggle minimap</div>
           ${tagRow}
           <div><kbd>Mouse</kbd></div><div>Look around (Yaw & Pitch +/-85&deg;)</div>
           <div><kbd>Click</kbd></div><div>Lock mouse cursor to look</div>
@@ -258,6 +272,9 @@ export class VanillaAppUI implements AppUI {
       if (isTypingTarget(e)) return;
       if (e.code === 'KeyH' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         this.toggleHelp();
+      }
+      if (e.code === 'KeyN' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        options.onMinimapToggle?.();
       }
     });
 

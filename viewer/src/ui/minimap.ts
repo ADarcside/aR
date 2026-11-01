@@ -1,0 +1,450 @@
+/**
+ * Namma Space: Floor-plan Minimap (Round 2)
+ *
+ * Renders the 2D walking grid from grid.json (free light, blocked dark) to an offscreen canvas
+ * cache once so per-frame redraw is cheap (<= 1 fps cost).
+ *
+ * Displays:
+ * - Dynamic walker arrow (showing camera yaw, North is up)
+ * - Tagged POIs as dots with their first letter
+ * - Active navigation route as cyan polyline
+ * - Shift-click to relocate selected POI in tag mode (?tag=1)
+ * - Click POI dot to open its POI info card
+ * - Toggled with N key and HUD button
+ */
+
+import type { NavGrid, POI } from '../contracts/types.js';
+import type { Pose3D } from '../types.js';
+import type { Point2 } from '../nav/astar.js';
+import { decodeBase64ToBytes } from '../collision/grid.js';
+
+export interface MinimapMapping {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  extentX: number;
+  extentZ: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  drawW: number;
+  drawH: number;
+}
+
+/**
+ * Calculates world-to-pixel linear mapping for a NavGrid with North-up orientation.
+ * Ensures aspect ratio is preserved and the grid is centered with padding.
+ */
+export function calculateMinimapMapping(
+  grid: NavGrid,
+  canvasWidth: number,
+  canvasHeight: number,
+  padding = 10
+): MinimapMapping {
+  const minX = grid.origin[0];
+  const minZ = grid.origin[1];
+  const maxX = minX + grid.width * grid.cell_m;
+  const maxZ = minZ + grid.height * grid.cell_m;
+  const extentX = Math.max(1e-4, maxX - minX);
+  const extentZ = Math.max(1e-4, maxZ - minZ);
+
+  const availW = Math.max(1, canvasWidth - 2 * padding);
+  const availH = Math.max(1, canvasHeight - 2 * padding);
+  const scale = Math.min(availW / extentX, availH / extentZ);
+
+  const drawW = extentX * scale;
+  const drawH = extentZ * scale;
+  const offsetX = padding + (availW - drawW) / 2;
+  const offsetY = padding + (availH - drawH) / 2;
+
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    extentX,
+    extentZ,
+    scale,
+    offsetX,
+    offsetY,
+    drawW,
+    drawH,
+  };
+}
+
+/**
+ * Maps world (x, z) coordinates to canvas pixel (px, py) coordinates.
+ * North (-Z) maps to smaller py (top of canvas).
+ */
+export function worldToPixel(x: number, z: number, m: MinimapMapping): { px: number; py: number } {
+  const px = m.offsetX + (x - m.minX) * m.scale;
+  const py = m.offsetY + (z - m.minZ) * m.scale;
+  return { px, py };
+}
+
+/**
+ * Maps canvas pixel (px, py) coordinates back to world (x, z) coordinates.
+ */
+export function pixelToWorld(px: number, py: number, m: MinimapMapping): { x: number; z: number } {
+  const x = m.minX + (px - m.offsetX) / m.scale;
+  const z = m.minZ + (py - m.offsetY) / m.scale;
+  return { x, z };
+}
+
+export interface MinimapOptions {
+  container?: HTMLElement;
+  isTagMode?: boolean;
+}
+
+export class MinimapUI {
+  private readonly _root: HTMLElement;
+  private readonly _canvas: HTMLCanvasElement;
+  private readonly _ctx: CanvasRenderingContext2D | null;
+  private readonly _isTagMode: boolean;
+
+  private _cachedGridCanvas: HTMLCanvasElement | null = null;
+  private _grid: NavGrid | null = null;
+  private _mapping: MinimapMapping | null = null;
+  private _size = 220;
+  private _isVisible = true;
+
+  private _lastPois: POI[] = [];
+  private readonly _selectPoiCallbacks: ((poi: POI) => void)[] = [];
+  private readonly _relocateCallbacks: ((x: number, z: number) => void)[] = [];
+
+  constructor(options: MinimapOptions = {}) {
+    this._isTagMode = Boolean(options.isTagMode);
+    const parent = options.container ?? document.body;
+
+    this._root = document.createElement('div');
+    this._root.id = 'namma-minimap-container';
+    this._root.className = 'namma-minimap-container';
+    this._root.setAttribute('role', 'region');
+    this._root.setAttribute('aria-label', 'Floor plan minimap');
+
+    this._canvas = document.createElement('canvas');
+    this._canvas.className = 'namma-minimap-canvas';
+    this._ctx = this._canvas.getContext('2d');
+
+    this._root.appendChild(this._canvas);
+    this._injectStyles();
+    parent.appendChild(this._root);
+
+    this._updateSize();
+    this._setupEvents();
+  }
+
+  get isVisible(): boolean {
+    return this._isVisible;
+  }
+
+  show(): void {
+    this._isVisible = true;
+    this._root.classList.remove('hidden');
+  }
+
+  hide(): void {
+    this._isVisible = false;
+    this._root.classList.add('hidden');
+  }
+
+  toggle(): void {
+    if (this._isVisible) {
+      this.hide();
+    } else {
+      this.show();
+    }
+  }
+
+  onSelectPoi(cb: (poi: POI) => void): void {
+    this._selectPoiCallbacks.push(cb);
+  }
+
+  onRelocate(cb: (x: number, z: number) => void): void {
+    this._relocateCallbacks.push(cb);
+  }
+
+  setGrid(grid: NavGrid): void {
+    this._grid = grid;
+    this._updateMapping();
+    this._cacheGridRender(grid);
+  }
+
+  worldToPixel(x: number, z: number): { px: number; py: number } {
+    if (!this._mapping) return { px: 0, py: 0 };
+    return worldToPixel(x, z, this._mapping);
+  }
+
+  pixelToWorld(px: number, py: number): { x: number; z: number } {
+    if (!this._mapping) return { x: 0, z: 0 };
+    return pixelToWorld(px, py, this._mapping);
+  }
+
+  render(
+    pose: Pose3D,
+    pois: POI[],
+    route: Point2[] | null,
+    selectedPoiId: string | null = null
+  ): void {
+    if (!this._isVisible || !this._ctx || !this._mapping) return;
+
+    this._lastPois = pois;
+
+    const dpr = window.devicePixelRatio || 1;
+    const canvas = this._canvas;
+    const cssSize = this._size;
+
+    if (canvas.width !== Math.round(cssSize * dpr) || canvas.height !== Math.round(cssSize * dpr)) {
+      canvas.width = Math.round(cssSize * dpr);
+      canvas.height = Math.round(cssSize * dpr);
+      canvas.style.width = `${cssSize}px`;
+      canvas.style.height = `${cssSize}px`;
+    }
+
+    const ctx = this._ctx;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Clear background
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, cssSize, cssSize);
+
+    const m = this._mapping;
+
+    // 1. Draw cached floor-plan grid (free light, blocked dark)
+    if (this._cachedGridCanvas) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this._cachedGridCanvas, m.offsetX, m.offsetY, m.drawW, m.drawH);
+    }
+
+    // Grid outer border
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(m.offsetX, m.offsetY, m.drawW, m.drawH);
+
+    // 2. Draw route polyline (cyan)
+    if (route && route.length >= 2) {
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < route.length; i++) {
+        const pt = worldToPixel(route[i].x, route[i].z, m);
+        if (i === 0) {
+          ctx.moveTo(pt.px, pt.py);
+        } else {
+          ctx.lineTo(pt.px, pt.py);
+        }
+      }
+      ctx.stroke();
+    }
+
+    // 3. Draw POIs as dots with their first letter
+    for (const poi of pois) {
+      const pt = worldToPixel(poi.position.x, poi.position.z, m);
+      const isSelected = poi.poi_id === selectedPoiId;
+      const radius = isSelected ? 8 : 7;
+
+      ctx.beginPath();
+      ctx.arc(pt.px, pt.py, radius, 0, Math.PI * 2);
+      ctx.fillStyle = isSelected ? '#0284c7' : '#1e293b';
+      ctx.fill();
+
+      ctx.lineWidth = isSelected ? 2 : 1.5;
+      ctx.strokeStyle = isSelected ? '#38bdf8' : '#cbd5e1';
+      ctx.stroke();
+
+      const letter = (poi.name || '?').trim().charAt(0).toUpperCase();
+      ctx.font = 'bold 9px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(letter, pt.px, pt.py + 0.5);
+    }
+
+    // 4. Draw walker arrow (showing yaw, North-up)
+    const walkerPt = worldToPixel(pose.x, pose.z, m);
+    const fx = -Math.sin(pose.yaw);
+    const fy = -Math.cos(pose.yaw);
+    const perpX = -fy;
+    const perpY = fx;
+    const L = 9;
+
+    ctx.beginPath();
+    // Tip
+    ctx.moveTo(walkerPt.px + fx * L, walkerPt.py + fy * L);
+    // Left corner
+    ctx.lineTo(
+      walkerPt.px - fx * (L * 0.6) - perpX * (L * 0.6),
+      walkerPt.py - fy * (L * 0.6) - perpY * (L * 0.6)
+    );
+    // Rear notch
+    ctx.lineTo(walkerPt.px - fx * (L * 0.15), walkerPt.py - fy * (L * 0.15));
+    // Right corner
+    ctx.lineTo(
+      walkerPt.px - fx * (L * 0.6) + perpX * (L * 0.6),
+      walkerPt.py - fy * (L * 0.6) + perpY * (L * 0.6)
+    );
+    ctx.closePath();
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  dispose(): void {
+    this._root.remove();
+  }
+
+  private _updateSize(): void {
+    if (this._isTagMode) {
+      this._size = 360;
+    } else if (window.innerWidth < 640) {
+      this._size = 140;
+    } else {
+      this._size = 220;
+    }
+
+    if (this._grid) {
+      this._updateMapping();
+    }
+  }
+
+  private _updateMapping(): void {
+    if (!this._grid) return;
+    this._mapping = calculateMinimapMapping(this._grid, this._size, this._size, 10);
+  }
+
+  private _cacheGridRender(grid: NavGrid): void {
+    if (typeof document === 'undefined') return;
+
+    const w = grid.width;
+    const h = grid.height;
+    const offscreen = document.createElement('canvas');
+    offscreen.width = w;
+    offscreen.height = h;
+
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) return;
+
+    const imgData = ctx.createImageData(w, h);
+    const bytes = decodeBase64ToBytes(grid.free_bits_b64);
+    const data = imgData.data;
+
+    for (let row = 0; row < h; row++) {
+      for (let col = 0; col < w; col++) {
+        const index = row * w + col;
+        const byteIndex = index >> 3;
+        const bitOffset = index & 7;
+
+        let isFree = false;
+        if (byteIndex < bytes.length) {
+          isFree = ((bytes[byteIndex] >> (7 - bitOffset)) & 1) === 1;
+        }
+
+        const pIdx = index * 4;
+        if (isFree) {
+          // Free space: light slate (#cbd5e1)
+          data[pIdx + 0] = 203;
+          data[pIdx + 1] = 213;
+          data[pIdx + 2] = 225;
+          data[pIdx + 3] = 230;
+        } else {
+          // Blocked space: dark slate (#0f172a)
+          data[pIdx + 0] = 15;
+          data[pIdx + 1] = 23;
+          data[pIdx + 2] = 42;
+          data[pIdx + 3] = 255;
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    this._cachedGridCanvas = offscreen;
+  }
+
+  private _setupEvents(): void {
+    window.addEventListener('resize', () => {
+      this._updateSize();
+    });
+
+    this._canvas.addEventListener('click', (e: MouseEvent) => {
+      if (document.pointerLockElement) return;
+      e.stopPropagation();
+
+      const rect = this._canvas.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+
+      // In tag mode: Shift-click empty floor spot to relocate selected POI
+      if (this._isTagMode && e.shiftKey) {
+        const world = this.pixelToWorld(clickX, clickY);
+        for (const cb of this._relocateCallbacks) {
+          cb(world.x, world.z);
+        }
+        return;
+      }
+
+      // Normal click: select POI dot if clicked
+      let closestPoi: POI | null = null;
+      let minDist = 12; // 12 px click radius
+      for (const poi of this._lastPois) {
+        const pt = this.worldToPixel(poi.position.x, poi.position.z);
+        const d = Math.hypot(pt.px - clickX, pt.py - clickY);
+        if (d < minDist) {
+          minDist = d;
+          closestPoi = poi;
+        }
+      }
+
+      if (closestPoi) {
+        for (const cb of this._selectPoiCallbacks) {
+          cb(closestPoi);
+        }
+      }
+    });
+  }
+
+  private _injectStyles(): void {
+    if (document.getElementById('namma-minimap-style')) return;
+    const style = document.createElement('style');
+    style.id = 'namma-minimap-style';
+    style.textContent = `
+      .namma-minimap-container {
+        position: absolute;
+        bottom: 24px;
+        right: 16px;
+        z-index: 90;
+        background: rgba(15, 23, 42, 0.92);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        pointer-events: auto;
+        user-select: none;
+        transition: opacity 0.2s, transform 0.2s;
+      }
+      .namma-minimap-container.hidden {
+        display: none;
+      }
+      .namma-minimap-canvas {
+        display: block;
+        cursor: crosshair;
+      }
+      @media (pointer: coarse) {
+        .namma-minimap-container {
+          bottom: 16px;
+          right: 12px;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+}

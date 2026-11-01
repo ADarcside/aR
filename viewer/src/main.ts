@@ -20,6 +20,7 @@ import { Footsteps } from './controls/footsteps.js';
 import { VanillaAppUI, isTypingTarget } from './ui/app_ui.js';
 import { NavUI } from './ui/nav_ui.js';
 import { RouteView } from './nav/route_view.js';
+import { MinimapUI } from './ui/minimap.js';
 import { NavPlanner, type Point2 } from './nav/astar.js';
 import { validatePoiSet, PoiDraftStore } from './nav/pois.js';
 import { TagUI } from './ui/tag_ui.js';
@@ -81,6 +82,8 @@ async function bootstrap() {
     if (e.code === 'Space') e.preventDefault();
   });
 
+  let minimap: MinimapUI | null = null;
+
   const ui = new VanillaAppUI({
     isDevScene,
     isTagMode,
@@ -96,6 +99,9 @@ async function bootstrap() {
       footsteps.setVolume(v);
     },
     onVolumeCommit: () => footsteps.play(),
+    onMinimapToggle: () => {
+      minimap?.toggle();
+    },
     onModeToggle: () => {
       if (!gridProvider) {
         alert('Grid collision data is not available for this scene. Running in Ghost mode.');
@@ -147,6 +153,7 @@ async function bootstrap() {
 
     const routeView = new RouteView(renderer.scene);
     const navUI = new NavUI();
+    minimap = new MinimapUI({ isTagMode });
 
     let planner: NavPlanner | null = null;
     let targetPoi: POI | null = null;
@@ -154,7 +161,7 @@ async function bootstrap() {
     let lastPlanPose: { x: number; z: number } | null = null;
     let lastPlanTime = 0;
 
-    const planRoute = (poi: POI) => {
+    const planRoute = (poi: POI, animate = true) => {
       targetPoi = poi;
       if (!movementController) return;
       const pose = movementController.pose;
@@ -168,12 +175,12 @@ async function bootstrap() {
         );
         if (path) {
           currentPathPoints = path.points;
-          routeView.setPath(path.points);
+          routeView.setPath(path.points, animate);
           navUI.setRoute(poi.name, path.lengthM);
           routeView.setHighlight(poi.poi_id);
         } else {
           currentPathPoints = null;
-          routeView.setPath(null);
+          routeView.setPath(null, animate);
           navUI.setRoute(poi.name, null);
           routeView.setHighlight(poi.poi_id);
         }
@@ -185,21 +192,108 @@ async function bootstrap() {
         ];
         const dist = Math.hypot(poi.position.x - pose.x, poi.position.z - pose.z);
         currentPathPoints = points;
-        routeView.setPath(points);
+        routeView.setPath(points, animate);
         navUI.setRoute(poi.name, dist, ' (straight line, no floor map)');
         routeView.setHighlight(poi.poi_id);
       }
     };
 
+    const getDistanceToPoi = (poi: POI): number | null => {
+      if (!movementController) return null;
+      const pose = movementController.pose;
+      if (planner) {
+        const path = planner.findPath(
+          { x: pose.x, z: pose.z },
+          { x: poi.position.x, z: poi.position.z }
+        );
+        return path ? path.lengthM : null;
+      }
+      return Math.hypot(poi.position.x - pose.x, poi.position.z - pose.z);
+    };
+
+    const lookAtPoi = (poi: POI) => {
+      movementController?.lookAt(
+        poi.position.x,
+        poi.position.y ?? manifest.eye_height_m,
+        poi.position.z,
+        0.6
+      );
+    };
+
+    // On pick from search dropdown: opens card, starts route, and turns camera smoothly
     navUI.onPick(poi => {
-      planRoute(poi);
+      const dist = getDistanceToPoi(poi);
+      navUI.showPoiCard(poi, dist);
+      planRoute(poi, true);
+      lookAtPoi(poi);
+    });
+
+    // Clicking POI label in 3D scene opens POI card
+    routeView.onPick(poi => {
+      targetPoi = poi;
+      const dist = getDistanceToPoi(poi);
+      navUI.showPoiCard(poi, dist);
+      routeView.setHighlight(poi.poi_id);
+    });
+
+    // Clicking POI dot on minimap opens POI card
+    minimap.onSelectPoi(poi => {
+      targetPoi = poi;
+      const dist = getDistanceToPoi(poi);
+      navUI.showPoiCard(poi, dist);
+      routeView.setHighlight(poi.poi_id);
+    });
+
+    // POI card: Navigate button
+    navUI.onNavigate(poi => {
+      planRoute(poi, true);
+      lookAtPoi(poi);
+    });
+
+    // POI card: Look button
+    navUI.onLook(poi => {
+      lookAtPoi(poi);
+    });
+
+    // Route card: Take me there (auto-walk)
+    navUI.onToggleAutoWalk(() => {
+      if (!movementController) return;
+      if (movementController.isAutoWalking) {
+        movementController.stopAutoWalk(true);
+        navUI.setAutoWalking(false);
+        return;
+      }
+      if (!currentPathPoints || currentPathPoints.length < 2) return;
+      navUI.setAutoWalking(true);
+      movementController.startAutoWalk(
+        currentPathPoints,
+        () => {
+          navUI.setAutoWalking(false);
+          if (targetPoi) {
+            const arrivedName = targetPoi.name;
+            targetPoi = null;
+            currentPathPoints = null;
+            routeView.setPath(null);
+            routeView.setHighlight(null);
+            navUI.showArrived(arrivedName);
+          }
+        },
+        () => {
+          navUI.setAutoWalking(false);
+        }
+      );
     });
 
     navUI.onClear(() => {
+      if (movementController?.isAutoWalking) {
+        movementController.stopAutoWalk(true);
+        navUI.setAutoWalking(false);
+      }
       targetPoi = null;
       currentPathPoints = null;
       routeView.setPath(null);
       routeView.setHighlight(null);
+      navUI.hidePoiCard();
     });
 
     // If grid asset is defined in manifest, attempt to load it in background
@@ -211,8 +305,9 @@ async function bootstrap() {
           const gridData = JSON.parse(text) as NavGrid;
           gridProvider = new GridCollisionProvider(gridData);
           planner = new NavPlanner(gridData);
+          minimap?.setGrid(gridData);
           if (targetPoi) {
-            planRoute(targetPoi);
+            planRoute(targetPoi, false);
           }
           // Walls and furniture are solid by default once the walkable grid is in; the Mode button switches back to Ghost
           activeMode = 'Grid';
@@ -234,7 +329,7 @@ async function bootstrap() {
       onLand: () => footsteps.play(false, true),
       onReset: () => {
         if (targetPoi) {
-          planRoute(targetPoi);
+          planRoute(targetPoi, false);
         }
       },
     });
@@ -278,6 +373,27 @@ async function bootstrap() {
         if (e.code === 'KeyP') {
           e.preventDefault();
           tagUI?.openAdd();
+        }
+      });
+
+      minimap.onRelocate((x, z) => {
+        const poiToMove = targetPoi ?? (activePois.length > 0 ? activePois[0] : null);
+        if (!poiToMove) {
+          tagUI?.showToast('Select a place first to relocate it');
+          return;
+        }
+        poiToMove.position.x = Math.round(x * 1000) / 1000;
+        poiToMove.position.z = Math.round(z * 1000) / 1000;
+        draftStore.save(activePois);
+        tagUI?.setPois(activePois);
+        navUI.setPois(activePois);
+        routeView.setPois(activePois);
+        const walkable = planner ? planner.isWalkable(x, z) : true;
+        tagUI?.showToast(`Moved ${poiToMove.name}${walkable ? '' : ' (not on floor map)'}`);
+        if (targetPoi?.poi_id === poiToMove.poi_id) {
+          planRoute(poiToMove, false);
+          const dist = getDistanceToPoi(poiToMove);
+          navUI.showPoiCard(poiToMove, dist);
         }
       });
     }
@@ -470,6 +586,10 @@ async function bootstrap() {
 
       // Update movement physics & camera
       if (movementController) {
+        if (!movementController.isAutoWalking && navUI.isAutoWalking) {
+          navUI.setAutoWalking(false);
+        }
+
         movementController.update(dt);
         const pose = movementController.pose;
         // Walk mode head bob / sway / sprint FOV are camera-only (zero and BASE_FOV_DEG in free roam)
@@ -498,24 +618,36 @@ async function bootstrap() {
               routeView.setHighlight(null);
               navUI.showArrived(arrivedName);
             } else if (
+              !movementController.isAutoWalking &&
               lastPlanPose &&
               currentTime - lastPlanTime >= 500 &&
               Math.hypot(pose.x - lastPlanPose.x, pose.z - lastPlanPose.z) > 0.25
             ) {
-              planRoute(targetPoi);
+              planRoute(targetPoi, false);
             }
           } else if (
+            !movementController.isAutoWalking &&
             lastPlanPose &&
             currentTime - lastPlanTime >= 500 &&
             Math.hypot(pose.x - lastPlanPose.x, pose.z - lastPlanPose.z) > 0.25
           ) {
-            planRoute(targetPoi);
+            planRoute(targetPoi, false);
           }
         }
       }
 
       // Update route ribbon animation and POI label overlays
       routeView.update(camera, dt);
+
+      // Update floor-plan minimap
+      if (movementController && minimap) {
+        minimap.render(
+          movementController.pose,
+          activePois,
+          currentPathPoints,
+          targetPoi?.poi_id ?? null
+        );
+      }
 
       renderer.render(camera);
     };
