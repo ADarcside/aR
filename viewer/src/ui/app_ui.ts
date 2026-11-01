@@ -520,7 +520,7 @@ export class VanillaAppUI implements AppUI {
         left: 0;
         width: 100%;
         background: var(--ns-danger);
-        color: #ffffff;
+        color: var(--ns-on-fill);
         font-weight: 700;
         font-size: var(--ns-fs-md);
         letter-spacing: 0.5px;
@@ -550,8 +550,8 @@ export class VanillaAppUI implements AppUI {
         backdrop-filter: var(--ns-blur);
         -webkit-backdrop-filter: var(--ns-blur);
         border: 1px solid var(--ns-border);
-        border-radius: var(--ns-radius-md);
-        box-shadow: var(--ns-shadow-sm);
+        border-radius: var(--ns-radius-lg);
+        box-shadow: var(--ns-shadow);
       }
       .hud-chip, .hud-button {
         display: inline-flex;
@@ -560,17 +560,20 @@ export class VanillaAppUI implements AppUI {
         min-height: var(--ns-target);
         padding: 0 10px;
         border: 0;
-        border-radius: 7px;
+        border-radius: var(--ns-radius-sm);
         background: transparent;
         color: var(--ns-text);
-        font-size: var(--ns-fs-md);
-        font-weight: 600;
+        font-size: var(--ns-fs-sm);
+        font-weight: 700;
+        letter-spacing: var(--ns-label-ls);
+        text-transform: uppercase;
         white-space: nowrap;
       }
       .hud-chip-k {
         color: var(--ns-text-subtle);
         font-weight: 500;
       }
+      .hud-chip-v { text-transform: none; letter-spacing: 0.02em; }
       .hud-chip-v { color: var(--ns-accent); }
       .fps-badge .hud-chip-v { min-width: 2.5ch; text-align: right; }
       .hud-chip-btn, .hud-button { cursor: pointer; }
@@ -581,17 +584,21 @@ export class VanillaAppUI implements AppUI {
         align-items: center;
         min-height: var(--ns-target);
         padding: 0 12px;
-        border-radius: var(--ns-radius-md);
-        background: var(--ns-warn);
-        color: #ffffff;
-        font-size: var(--ns-fs-sm);
-        font-weight: 700;
-        letter-spacing: 0.06em;
+        border: 1px solid var(--ns-badge-border);
+        border-radius: var(--ns-radius-lg);
+        background: var(--ns-surface);
+        backdrop-filter: var(--ns-blur);
+        -webkit-backdrop-filter: var(--ns-blur);
+        color: var(--ns-badge);
+        font-size: var(--ns-fs-xs);
+        font-weight: 900;
+        letter-spacing: 0.12em;
         text-transform: uppercase;
-        box-shadow: var(--ns-shadow-sm);
+        box-shadow: var(--ns-shadow);
       }
+      /* Hover: the label turns sky blue, like the site's sidebar items */
       @media (hover: hover) and (pointer: fine) {
-        .hud-chip-btn:hover, .hud-button:hover { background: var(--ns-surface-hover); }
+        .hud-chip-btn:hover, .hud-button:hover { background: var(--ns-surface-hover); color: var(--ns-sky); }
       }
       .volume-box { gap: 6px; cursor: pointer; }
       .volume-icon { display: flex; color: var(--ns-accent); }
@@ -631,16 +638,15 @@ export class VanillaAppUI implements AppUI {
 
       /* ---------- Loading screen (inspired by techfest.org: dark dusk, gold, a symmetric glowing gate) ---------- */
       .loading-overlay {
-        --ld-base: #0a0a0c;
-        --ld-dusk: #2d314a;
-        --ld-plum: #392329;
-        --ld-amber: #e9822e;
-        --ld-sunset: #fabd74;
-        --ld-gold: #ffd700;
-        --ld-gold-soft: #f8d169;
-        --ld-glass: rgba(15, 25, 45, 0.65);
-        --ld-cyan: var(--ns-focus);
-        --ld-text-dim: #d9cbb8;
+        --ld-base: var(--ns-bg);
+        --ld-dusk: var(--ns-ld-dusk);
+        --ld-plum: var(--ns-ld-plum);
+        --ld-amber: var(--ns-ld-amber);
+        --ld-gold: var(--ns-accent);
+        --ld-gold-soft: var(--ns-ld-gold-soft);
+        --ld-glass: var(--ns-ld-glass);
+        --ld-cyan: var(--ns-sky);
+        --ld-text-dim: var(--ns-ld-text-dim);
         --ld-out: 420ms;
         position: absolute;
         inset: 0;
@@ -710,14 +716,14 @@ export class VanillaAppUI implements AppUI {
         aspect-ratio: 1;
       }
       .ld-gate-svg { width: 100%; height: 100%; overflow: visible; }
-      .ld-gate-track { stroke: rgba(248, 209, 105, 0.18); stroke-width: 2; }
+      .ld-gate-track { stroke: var(--ns-ld-track); stroke-width: 2; }
       .ld-gate-fill {
         stroke: var(--ld-gold);
         stroke-width: 3;
         stroke-linecap: round;
         stroke-dasharray: 100 100;
         stroke-dashoffset: 100;
-        filter: drop-shadow(0 0 6px rgba(255, 215, 0, 0.55));
+        filter: drop-shadow(0 0 6px var(--ns-ld-glow));
         transition: stroke-dashoffset var(--ns-dur-slow) var(--ns-ease-out);
       }
       .ld-gate-spin {
@@ -725,12 +731,12 @@ export class VanillaAppUI implements AppUI {
         transform-origin: center;
         animation: ld-spin 28s linear infinite;
       }
-      .ld-gate-inner { stroke: rgba(248, 209, 105, 0.45); stroke-width: 1.5; }
-      .ld-gate-inner-b { stroke: rgba(233, 130, 46, 0.55); }
-      .ld-gate-ray { stroke: rgba(250, 189, 116, 0.35); stroke-width: 1; stroke-dasharray: 2 4; }
+      .ld-gate-inner { stroke: var(--ns-ld-inner); stroke-width: 1.5; }
+      .ld-gate-inner-b { stroke: var(--ns-ld-inner-b); }
+      .ld-gate-ray { stroke: var(--ns-ld-ray); stroke-width: 1; stroke-dasharray: 2 4; }
       .ld-gate-core {
         fill: var(--ld-gold-soft);
-        filter: drop-shadow(0 0 10px rgba(233, 130, 46, 0.9)) drop-shadow(0 0 22px rgba(255, 215, 0, 0.45));
+        filter: drop-shadow(0 0 10px var(--ns-ld-core-glow)) drop-shadow(0 0 22px var(--ns-ld-glow));
         opacity: 0.9;
       }
       .ld-gate-tick { stroke: var(--ld-cyan); stroke-width: 2; stroke-linecap: round; }
@@ -763,7 +769,7 @@ export class VanillaAppUI implements AppUI {
         padding: 22px 28px 20px;
         text-align: center;
         /* Corner gradients draw the gold edge along each 14 px chamfer (the inset shadow does the straight edges) */
-        --ld-edge: rgba(248, 209, 105, 0.35);
+        --ld-edge: var(--ns-ld-edge);
         background:
           linear-gradient(to bottom right, transparent calc(50% - 1px), var(--ld-edge) 50%, transparent calc(50% + 1px)) top left / 14px 14px no-repeat,
           linear-gradient(to bottom left, transparent calc(50% - 1px), var(--ld-edge) 50%, transparent calc(50% + 1px)) top right / 14px 14px no-repeat,
@@ -786,14 +792,17 @@ export class VanillaAppUI implements AppUI {
       }
       .ld-panel::before { left: 14px; }
       .ld-panel::after { right: 14px; }
+      /* Room name in the display face, uppercase and widely tracked like the site's page titles */
       .ld-room {
         margin: 0;
+        font-family: var(--ns-font-display);
         font-size: clamp(34px, 6vw, 56px);
-        font-weight: 700;
-        line-height: 1;
-        letter-spacing: -0.01em;
+        font-weight: 400;
+        line-height: 1.05;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
         color: var(--ns-text-strong);
-        text-shadow: 0 0 24px rgba(233, 130, 46, 0.35);
+        text-shadow: 0 0 24px var(--ns-ld-name-glow);
         overflow-wrap: anywhere;
         text-wrap: balance;
       }
@@ -818,7 +827,7 @@ export class VanillaAppUI implements AppUI {
         gap: 10px;
         margin: 14px 0 0;
         padding-top: 14px;
-        border-top: 1px solid rgba(248, 209, 105, 0.16);
+        border-top: 1px solid var(--ns-ld-line);
         min-height: 24px;
         font-size: var(--ns-fs-md);
         color: var(--ns-text);
@@ -845,7 +854,7 @@ export class VanillaAppUI implements AppUI {
         font-weight: 600;
         letter-spacing: 0.18em;
         text-transform: uppercase;
-        color: rgba(217, 203, 184, 0.78);
+        color: var(--ns-ld-credit);
       }
       @media (prefers-reduced-motion: reduce) {
         .ld-sky, .ld-gate-spin, .ld-stage-wrap { animation: none; }
@@ -861,8 +870,8 @@ export class VanillaAppUI implements AppUI {
         top: calc(var(--ns-hud-top) + 64px);
         left: 50%;
         transform: translateX(-50%);
-        background: rgba(69, 10, 10, 0.95);
-        border: 1px solid #ef4444;
+        background: var(--ns-error-bg);
+        border: 1px solid var(--ns-danger-border);
         border-radius: var(--ns-radius-md);
         padding: var(--ns-space-4) 20px;
         width: calc(100% - 2 * var(--ns-edge));
@@ -874,15 +883,15 @@ export class VanillaAppUI implements AppUI {
       .error-code {
         font-weight: 700;
         font-size: var(--ns-fs-md);
-        color: #fecaca;
+        color: var(--ns-error-text);
         margin-bottom: var(--ns-space-1);
       }
       .error-message {
         font-size: var(--ns-fs-md);
-        color: #ffffff;
         margin-bottom: var(--ns-space-3);
         line-height: 1.45;
         overflow-wrap: anywhere;
+        color: var(--ns-text);
       }
       .error-actions {
         display: flex;
@@ -919,6 +928,9 @@ export class VanillaAppUI implements AppUI {
       .help-card h2 {
         margin: 0 0 var(--ns-space-4) 0;
         font-size: var(--ns-fs-xl);
+        font-weight: 700;
+        letter-spacing: var(--ns-heading-ls);
+        color: var(--ns-accent);
         text-wrap: balance;
       }
       .help-grid {
@@ -932,11 +944,13 @@ export class VanillaAppUI implements AppUI {
       }
       .help-card .ns-btn { width: 100%; }
       kbd {
-        background: #334155;
-        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: var(--ns-kbd-bg);
+        border: 1px solid var(--ns-border-strong);
+        border-bottom-width: 2px;
         padding: 2px 6px;
         border-radius: 4px;
-        font-family: ui-monospace, monospace;
+        font-family: var(--ns-font);
+        font-weight: 700;
         font-size: var(--ns-fs-xs);
         color: var(--ns-text);
       }
