@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { POI } from '../contracts/types.js';
 import type { Point2 } from './astar.js';
-import { ensureTokens } from '../ui/tokens.js';
+import { ensureTokens, THEME } from '../ui/tokens.js';
 
 export interface ProjectedLabel {
   x: number;
@@ -58,28 +58,29 @@ export function projectLabel(
   };
 }
 
-/** Creates a cyan gradient texture with chevron dashes flowing along the length. */
+/** Creates a gold gradient texture (theme route colours) with chevron dashes flowing along the length. */
 function createPathTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Base cyan
-    ctx.fillStyle = '#22d3ee';
+    // Base gold
+    ctx.fillStyle = THEME.gold;
     ctx.fillRect(0, 0, 64, 128);
 
     // Flowing gradient
     const grad = ctx.createLinearGradient(0, 0, 0, 128);
-    grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
-    grad.addColorStop(0.35, 'rgba(34, 211, 238, 0.9)');
-    grad.addColorStop(0.7, 'rgba(6, 182, 212, 0.5)');
-    grad.addColorStop(1.0, 'rgba(8, 145, 178, 0.2)');
+    const [c0, c1, c2, c3] = THEME.routeTexture;
+    grad.addColorStop(0.0, c0);
+    grad.addColorStop(0.35, c1);
+    grad.addColorStop(0.7, c2);
+    grad.addColorStop(1.0, c3);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 128);
 
     // Chevron arrow pointing towards +V
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = THEME.white;
     ctx.beginPath();
     ctx.moveTo(32, 25);
     ctx.lineTo(54, 55);
@@ -129,7 +130,7 @@ export class RouteView {
       typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
     this._ribbonMat = new THREE.MeshBasicMaterial({
-      color: 0x22d3ee,
+      color: THEME.gold,
       map: this._texture,
       transparent: true,
       opacity: 0.85,
@@ -274,7 +275,7 @@ export class RouteView {
     }
     const ringGeo = new THREE.RingGeometry(0.27, 0.35, 32);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x22d3ee,
+      color: THEME.gold,
       transparent: true,
       opacity: 0.85,
       depthTest: false,
@@ -498,9 +499,9 @@ export class RouteView {
         left: 0;
         transform: translate(-50%, -50%);
         margin: 0;
-        background: rgba(10, 17, 32, 0.88);
-        border: 1px solid rgba(56, 189, 248, 0.45);
-        border-radius: var(--ns-radius-pill);
+        background: var(--ns-pill-bg);
+        border: 1px solid var(--ns-pill-border);
+        border-radius: var(--ns-radius-sm);
         padding: 4px 10px;
         font-family: var(--ns-font);
         font-size: var(--ns-fs-xs);
@@ -508,7 +509,7 @@ export class RouteView {
         line-height: 1.3;
         color: var(--ns-text);
         white-space: nowrap;
-        letter-spacing: 0.2px;
+        letter-spacing: 0.02em;
         box-shadow: var(--ns-shadow-sm);
         /* transform is written every frame, so it is never transitioned (labels would trail the camera) */
         transition: background-color var(--ns-dur-fast) ease, border-color var(--ns-dur-fast) ease,
@@ -529,20 +530,20 @@ export class RouteView {
       }
       @media (hover: hover) and (pointer: fine) {
         .namma-poi-pill:hover {
-          background: rgba(30, 41, 59, 0.96);
-          border-color: rgba(56, 189, 248, 0.9);
-          box-shadow: var(--ns-shadow-sm), 0 0 0 3px rgba(56, 189, 248, 0.18);
+          background: var(--ns-pill-bg-hover);
+          border-color: var(--ns-pill-border-hover);
+          box-shadow: var(--ns-shadow-sm), 0 0 0 3px var(--ns-accent-soft);
         }
       }
       .namma-poi-labels-container.draggable .namma-poi-pill { cursor: grab; touch-action: none; }
       .namma-poi-labels-container.draggable .namma-poi-pill.dragging { cursor: grabbing; }
       .namma-poi-pill.highlight {
-        background: rgba(14, 116, 144, 0.95);
+        background: var(--ns-pill-highlight-bg);
         border: 1.5px solid var(--ns-route);
-        color: #ffffff;
+        color: var(--ns-on-accent);
         font-size: var(--ns-fs-sm);
         font-weight: 700;
-        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4), 0 0 14px rgba(34, 211, 238, 0.55);
+        box-shadow: var(--ns-shadow-sm), var(--ns-glow-strong);
       }
     `;
     document.head.appendChild(style);

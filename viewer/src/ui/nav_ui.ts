@@ -180,11 +180,11 @@ export class NavUI {
     actionsRow.className = 'nav-poi-card-actions';
 
     this._poiCardNavBtn = document.createElement('button');
-    this._poiCardNavBtn.className = 'nav-poi-btn primary ns-press';
+    this._poiCardNavBtn.className = 'nav-poi-btn primary ns-slant-r ns-press';
     this._poiCardNavBtn.textContent = 'Navigate';
 
     this._poiCardLookBtn = document.createElement('button');
-    this._poiCardLookBtn.className = 'nav-poi-btn secondary ns-press';
+    this._poiCardLookBtn.className = 'nav-poi-btn secondary ns-slant-l ns-press';
     this._poiCardLookBtn.textContent = 'Look';
 
     actionsRow.append(this._poiCardNavBtn, this._poiCardLookBtn);
@@ -626,15 +626,15 @@ export class NavUI {
         backdrop-filter: var(--ns-blur);
         -webkit-backdrop-filter: var(--ns-blur);
         border: 1px solid var(--ns-border);
-        border-radius: var(--ns-radius-md);
+        border-radius: var(--ns-radius-lg);
         padding: 0 var(--ns-space-2) 0 var(--ns-space-1);
         gap: var(--ns-space-1);
-        box-shadow: var(--ns-shadow-sm);
+        box-shadow: var(--ns-shadow);
         transition: border-color var(--ns-dur-fast) ease, box-shadow var(--ns-dur-fast) ease;
       }
       .nav-search-bar:focus-within {
         border-color: var(--ns-accent);
-        box-shadow: var(--ns-shadow-sm), 0 0 0 3px rgba(56, 189, 248, 0.22);
+        box-shadow: var(--ns-shadow), 0 0 0 3px var(--ns-accent-ring);
       }
       .nav-search-btn {
         display: flex;
@@ -670,9 +670,9 @@ export class NavUI {
       .nav-results-list {
         margin-top: 6px;
         padding: var(--ns-space-1);
-        background: rgba(10, 17, 32, 0.98);
+        background: var(--ns-surface-strong);
         border: 1px solid var(--ns-border);
-        border-radius: var(--ns-radius-md);
+        border-radius: var(--ns-radius-lg);
         box-shadow: var(--ns-shadow);
         max-height: min(380px, 50vh);
         overflow-y: auto;
@@ -693,7 +693,7 @@ export class NavUI {
         border-radius: var(--ns-radius-sm);
         cursor: pointer;
       }
-      .nav-result-row.selected { background: var(--ns-accent-soft); }
+      .nav-result-row.selected { background: var(--ns-accent-soft); box-shadow: inset 2px 0 0 var(--ns-accent); }
       .nav-result-name {
         min-width: 0;
         overflow: hidden;
@@ -703,7 +703,7 @@ export class NavUI {
         font-weight: 600;
         color: var(--ns-text);
       }
-      .nav-result-row.selected .nav-result-name { color: #ffffff; }
+      .nav-result-row.selected .nav-result-name { color: var(--ns-accent); }
       .nav-result-cat {
         flex: none;
         font-size: var(--ns-fs-xs);
@@ -745,13 +745,13 @@ export class NavUI {
         gap: var(--ns-space-2);
         max-width: min(560px, calc(100% - 2 * var(--ns-edge)));
         border: 1px solid var(--ns-route-soft);
-        border-radius: var(--ns-radius-pill);
-        padding: 5px 5px 5px 18px;
+        border-radius: var(--ns-radius-lg);
+        padding: 5px 5px 5px 16px;
         color: var(--ns-text);
         font-size: var(--ns-fs-md);
       }
-      .nav-route-card.arrived { border-color: rgba(74, 222, 128, 0.6); }
-      .nav-route-card.no-path { border-color: rgba(251, 146, 60, 0.6); }
+      .nav-route-card.arrived { border-color: var(--ns-success-border); }
+      .nav-route-card.no-path { border-color: var(--ns-nopath-border); }
       .nav-route-content {
         flex: 1;
         min-width: 0;
@@ -763,7 +763,7 @@ export class NavUI {
       .nav-route-dist {
         margin-left: 6px;
         font-weight: 700;
-        color: #ffffff;
+        color: var(--ns-text-strong);
       }
       .nav-icon-btn {
         flex: none;
@@ -774,7 +774,7 @@ export class NavUI {
         height: var(--ns-target);
         padding: 0;
         border: none;
-        border-radius: var(--ns-radius-pill);
+        border-radius: var(--ns-radius-sm);
         background: transparent;
         color: var(--ns-text-muted);
         cursor: pointer;
@@ -787,18 +787,21 @@ export class NavUI {
         min-height: var(--ns-target);
         padding: 0 14px;
         border: none;
-        border-radius: var(--ns-radius-pill);
+        border-radius: var(--ns-radius-sm);
         background: var(--ns-primary);
-        color: #ffffff;
+        color: var(--ns-on-accent);
+        box-shadow: var(--ns-glow);
         font-size: var(--ns-fs-sm);
         font-weight: 700;
+        letter-spacing: var(--ns-label-ls);
+        text-transform: uppercase;
         cursor: pointer;
         white-space: nowrap;
       }
-      .nav-route-walk-btn.walking { background: var(--ns-danger); }
+      .nav-route-walk-btn.walking { background: var(--ns-danger); color: var(--ns-on-fill); box-shadow: none; }
       @media (hover: hover) and (pointer: fine) {
-        .nav-icon-btn:hover { color: var(--ns-text); background: var(--ns-surface-hover); }
-        .nav-route-walk-btn:hover { background: var(--ns-primary-hover); }
+        .nav-icon-btn:hover { color: var(--ns-sky); background: var(--ns-surface-hover); }
+        .nav-route-walk-btn:hover { background: var(--ns-primary-hover); box-shadow: var(--ns-glow-strong); }
         .nav-route-walk-btn.walking:hover { background: var(--ns-danger-hover); }
         .nav-result-row:hover { background: var(--ns-accent-soft); }
       }
@@ -829,7 +832,8 @@ export class NavUI {
         min-width: 0;
         font-size: var(--ns-fs-lg);
         font-weight: 700;
-        color: #ffffff;
+        letter-spacing: var(--ns-heading-ls);
+        color: var(--ns-accent);
         overflow-wrap: anywhere;
         text-wrap: balance;
       }
@@ -842,12 +846,14 @@ export class NavUI {
       }
       .nav-poi-card-cat {
         font-size: var(--ns-fs-xs);
-        font-weight: 600;
-        text-transform: lowercase;
-        background: var(--ns-accent-soft);
-        color: var(--ns-accent);
-        padding: 2px 8px;
-        border-radius: var(--ns-radius-pill);
+        font-weight: 700;
+        letter-spacing: var(--ns-label-ls);
+        text-transform: uppercase;
+        background: transparent;
+        color: var(--ns-copper);
+        padding: 1px 8px;
+        border: 1px solid currentColor;
+        border-radius: 4px;
       }
       .nav-poi-card-dist {
         font-size: var(--ns-fs-sm);
@@ -875,24 +881,27 @@ export class NavUI {
         flex: 1;
         min-height: var(--ns-target);
         padding: 0 var(--ns-space-3);
-        border-radius: var(--ns-radius-sm);
+        border: none;
+        border-radius: 2px;
         font-size: var(--ns-fs-sm);
         font-weight: 700;
+        letter-spacing: var(--ns-label-ls);
+        text-transform: uppercase;
         cursor: pointer;
       }
+      /* Navigate / Look are a slanted pair, like the site's EXPLORE / REGISTER */
       .nav-poi-btn.primary {
         background: var(--ns-primary);
-        color: #ffffff;
-        border: 1px solid transparent;
+        color: var(--ns-on-accent);
       }
       .nav-poi-btn.secondary {
-        background: var(--ns-surface-hover);
+        background: var(--ns-surface-hover-strong);
         color: var(--ns-text);
-        border: 1px solid var(--ns-border-strong);
       }
+      .nav-poi-card-actions { gap: 4px; }
       @media (hover: hover) and (pointer: fine) {
         .nav-poi-btn.primary:hover { background: var(--ns-primary-hover); }
-        .nav-poi-btn.secondary:hover { background: rgba(255, 255, 255, 0.16); }
+        .nav-poi-btn.secondary:hover { background: var(--ns-surface-hover-strong); color: var(--ns-sky); }
       }
 
       /* Below 900 px: POI card and route card share one bottom-left column */

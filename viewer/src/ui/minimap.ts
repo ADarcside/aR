@@ -17,7 +17,7 @@ import type { NavGrid, POI } from '../contracts/types.js';
 import type { Pose3D } from '../types.js';
 import type { Point2 } from '../nav/astar.js';
 import { decodeBase64ToBytes } from '../collision/grid.js';
-import { ensureTokens } from './tokens.js';
+import { ensureTokens, THEME } from './tokens.js';
 
 export interface MinimapMapping {
   minX: number;
@@ -241,7 +241,7 @@ export class MinimapUI {
     ctx.scale(dpr, dpr);
 
     // Clear background
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = THEME.mapBg;
     ctx.fillRect(0, 0, cssSize, cssSize);
 
     const m = this._mapping;
@@ -253,13 +253,12 @@ export class MinimapUI {
     }
 
     // Grid outer border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.strokeStyle = THEME.mapBorder;
     ctx.lineWidth = 1;
     ctx.strokeRect(m.offsetX, m.offsetY, m.drawW, m.drawH);
 
-    // 2. Draw route polyline (cyan)
+    // 2. Draw route polyline (gold over a thin dark underlay, so it reads on the light floor)
     if (route && route.length >= 2) {
-      ctx.strokeStyle = '#22d3ee';
       ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -272,6 +271,11 @@ export class MinimapUI {
           ctx.lineTo(pt.px, pt.py);
         }
       }
+      ctx.strokeStyle = THEME.ink;
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+      ctx.strokeStyle = THEME.gold;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     }
 
@@ -283,16 +287,16 @@ export class MinimapUI {
 
       ctx.beginPath();
       ctx.arc(pt.px, pt.py, radius, 0, Math.PI * 2);
-      ctx.fillStyle = isSelected ? '#0284c7' : '#1e293b';
+      ctx.fillStyle = isSelected ? THEME.gold : THEME.mapDot;
       ctx.fill();
 
       ctx.lineWidth = isSelected ? 2 : 1.5;
-      ctx.strokeStyle = isSelected ? '#38bdf8' : '#cbd5e1';
+      ctx.strokeStyle = isSelected ? THEME.ink : THEME.copper;
       ctx.stroke();
 
       const letter = (poi.name || '?').trim().charAt(0).toUpperCase();
-      ctx.font = 'bold 9px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 9px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      ctx.fillStyle = isSelected ? THEME.ink : THEME.white;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(letter, pt.px, pt.py + 0.5);
@@ -323,9 +327,9 @@ export class MinimapUI {
     );
     ctx.closePath();
 
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = THEME.sky;
     ctx.fill();
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = THEME.ink;
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
@@ -385,17 +389,17 @@ export class MinimapUI {
 
         const pIdx = index * 4;
         if (isFree) {
-          // Free space: light slate (#cbd5e1)
-          data[pIdx + 0] = 203;
-          data[pIdx + 1] = 213;
-          data[pIdx + 2] = 225;
-          data[pIdx + 3] = 230;
+          // Free space: warm parchment (THEME.mapFree)
+          data[pIdx + 0] = THEME.mapFree[0];
+          data[pIdx + 1] = THEME.mapFree[1];
+          data[pIdx + 2] = THEME.mapFree[2];
+          data[pIdx + 3] = THEME.mapFree[3];
         } else {
-          // Blocked space: dark slate (#0f172a)
-          data[pIdx + 0] = 15;
-          data[pIdx + 1] = 23;
-          data[pIdx + 2] = 42;
-          data[pIdx + 3] = 255;
+          // Blocked space: page black (THEME.mapBlocked)
+          data[pIdx + 0] = THEME.mapBlocked[0];
+          data[pIdx + 1] = THEME.mapBlocked[1];
+          data[pIdx + 2] = THEME.mapBlocked[2];
+          data[pIdx + 3] = THEME.mapBlocked[3];
         }
       }
     }
