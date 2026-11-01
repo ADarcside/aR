@@ -2,11 +2,16 @@
  * Namma Space: Navigation UI (Round 2)
  * Search box (top-left) with fuzzy search over tagged POIs, and route card (bottom-center)
  * with distance to destination and arrival notice.
+ *
+ * Layout: on wide screens the POI card sits bottom-left and the route card bottom-centre.
+ * Below 900 px both stack in one bottom-left column (full width on phones) so they never overlap
+ * each other or the minimap, and nothing covers the centre of the view.
  */
 
 import type { POI } from '../contracts/types.js';
 import { searchPois, type SearchHit } from '../nav/search.js';
 import { isTypingTarget } from './app_ui.js';
+import { ensureTokens, icon } from './tokens.js';
 
 export interface NavUIOptions {
   container?: HTMLElement;
@@ -17,6 +22,8 @@ function escapeHtml(text: string): string {
   div.textContent = text;
   return div.innerHTML;
 }
+
+const RESULTS_ID = 'nav-results-list';
 
 export class NavUI {
   private readonly _root: HTMLElement;
@@ -60,9 +67,9 @@ export class NavUI {
 
     this._root = document.createElement('div');
     this._root.id = 'namma-nav-ui-root';
-    this._root.className = 'namma-nav-ui-layer';
+    this._root.className = 'namma-nav-ui-layer ns-ui';
 
-    // 1. Search Box (top-left)
+    // 1. Search Box (top-left), an ARIA combobox over the results listbox
     this._searchContainer = document.createElement('div');
     this._searchContainer.className = 'nav-search-container';
 
@@ -73,29 +80,42 @@ export class NavUI {
     this._searchBtn.className = 'nav-search-btn';
     this._searchBtn.setAttribute('aria-label', 'Search places (/)');
     this._searchBtn.title = 'Search places (/)';
-    this._searchBtn.innerHTML = `
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="11" cy="11" r="8"></circle>
-        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-      </svg>
-    `;
+    this._searchBtn.tabIndex = -1; // the input itself is the tab stop
+    this._searchBtn.innerHTML = icon('search', 16);
 
     this._input = document.createElement('input');
-    this._input.type = 'text';
+    this._input.type = 'search';
+    this._input.name = 'place';
     this._input.className = 'nav-search-input';
-    this._input.placeholder = 'Search places (/)';
+    this._input.placeholder = 'Search places…';
     this._input.autocomplete = 'off';
     this._input.spellcheck = false;
+    this._input.enterKeyHint = 'go';
     this._input.setAttribute('aria-label', 'Search places');
+    this._input.setAttribute('role', 'combobox');
+    this._input.setAttribute('aria-autocomplete', 'list');
+    this._input.setAttribute('aria-controls', RESULTS_ID);
+    this._input.setAttribute('aria-expanded', 'false');
 
-    this._searchBar.append(this._searchBtn, this._input);
+    const kbdHint = document.createElement('kbd');
+    kbdHint.className = 'ns-kbd nav-search-kbd';
+    kbdHint.setAttribute('aria-hidden', 'true');
+    kbdHint.textContent = '/';
+
+    this._searchBar.append(this._searchBtn, this._input, kbdHint);
 
     this._resultsList = document.createElement('div');
+    this._resultsList.id = RESULTS_ID;
     this._resultsList.className = 'nav-results-list hidden';
     this._resultsList.setAttribute('role', 'listbox');
+    this._resultsList.setAttribute('aria-label', 'Places');
 
     this._searchContainer.append(this._searchBar, this._resultsList);
     this._root.appendChild(this._searchContainer);
+
+    // Bottom stack: a layout-free wrapper on wide screens, one column on narrow ones
+    const bottomStack = document.createElement('div');
+    bottomStack.className = 'nav-bottom-stack';
 
     // 2. Route Card (bottom-center)
     this._routeCard = document.createElement('div');
@@ -105,20 +125,20 @@ export class NavUI {
 
     this._routeContent = document.createElement('div');
     this._routeContent.className = 'nav-route-content';
+    this._routeContent.setAttribute('aria-live', 'polite');
 
     this._routeWalkBtn = document.createElement('button');
-    this._routeWalkBtn.className = 'nav-route-walk-btn';
+    this._routeWalkBtn.className = 'nav-route-walk-btn ns-press';
     this._routeWalkBtn.title = 'Auto-walk along this path (1.4 m/s)';
-    this._routeWalkBtn.textContent = 'Take me there';
+    this._setWalkButton('walk', 'Take me there');
 
     this._routeClearBtn = document.createElement('button');
-    this._routeClearBtn.className = 'nav-route-clear-btn';
+    this._routeClearBtn.className = 'nav-icon-btn nav-route-clear-btn ns-press';
     this._routeClearBtn.setAttribute('aria-label', 'Clear route');
     this._routeClearBtn.title = 'Clear route';
-    this._routeClearBtn.textContent = '✕';
+    this._routeClearBtn.innerHTML = icon('close', 16);
 
     this._routeCard.append(this._routeContent, this._routeWalkBtn, this._routeClearBtn);
-    this._root.appendChild(this._routeCard);
 
     // 3. POI Info Card (bottom-left)
     this._poiCard = document.createElement('div');
@@ -129,13 +149,13 @@ export class NavUI {
     const cardHeader = document.createElement('div');
     cardHeader.className = 'nav-poi-card-header';
 
-    this._poiCardTitle = document.createElement('span');
+    this._poiCardTitle = document.createElement('h2');
     this._poiCardTitle.className = 'nav-poi-card-title';
 
     this._poiCardCloseBtn = document.createElement('button');
-    this._poiCardCloseBtn.className = 'nav-poi-card-close';
+    this._poiCardCloseBtn.className = 'nav-icon-btn nav-poi-card-close ns-press';
     this._poiCardCloseBtn.setAttribute('aria-label', 'Close card');
-    this._poiCardCloseBtn.textContent = '✕';
+    this._poiCardCloseBtn.innerHTML = icon('close', 16);
 
     cardHeader.append(this._poiCardTitle, this._poiCardCloseBtn);
 
@@ -146,7 +166,7 @@ export class NavUI {
     this._poiCardCategory.className = 'nav-poi-card-cat';
 
     this._poiCardDist = document.createElement('span');
-    this._poiCardDist.className = 'nav-poi-card-dist';
+    this._poiCardDist.className = 'nav-poi-card-dist ns-num';
 
     metaRow.append(this._poiCardCategory, this._poiCardDist);
 
@@ -160,11 +180,11 @@ export class NavUI {
     actionsRow.className = 'nav-poi-card-actions';
 
     this._poiCardNavBtn = document.createElement('button');
-    this._poiCardNavBtn.className = 'nav-poi-btn primary';
+    this._poiCardNavBtn.className = 'nav-poi-btn primary ns-press';
     this._poiCardNavBtn.textContent = 'Navigate';
 
     this._poiCardLookBtn = document.createElement('button');
-    this._poiCardLookBtn.className = 'nav-poi-btn secondary';
+    this._poiCardLookBtn.className = 'nav-poi-btn secondary ns-press';
     this._poiCardLookBtn.textContent = 'Look';
 
     actionsRow.append(this._poiCardNavBtn, this._poiCardLookBtn);
@@ -176,8 +196,11 @@ export class NavUI {
       this._poiCardAliases,
       actionsRow
     );
-    this._root.appendChild(this._poiCard);
 
+    bottomStack.append(this._poiCard, this._routeCard);
+    this._root.appendChild(bottomStack);
+
+    ensureTokens();
     this._injectStyles();
     parent.appendChild(this._root);
 
@@ -218,10 +241,10 @@ export class NavUI {
   setAutoWalking(walking: boolean): void {
     this._isAutoWalking = walking;
     if (walking) {
-      this._routeWalkBtn.textContent = 'Stop';
+      this._setWalkButton('stop', 'Stop');
       this._routeWalkBtn.classList.add('walking');
     } else {
-      this._routeWalkBtn.textContent = 'Take me there';
+      this._setWalkButton('walk', 'Take me there');
       this._routeWalkBtn.classList.remove('walking');
     }
   }
@@ -232,7 +255,7 @@ export class NavUI {
     this._poiCardCategory.textContent = poi.category || 'other';
 
     if (distanceM !== null) {
-      this._poiCardDist.textContent = `${distanceM.toFixed(1)} m`;
+      this._poiCardDist.textContent = `${distanceM.toFixed(1)} m`;
     } else {
       this._poiCardDist.textContent = 'not reachable';
     }
@@ -274,10 +297,12 @@ export class NavUI {
     }
 
     if (metres !== null) {
-      this._routeContent.innerHTML = `To <strong>${escapeHtml(name)}</strong> · ${metres.toFixed(1)} m${escapeHtml(suffix)}`;
+      this._routeContent.innerHTML = `To <strong>${escapeHtml(name)}</strong> <span class="nav-route-dist ns-num">${metres.toFixed(1)} m</span>${escapeHtml(suffix)}`;
     } else {
       this._routeContent.innerHTML = `No walkable path to <strong>${escapeHtml(name)}</strong>`;
     }
+    this._routeCard.classList.toggle('no-path', metres === null);
+    this._routeCard.classList.remove('arrived');
     this._routeCard.classList.remove('hidden');
   }
 
@@ -290,6 +315,8 @@ export class NavUI {
       this._blockedTimer = null;
     }
     this._routeContent.innerHTML = `You've arrived at <strong>${escapeHtml(name)}</strong>`;
+    this._routeCard.classList.add('arrived');
+    this._routeCard.classList.remove('no-path');
     this._routeCard.classList.remove('hidden');
 
     this._arrivedTimer = window.setTimeout(() => {
@@ -348,6 +375,10 @@ export class NavUI {
       window.clearTimeout(this._blockedTimer);
     }
     this._root.remove();
+  }
+
+  private _setWalkButton(iconName: string, label: string): void {
+    this._routeWalkBtn.innerHTML = `${icon(iconName, 14)}<span>${label}</span>`;
   }
 
   private _setupEvents(): void {
@@ -480,10 +511,13 @@ export class NavUI {
 
   private _showResults(): void {
     this._resultsList.classList.remove('hidden');
+    this._input.setAttribute('aria-expanded', 'true');
   }
 
   private _hideResults(): void {
     this._resultsList.classList.add('hidden');
+    this._input.setAttribute('aria-expanded', 'false');
+    this._input.removeAttribute('aria-activedescendant');
   }
 
   private _updateResults(): void {
@@ -491,6 +525,7 @@ export class NavUI {
       this._currentHits = [];
       this._selectedIndex = -1;
       this._resultsList.innerHTML = `<div class="nav-result-empty">No places tagged in this scene yet</div>`;
+      this._input.removeAttribute('aria-activedescendant');
       return;
     }
 
@@ -503,12 +538,14 @@ export class NavUI {
   private _renderResults(): void {
     if (this._currentHits.length === 0) {
       this._resultsList.innerHTML = `<div class="nav-result-empty">No matching places</div>`;
+      this._input.removeAttribute('aria-activedescendant');
       return;
     }
 
     this._resultsList.innerHTML = '';
     this._currentHits.forEach((hit, index) => {
       const row = document.createElement('div');
+      row.id = `nav-result-${index}`;
       row.className = `nav-result-row${index === this._selectedIndex ? ' selected' : ''}`;
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', index === this._selectedIndex ? 'true' : 'false');
@@ -533,10 +570,17 @@ export class NavUI {
           r.classList.toggle('selected', idx === index);
           r.setAttribute('aria-selected', idx === index ? 'true' : 'false');
         });
+        this._input.setAttribute('aria-activedescendant', row.id);
       });
 
       this._resultsList.appendChild(row);
     });
+
+    if (this._selectedIndex >= 0) {
+      const selectedId = `nav-result-${this._selectedIndex}`;
+      this._input.setAttribute('aria-activedescendant', selectedId);
+      this._resultsList.querySelector(`#${selectedId}`)?.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   private _selectHit(hit: SearchHit): void {
@@ -558,283 +602,328 @@ export class NavUI {
         width: 100%;
         height: 100%;
         pointer-events: none;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        color: #f1f5f9;
+        font-family: var(--ns-font);
+        color: var(--ns-text);
         overflow: hidden;
       }
+
+      /* ---------- Search ---------- */
       .nav-search-container {
         position: absolute;
-        top: 40px;
-        left: 16px;
+        top: var(--ns-hud-top);
+        left: var(--ns-hud-left);
         z-index: 95;
-        width: 280px;
+        width: 300px;
         pointer-events: auto;
       }
       .nav-search-bar {
         display: flex;
         align-items: center;
-        background: rgba(15, 23, 42, 0.85);
-        backdrop-filter: blur(8px);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 8px;
-        padding: 5px 10px;
-        gap: 8px;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-        transition: border-color 0.15s, box-shadow 0.15s;
+        min-height: calc(var(--ns-target) + 8px);
+        background: var(--ns-surface);
+        backdrop-filter: var(--ns-blur);
+        -webkit-backdrop-filter: var(--ns-blur);
+        border: 1px solid var(--ns-border);
+        border-radius: var(--ns-radius-md);
+        padding: 0 var(--ns-space-2) 0 var(--ns-space-1);
+        gap: var(--ns-space-1);
+        box-shadow: var(--ns-shadow-sm);
+        transition: border-color var(--ns-dur-fast) ease, box-shadow var(--ns-dur-fast) ease;
       }
       .nav-search-bar:focus-within {
-        border-color: #38bdf8;
-        box-shadow: 0 4px 20px rgba(56, 189, 248, 0.25);
+        border-color: var(--ns-accent);
+        box-shadow: var(--ns-shadow-sm), 0 0 0 3px rgba(56, 189, 248, 0.22);
       }
       .nav-search-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: var(--ns-target);
+        height: var(--ns-target);
         background: transparent;
         border: none;
         padding: 0;
-        color: #38bdf8;
-        display: flex;
-        align-items: center;
+        color: var(--ns-accent);
         cursor: pointer;
       }
       .nav-search-input {
+        flex: 1;
+        min-width: 0;
         background: transparent;
         border: none;
         outline: none;
-        color: #f8fafc;
-        font-size: 13px;
+        color: var(--ns-text);
+        font-size: var(--ns-fs-md);
         font-weight: 500;
-        width: 100%;
+        caret-color: var(--ns-accent);
+        -webkit-appearance: none;
+        appearance: none;
       }
-      .nav-search-input::placeholder {
-        color: #94a3b8;
-      }
+      /* The bar's :focus-within ring is the focus indicator; no second ring on the input */
+      .nav-search-input:focus-visible { outline: none; }
+      .nav-search-input::-webkit-search-cancel-button { -webkit-appearance: none; }
+      .nav-search-input::placeholder { color: var(--ns-text-subtle); }
+      .nav-search-bar:focus-within .nav-search-kbd { opacity: 0; }
+      .nav-search-kbd { transition: opacity var(--ns-dur-fast) ease; }
       .nav-results-list {
         margin-top: 6px;
-        background: rgba(15, 23, 42, 0.94);
-        backdrop-filter: blur(12px);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        border-radius: 8px;
-        overflow: hidden;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-        max-height: 380px;
+        padding: var(--ns-space-1);
+        background: rgba(10, 17, 32, 0.98);
+        border: 1px solid var(--ns-border);
+        border-radius: var(--ns-radius-md);
+        box-shadow: var(--ns-shadow);
+        max-height: min(380px, 50vh);
         overflow-y: auto;
+        overscroll-behavior: contain;
+        transform-origin: top left;
+        transition: opacity var(--ns-dur-fast) var(--ns-ease-out), transform var(--ns-dur-fast) var(--ns-ease-out),
+          display var(--ns-dur-fast) allow-discrete;
+        @starting-style { opacity: 0; transform: translateY(-4px) scale(0.98); }
       }
+      .nav-results-list.hidden { opacity: 0; transform: translateY(-4px) scale(0.98); }
       .nav-result-row {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 8px 12px;
+        gap: var(--ns-space-3);
+        min-height: var(--ns-target);
+        padding: 6px 10px;
+        border-radius: var(--ns-radius-sm);
         cursor: pointer;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-        transition: background 0.1s;
       }
-      .nav-result-row:last-child {
-        border-bottom: none;
-      }
-      .nav-result-row:hover, .nav-result-row.selected {
-        background: rgba(30, 41, 59, 0.85);
-      }
+      .nav-result-row.selected { background: var(--ns-accent-soft); }
       .nav-result-name {
-        font-size: 13px;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: var(--ns-fs-md);
         font-weight: 600;
-        color: #f1f5f9;
+        color: var(--ns-text);
       }
-      .nav-result-row.selected .nav-result-name {
-        color: #38bdf8;
-      }
+      .nav-result-row.selected .nav-result-name { color: #ffffff; }
       .nav-result-cat {
-        font-size: 11px;
+        flex: none;
+        font-size: var(--ns-fs-xs);
         font-weight: 500;
-        color: #64748b;
+        color: var(--ns-text-muted);
         text-transform: lowercase;
       }
       .nav-result-empty {
-        padding: 12px 14px;
-        font-size: 12px;
-        color: #94a3b8;
+        padding: var(--ns-space-3) 14px;
+        font-size: var(--ns-fs-sm);
+        color: var(--ns-text-muted);
         text-align: center;
-        font-style: italic;
       }
+
+      /* ---------- Bottom cards ---------- */
+      .nav-bottom-stack { display: contents; }
+      .nav-route-card, .nav-poi-card {
+        background: var(--ns-surface-strong);
+        box-shadow: var(--ns-shadow);
+        pointer-events: auto;
+        transition: opacity var(--ns-dur) var(--ns-ease-out), translate var(--ns-dur) var(--ns-ease-out),
+          display var(--ns-dur) allow-discrete;
+        @starting-style { opacity: 0; translate: 0 8px; }
+      }
+      .nav-route-card.hidden, .nav-poi-card.hidden {
+        opacity: 0;
+        translate: 0 6px;
+        transition-duration: var(--ns-dur-fast);
+      }
+
       .nav-route-card {
         position: absolute;
-        bottom: 28px;
+        bottom: var(--ns-hud-bottom);
         left: 50%;
         transform: translateX(-50%);
         z-index: 90;
         display: flex;
         align-items: center;
-        gap: 12px;
-        background: rgba(15, 23, 42, 0.92);
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(34, 211, 238, 0.5);
-        border-radius: 20px;
-        padding: 8px 18px;
-        color: #f1f5f9;
-        font-size: 13px;
-        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4), 0 0 14px rgba(34, 211, 238, 0.25);
-        pointer-events: auto;
+        gap: var(--ns-space-2);
+        max-width: min(560px, calc(100% - 2 * var(--ns-edge)));
+        border: 1px solid var(--ns-route-soft);
+        border-radius: var(--ns-radius-pill);
+        padding: 5px 5px 5px 18px;
+        color: var(--ns-text);
+        font-size: var(--ns-fs-md);
+      }
+      .nav-route-card.arrived { border-color: rgba(74, 222, 128, 0.6); }
+      .nav-route-card.no-path { border-color: rgba(251, 146, 60, 0.6); }
+      .nav-route-content {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .nav-route-content strong {
-        color: #22d3ee;
+      .nav-route-content strong { color: var(--ns-route); font-weight: 700; }
+      .nav-route-dist {
+        margin-left: 6px;
+        font-weight: 700;
+        color: #ffffff;
       }
-      .nav-route-clear-btn {
-        background: transparent;
+      .nav-icon-btn {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: var(--ns-target);
+        height: var(--ns-target);
+        padding: 0;
         border: none;
-        color: #94a3b8;
-        font-size: 14px;
+        border-radius: var(--ns-radius-pill);
+        background: transparent;
+        color: var(--ns-text-muted);
         cursor: pointer;
-        padding: 2px 6px;
-        border-radius: 50%;
-        line-height: 1;
-        transition: color 0.15s, background 0.15s;
-      }
-      .nav-route-clear-btn:hover {
-        color: #f8fafc;
-        background: rgba(255, 255, 255, 0.15);
       }
       .nav-route-walk-btn {
-        background: #0284c7;
-        color: #ffffff;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: var(--ns-target);
+        padding: 0 14px;
         border: none;
-        border-radius: 9999px;
-        padding: 4px 12px;
-        font-size: 11px;
-        font-weight: 600;
+        border-radius: var(--ns-radius-pill);
+        background: var(--ns-primary);
+        color: #ffffff;
+        font-size: var(--ns-fs-sm);
+        font-weight: 700;
         cursor: pointer;
-        transition: background 0.15s;
+        white-space: nowrap;
       }
-      .nav-route-walk-btn:hover {
-        background: #0369a1;
+      .nav-route-walk-btn.walking { background: var(--ns-danger); }
+      @media (hover: hover) and (pointer: fine) {
+        .nav-icon-btn:hover { color: var(--ns-text); background: var(--ns-surface-hover); }
+        .nav-route-walk-btn:hover { background: var(--ns-primary-hover); }
+        .nav-route-walk-btn.walking:hover { background: var(--ns-danger-hover); }
+        .nav-result-row:hover { background: var(--ns-accent-soft); }
       }
-      .nav-route-walk-btn.walking {
-        background: #ef4444;
-      }
-      .nav-route-walk-btn.walking:hover {
-        background: #dc2626;
-      }
+
       .nav-poi-card {
         position: absolute;
-        bottom: 24px;
-        left: 16px;
+        bottom: var(--ns-hud-bottom);
+        left: var(--ns-hud-left);
         z-index: 90;
-        width: 280px;
-        max-width: calc(100vw - 32px);
-        background: rgba(15, 23, 42, 0.94);
-        backdrop-filter: blur(12px);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        border-radius: 12px;
-        padding: 14px 16px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-        pointer-events: auto;
+        width: 300px;
+        max-width: calc(100vw - 2 * var(--ns-edge));
+        border: 1px solid var(--ns-border);
+        border-radius: var(--ns-radius-lg);
+        padding: var(--ns-space-3) var(--ns-space-3) var(--ns-space-3) var(--ns-space-4);
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: var(--ns-space-2);
       }
       .nav-poi-card-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: var(--ns-space-2);
+        margin: -4px -4px 0 0;
       }
       .nav-poi-card-title {
-        font-size: 15px;
+        margin: 0;
+        min-width: 0;
+        font-size: var(--ns-fs-lg);
         font-weight: 700;
-        color: #f8fafc;
-      }
-      .nav-poi-card-close {
-        background: transparent;
-        border: none;
-        color: #94a3b8;
-        font-size: 14px;
-        cursor: pointer;
-        padding: 2px 6px;
-        border-radius: 50%;
-        line-height: 1;
-        transition: color 0.15s, background 0.15s;
-      }
-      .nav-poi-card-close:hover {
-        color: #f8fafc;
-        background: rgba(255, 255, 255, 0.15);
+        color: #ffffff;
+        overflow-wrap: anywhere;
+        text-wrap: balance;
       }
       .nav-poi-card-meta {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: var(--ns-space-2);
+        padding-right: var(--ns-space-1);
       }
       .nav-poi-card-cat {
-        font-size: 11px;
+        font-size: var(--ns-fs-xs);
         font-weight: 600;
         text-transform: lowercase;
-        background: rgba(56, 189, 248, 0.15);
-        color: #38bdf8;
+        background: var(--ns-accent-soft);
+        color: var(--ns-accent);
         padding: 2px 8px;
-        border-radius: 4px;
-        border: 1px solid rgba(56, 189, 248, 0.3);
+        border-radius: var(--ns-radius-pill);
       }
       .nav-poi-card-dist {
-        font-size: 12px;
-        font-weight: 500;
-        color: #cbd5e1;
+        font-size: var(--ns-fs-sm);
+        font-weight: 600;
+        color: var(--ns-text);
       }
       .nav-poi-card-desc {
-        font-size: 12px;
-        color: #94a3b8;
-        line-height: 1.4;
+        font-size: var(--ns-fs-sm);
+        color: var(--ns-text-muted);
+        line-height: 1.45;
+        overflow-wrap: anywhere;
       }
       .nav-poi-card-aliases {
-        font-size: 11px;
-        color: #64748b;
-        font-style: italic;
+        font-size: var(--ns-fs-xs);
+        color: var(--ns-text-muted);
+        overflow-wrap: anywhere;
       }
       .nav-poi-card-actions {
         display: flex;
-        gap: 8px;
-        margin-top: 4px;
+        gap: var(--ns-space-2);
+        margin-top: var(--ns-space-1);
+        padding-right: var(--ns-space-1);
       }
       .nav-poi-btn {
         flex: 1;
-        padding: 6px 12px;
-        border-radius: 6px;
-        font-size: 12px;
-        font-weight: 600;
+        min-height: var(--ns-target);
+        padding: 0 var(--ns-space-3);
+        border-radius: var(--ns-radius-sm);
+        font-size: var(--ns-fs-sm);
+        font-weight: 700;
         cursor: pointer;
-        transition: background 0.15s, border-color 0.15s;
       }
       .nav-poi-btn.primary {
-        background: #0284c7;
+        background: var(--ns-primary);
         color: #ffffff;
-        border: none;
-      }
-      .nav-poi-btn.primary:hover {
-        background: #0369a1;
+        border: 1px solid transparent;
       }
       .nav-poi-btn.secondary {
-        background: rgba(255, 255, 255, 0.08);
-        color: #f1f5f9;
-        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: var(--ns-surface-hover);
+        color: var(--ns-text);
+        border: 1px solid var(--ns-border-strong);
       }
-      .nav-poi-btn.secondary:hover {
-        background: rgba(255, 255, 255, 0.16);
+      @media (hover: hover) and (pointer: fine) {
+        .nav-poi-btn.primary:hover { background: var(--ns-primary-hover); }
+        .nav-poi-btn.secondary:hover { background: rgba(255, 255, 255, 0.16); }
       }
-      @media (pointer: coarse) {
+
+      /* Below 900 px: POI card and route card share one bottom-left column */
+      @media (max-width: 900px) {
+        .nav-bottom-stack {
+          position: absolute;
+          left: var(--ns-hud-left);
+          bottom: var(--ns-hud-bottom);
+          z-index: 90;
+          display: flex;
+          flex-direction: column;
+          gap: var(--ns-space-2);
+          width: min(380px, calc(100% - 2 * var(--ns-edge)));
+          pointer-events: none;
+        }
+        .nav-route-card, .nav-poi-card {
+          position: static;
+          transform: none;
+          width: auto;
+          max-width: none;
+        }
+      }
+
+      /* Phone: search spans the top row */
+      @media (max-width: 760px) {
         .nav-search-container {
-          top: 40px;
-          left: 12px;
-          right: 12px;
+          left: var(--ns-hud-left);
+          right: var(--ns-hud-right);
           width: auto;
         }
-        .nav-result-row {
-          min-height: 44px;
-          padding: 10px 14px;
-          font-size: 14px;
-        }
-        .nav-result-name {
-          font-size: 14px;
-        }
-        .nav-route-card {
-          bottom: 20px;
-          max-width: 90%;
-          font-size: 12px;
-        }
+        .nav-search-input { font-size: 16px; } /* 16 px stops iOS zooming into the field */
+        .nav-bottom-stack { right: var(--ns-hud-right); width: auto; }
+        .nav-poi-card { padding: var(--ns-space-2) var(--ns-space-2) var(--ns-space-2) var(--ns-space-3); gap: 6px; }
       }
     `;
     document.head.appendChild(style);
