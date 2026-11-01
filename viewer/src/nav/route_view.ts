@@ -2,11 +2,13 @@
  * Namma Space: Route & POI View (Three.js & DOM overlay) (Round 2)
  * Renders the active walkable navigation path as an animated cyan ribbon with a pulsing goal ring,
  * and projects POI labels as HTML pills over the canvas.
+ * Under prefers-reduced-motion the ribbon appears at once and the ring and dashes stay still.
  */
 
 import * as THREE from 'three';
 import type { POI } from '../contracts/types.js';
 import type { Point2 } from './astar.js';
+import { ensureTokens } from '../ui/tokens.js';
 
 export interface ProjectedLabel {
   x: number;
@@ -116,10 +118,13 @@ export class RouteView {
   private _isGrowing = false;
   private _growElapsed = 0;
   private readonly _growDuration = 0.5;
+  private readonly _reduceMotion: MediaQueryList | null;
 
   constructor(scene: THREE.Scene, container?: HTMLElement) {
     this._scene = scene;
     this._texture = createPathTexture();
+    this._reduceMotion =
+      typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
     this._ribbonMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
@@ -134,9 +139,10 @@ export class RouteView {
     const parent = container ?? document.body;
     this._labelContainer = document.createElement('div');
     this._labelContainer.id = 'namma-poi-labels';
-    this._labelContainer.className = 'namma-poi-labels-container';
+    this._labelContainer.className = 'namma-poi-labels-container ns-ui';
     parent.appendChild(this._labelContainer);
 
+    ensureTokens();
     this._injectStyles();
   }
 
@@ -150,9 +156,11 @@ export class RouteView {
     this._labelElements.clear();
 
     for (const poi of pois) {
-      const pill = document.createElement('div');
+      const pill = document.createElement('button');
+      pill.type = 'button';
       pill.className = 'namma-poi-pill';
       pill.textContent = poi.name;
+      pill.title = `${poi.name}: show details`;
       pill.dataset.poiId = poi.poi_id;
 
       // Click/tap to open POI card (only active when pointer is unlocked)
@@ -190,7 +198,7 @@ export class RouteView {
     }
 
     this._fullPoints = points;
-    if (animate) {
+    if (animate && !this._reduceMotion?.matches) {
       this._isGrowing = true;
       this._growElapsed = 0;
       const initial = this._interpolatePathFraction(points, 0.02);
@@ -313,13 +321,13 @@ export class RouteView {
         this._isGrowing = false;
         this._buildGoalRing(this._fullPoints[this._fullPoints.length - 1]);
       }
-    } else if (this._ribbonMesh) {
+    } else if (this._ribbonMesh && !this._reduceMotion?.matches) {
       // Animate path dashes towards goal
       this._texture.offset.y -= 1.4 * dtS;
     }
 
     // Pulse goal ring
-    if (this._ringMesh) {
+    if (this._ringMesh && !this._reduceMotion?.matches) {
       this._pulseTime += dtS;
       const pulse = (Math.sin(this._pulseTime * 4.0) + 1) * 0.5;
       const scale = 1.0 + 0.12 * pulse;
@@ -454,42 +462,57 @@ export class RouteView {
         pointer-events: none;
         overflow: hidden;
         z-index: 50;
+        font-family: var(--ns-font);
       }
       .namma-poi-pill {
         position: absolute;
         top: 0;
         left: 0;
         transform: translate(-50%, -50%);
-        background: rgba(15, 23, 42, 0.85);
-        backdrop-filter: blur(6px);
+        margin: 0;
+        background: rgba(10, 17, 32, 0.88);
         border: 1px solid rgba(56, 189, 248, 0.45);
-        border-radius: 9999px;
-        padding: 3px 9px;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        font-size: 11px;
+        border-radius: var(--ns-radius-pill);
+        padding: 4px 10px;
+        font-family: var(--ns-font);
+        font-size: var(--ns-fs-xs);
         font-weight: 600;
-        color: #f1f5f9;
+        line-height: 1.3;
+        color: var(--ns-text);
         white-space: nowrap;
         letter-spacing: 0.2px;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-        transition: opacity 0.15s ease-out, background 0.15s, border-color 0.15s, transform 0.15s;
+        box-shadow: var(--ns-shadow-sm);
+        /* transform is written every frame, so it is never transitioned (labels would trail the camera) */
+        transition: background-color var(--ns-dur-fast) ease, border-color var(--ns-dur-fast) ease,
+          box-shadow var(--ns-dur-fast) ease;
         display: none;
         pointer-events: auto;
         cursor: pointer;
         user-select: none;
       }
-      .namma-poi-pill:hover {
-        background: rgba(30, 41, 59, 0.95);
-        border-color: rgba(56, 189, 248, 0.85);
-        transform: translate(-50%, -50%) scale(1.05);
+      .namma-poi-pill::before {
+        content: "";
+        position: absolute;
+        inset: -6px -4px;
+      }
+      @media (pointer: coarse) {
+        .namma-poi-pill { font-size: var(--ns-fs-sm); padding: 5px 12px; }
+        .namma-poi-pill::before { inset: -10px -6px; }
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .namma-poi-pill:hover {
+          background: rgba(30, 41, 59, 0.96);
+          border-color: rgba(56, 189, 248, 0.9);
+          box-shadow: var(--ns-shadow-sm), 0 0 0 3px rgba(56, 189, 248, 0.18);
+        }
       }
       .namma-poi-pill.highlight {
         background: rgba(14, 116, 144, 0.95);
-        border: 1.5px solid #22d3ee;
+        border: 1.5px solid var(--ns-route);
         color: #ffffff;
-        font-size: 12px;
+        font-size: var(--ns-fs-sm);
         font-weight: 700;
-        box-shadow: 0 0 14px rgba(34, 211, 238, 0.7);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4), 0 0 14px rgba(34, 211, 238, 0.55);
       }
     `;
     document.head.appendChild(style);
