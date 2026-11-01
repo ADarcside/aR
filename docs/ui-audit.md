@@ -85,7 +85,7 @@ The `ui:` commits after this audit fix the following:
 Still open:
 
 - Button copy is not in Title Case. The existing wording was kept on purpose.
-- In tag mode on a phone, the Places sheet can overlap an open POI card.
+- ~~In tag mode on a phone, the Places sheet can overlap an open POI card.~~ Fixed in the tag-mode pass. The sheet drops to its header while a POI or route card is open, and the cards sit above it via `--ns-sheet-h`. Delete and Clear draft use an in-page dialog instead of `window.confirm`.
 - Everything was checked on the synthetic test room, not on K-720.
 
 After the fixes, Impeccable's detector reports 0 findings on the rendered page. It first flagged a radial-gradient glow on the new loading screen, which was removed.

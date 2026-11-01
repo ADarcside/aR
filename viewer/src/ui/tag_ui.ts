@@ -5,6 +5,10 @@
  * Allows walking/flying around the scene and dropping POI tags (P key),
  * editing them, moving them to current position, deleting, exporting as pois.json,
  * and persisting a local draft in localStorage via PoiDraftStore.
+ *
+ * Styling comes only from tokens.ts (shared buttons, inputs, dialogs). On phones the Places panel
+ * is a bottom sheet: it drops to its header while a POI or route card is open, and publishes its
+ * height as --ns-sheet-h so those cards sit above it instead of underneath.
  */
 
 import type { Id, POI } from '../contracts/types.js';
@@ -15,7 +19,7 @@ import {
   PoiDraftStore,
   downloadPoiSet,
 } from '../nav/pois.js';
-import { ensureTokens, icon } from './tokens.js';
+import { ensureTokens, icon, trapTab } from './tokens.js';
 
 export interface TagUIOptions {
   sceneId: Id;
@@ -25,6 +29,14 @@ export interface TagUIOptions {
   onPoisChange: (pois: POI[]) => void;
   manifestPois?: POI[];
 }
+
+interface ConfirmOptions {
+  title: string;
+  confirmLabel: string;
+}
+
+const PHONE_QUERY = '(max-width: 760px)';
+const NAV_CARD_OPEN = '.nav-poi-card:not(.hidden), .nav-route-card:not(.hidden)';
 
 export class TagUI {
   private readonly _sceneId: Id;
@@ -39,10 +51,12 @@ export class TagUI {
   private _lastCategory: string = 'furniture';
   private _editingPoi: POI | null = null;
   private _isPanelCollapsed = false;
+  private _formReturnFocus: HTMLElement | null = null;
 
   // DOM Elements
   private readonly _toastContainer: HTMLElement;
   private readonly _panel: HTMLElement;
+  private readonly _panelBody: HTMLElement;
   private readonly _countBadge: HTMLElement;
   private readonly _poiListContainer: HTMLElement;
   private readonly _collapseBtn: HTMLButtonElement;
@@ -55,6 +69,16 @@ export class TagUI {
   private readonly _saveBtn: HTMLButtonElement;
   private readonly _cancelBtn: HTMLButtonElement;
 
+  // In-page confirm dialog (replaces window.confirm)
+  private readonly _confirmOverlay: HTMLElement;
+  private readonly _confirmTitle: HTMLElement;
+  private readonly _confirmOkBtn: HTMLButtonElement;
+  private readonly _confirmCancelBtn: HTMLButtonElement;
+  private _confirmResolve: ((ok: boolean) => void) | null = null;
+  private _confirmReturnFocus: HTMLElement | null = null;
+
+  private readonly _phoneQuery: MediaQueryList | null;
+
   constructor(options: TagUIOptions) {
     this._sceneId = options.sceneId;
     this._getPose = options.getPose;
@@ -62,6 +86,7 @@ export class TagUI {
     this._onPoisChange = options.onPoisChange;
     this._draftStore = new PoiDraftStore(this._sceneId);
     this._manifestPois = options.manifestPois ? [...options.manifestPois] : [];
+    this._phoneQuery = window.matchMedia ? window.matchMedia(PHONE_QUERY) : null;
 
     const parent = options.container ?? document.body;
 
@@ -80,10 +105,11 @@ export class TagUI {
     this._toastContainer.setAttribute('aria-live', 'polite');
     this._root.appendChild(this._toastContainer);
 
-    // 2. Tag Panel (right side)
-    this._panel = document.createElement('div');
+    // 2. Tag Panel (right side; bottom sheet on phones)
+    this._panel = document.createElement('section');
     this._panel.id = 'tag-panel';
     this._panel.className = 'tag-panel';
+    this._panel.setAttribute('aria-label', 'Tagged places');
 
     const header = document.createElement('div');
     header.className = 'tag-panel-header';
@@ -91,7 +117,7 @@ export class TagUI {
     const titleWrap = document.createElement('div');
     titleWrap.className = 'tag-panel-title-wrap';
 
-    const title = document.createElement('span');
+    const title = document.createElement('h2');
     title.className = 'tag-panel-title';
     title.textContent = 'Places';
 
@@ -99,32 +125,38 @@ export class TagUI {
     this._countBadge.className = 'tag-count-badge';
     this._countBadge.textContent = '(0)';
 
-    titleWrap.append(title, this._countBadge);
+    const modeChip = document.createElement('span');
+    modeChip.className = 'tag-mode-chip';
+    modeChip.textContent = 'Tag mode';
+
+    titleWrap.append(title, this._countBadge, modeChip);
 
     this._collapseBtn = document.createElement('button');
-    this._collapseBtn.className = 'tag-collapse-btn ns-press';
+    this._collapseBtn.className = 'tag-icon-btn tag-collapse-btn ns-press';
     this._collapseBtn.setAttribute('aria-label', 'Toggle tag panel');
+    this._collapseBtn.setAttribute('aria-controls', 'tag-panel-body');
     this._collapseBtn.setAttribute('aria-expanded', 'true');
     this._collapseBtn.title = 'Collapse/Expand panel';
     this._collapseBtn.innerHTML =
       '<svg class="ns-icon tag-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-    this._collapseBtn.addEventListener('click', () => this.toggleCollapse());
+    this._collapseBtn.addEventListener('click', () => this._onCollapseClick());
 
     header.append(titleWrap, this._collapseBtn);
     this._panel.appendChild(header);
 
-    const body = document.createElement('div');
-    body.className = 'tag-panel-body';
+    this._panelBody = document.createElement('div');
+    this._panelBody.id = 'tag-panel-body';
+    this._panelBody.className = 'tag-panel-body';
 
     this._poiListContainer = document.createElement('div');
     this._poiListContainer.className = 'tag-poi-list';
-    body.appendChild(this._poiListContainer);
+    this._panelBody.appendChild(this._poiListContainer);
 
     const footer = document.createElement('div');
     footer.className = 'tag-panel-footer';
 
     const exportBtn = document.createElement('button');
-    exportBtn.className = 'tag-btn primary ns-press';
+    exportBtn.className = 'ns-btn ns-btn-primary ns-press';
     exportBtn.textContent = 'Export pois.json';
     exportBtn.title = 'Download pois.json file';
     exportBtn.addEventListener('click', () => {
@@ -133,38 +165,42 @@ export class TagUI {
     });
 
     const clearBtn = document.createElement('button');
-    clearBtn.className = 'tag-btn danger ns-press';
+    clearBtn.className = 'ns-btn ns-btn-danger-soft ns-press';
     clearBtn.textContent = 'Clear draft';
     clearBtn.title = 'Clear browser draft and revert to original places';
     clearBtn.addEventListener('click', () => {
-      if (window.confirm('Clear local draft and revert to original places?')) {
+      void this._confirm({
+        title: 'Clear local draft and revert to original places?',
+        confirmLabel: 'Clear draft',
+      }).then(ok => {
+        if (!ok) return;
         this._draftStore.clear();
         this._pois = this._manifestPois.map(p => ({ ...p }));
         this._draftStore.save(this._pois);
         this._onPoisChange(this._pois);
         this._renderList();
         this.showToast('Draft cleared');
-      }
+      });
     });
 
     footer.append(exportBtn, clearBtn);
-    body.appendChild(footer);
-    this._panel.appendChild(body);
+    this._panelBody.appendChild(footer);
+    this._panel.appendChild(this._panelBody);
     this._root.appendChild(this._panel);
 
     // 3. Inline Form Modal (for Add & Edit)
     this._formOverlay = document.createElement('div');
     this._formOverlay.id = 'tag-form-modal';
-    this._formOverlay.className = 'tag-form-overlay hidden';
+    this._formOverlay.className = 'ns-scrim tag-form-overlay hidden';
 
     const card = document.createElement('div');
-    card.className = 'tag-form-card';
+    card.className = 'ns-dialog tag-form-card';
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.setAttribute('aria-labelledby', 'tag-form-title');
 
-    this._formTitle = document.createElement('h3');
-    this._formTitle.className = 'tag-form-title';
+    this._formTitle = document.createElement('h2');
+    this._formTitle.className = 'ns-dialog-title';
     this._formTitle.id = 'tag-form-title';
     this._formTitle.textContent = 'Add Place';
     card.appendChild(this._formTitle);
@@ -185,11 +221,12 @@ export class TagUI {
     this._nameInput = document.createElement('input');
     this._nameInput.type = 'text';
     this._nameInput.id = 'tag-name-input';
-    this._nameInput.className = 'tag-input';
+    this._nameInput.className = 'ns-input';
     this._nameInput.placeholder = 'e.g. Desk…';
     this._nameInput.name = 'poi-name';
     this._nameInput.required = true;
     this._nameInput.autocomplete = 'off';
+    this._nameInput.enterKeyHint = 'done';
     nameGroup.append(nameLabel, this._nameInput);
     form.appendChild(nameGroup);
 
@@ -201,7 +238,7 @@ export class TagUI {
     catLabel.htmlFor = 'tag-cat-select';
     this._categorySelect = document.createElement('select');
     this._categorySelect.id = 'tag-cat-select';
-    this._categorySelect.className = 'tag-select';
+    this._categorySelect.className = 'ns-input tag-select';
     for (const cat of POI_CATEGORIES) {
       const opt = document.createElement('option');
       opt.value = cat;
@@ -220,10 +257,11 @@ export class TagUI {
     this._aliasesInput = document.createElement('input');
     this._aliasesInput.type = 'text';
     this._aliasesInput.id = 'tag-aliases-input';
-    this._aliasesInput.className = 'tag-input';
+    this._aliasesInput.className = 'ns-input';
     this._aliasesInput.placeholder = 'e.g. table, study…';
     this._aliasesInput.name = 'poi-aliases';
     this._aliasesInput.autocomplete = 'off';
+    this._aliasesInput.enterKeyHint = 'done';
     aliasGroup.append(aliasLabel, this._aliasesInput);
     form.appendChild(aliasGroup);
 
@@ -237,17 +275,17 @@ export class TagUI {
 
     // Buttons
     const btnRow = document.createElement('div');
-    btnRow.className = 'tag-btn-row';
+    btnRow.className = 'ns-dialog-actions';
 
     this._cancelBtn = document.createElement('button');
     this._cancelBtn.type = 'button';
-    this._cancelBtn.className = 'tag-btn ns-press';
+    this._cancelBtn.className = 'ns-btn ns-press';
     this._cancelBtn.textContent = 'Cancel';
     this._cancelBtn.addEventListener('click', () => this.closeForm());
 
     this._saveBtn = document.createElement('button');
     this._saveBtn.type = 'submit';
-    this._saveBtn.className = 'tag-btn primary ns-press';
+    this._saveBtn.className = 'ns-btn ns-btn-primary ns-press';
     this._saveBtn.textContent = 'Save';
 
     btnRow.append(this._cancelBtn, this._saveBtn);
@@ -256,6 +294,34 @@ export class TagUI {
     card.appendChild(form);
     this._formOverlay.appendChild(card);
     this._root.appendChild(this._formOverlay);
+
+    // 4. Confirm dialog (delete, clear draft)
+    this._confirmOverlay = document.createElement('div');
+    this._confirmOverlay.id = 'tag-confirm-modal';
+    this._confirmOverlay.className = 'ns-scrim tag-confirm-overlay hidden';
+    const confirmCard = document.createElement('div');
+    confirmCard.className = 'ns-dialog tag-confirm-card';
+    confirmCard.setAttribute('role', 'alertdialog');
+    confirmCard.setAttribute('aria-modal', 'true');
+    confirmCard.setAttribute('aria-labelledby', 'tag-confirm-title');
+    this._confirmTitle = document.createElement('h2');
+    this._confirmTitle.id = 'tag-confirm-title';
+    this._confirmTitle.className = 'ns-dialog-title';
+    const confirmActions = document.createElement('div');
+    confirmActions.className = 'ns-dialog-actions';
+    this._confirmCancelBtn = document.createElement('button');
+    this._confirmCancelBtn.type = 'button';
+    this._confirmCancelBtn.className = 'ns-btn ns-press';
+    this._confirmCancelBtn.textContent = 'Cancel';
+    this._confirmCancelBtn.addEventListener('click', () => this._closeConfirm(false));
+    this._confirmOkBtn = document.createElement('button');
+    this._confirmOkBtn.type = 'button';
+    this._confirmOkBtn.className = 'ns-btn ns-btn-danger ns-press';
+    this._confirmOkBtn.addEventListener('click', () => this._closeConfirm(true));
+    confirmActions.append(this._confirmCancelBtn, this._confirmOkBtn);
+    confirmCard.append(this._confirmTitle, confirmActions);
+    this._confirmOverlay.appendChild(confirmCard);
+    this._root.appendChild(this._confirmOverlay);
 
     parent.appendChild(this._root);
 
@@ -270,16 +336,46 @@ export class TagUI {
       }
     });
 
+    // Keys inside an open dialog stay in it: Esc closes, Tab cycles, and game shortcuts
+    // (P, N, H, /, WASD) don't fire from its buttons. keyup is left alone so held keys release.
+    this._formOverlay.addEventListener('keydown', e => {
+      trapTab(card, e);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeForm();
+      }
+      e.stopPropagation();
+    });
+    this._confirmOverlay.addEventListener('keydown', e => {
+      trapTab(confirmCard, e);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this._closeConfirm(false);
+      }
+      e.stopPropagation();
+    });
+
     // Close on overlay click outside card
     this._formOverlay.addEventListener('click', e => {
       if (e.target === this._formOverlay) {
         this.closeForm();
       }
     });
+    this._confirmOverlay.addEventListener('click', e => {
+      if (e.target === this._confirmOverlay) this._closeConfirm(false);
+    });
+
+    // Phone bottom sheet: publish its height so the POI and route cards stack above it
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this._syncSheet()).observe(this._panel);
+    }
+    this._phoneQuery?.addEventListener?.('change', () => this._syncSheet());
+    this._syncSheet();
   }
 
+  /** True while the add/edit form or the confirm dialog is open (main.ts skips pointer lock then) */
   get isFormOpen(): boolean {
-    return !this._formOverlay.classList.contains('hidden');
+    return !this._formOverlay.classList.contains('hidden') || !this._confirmOverlay.classList.contains('hidden');
   }
 
   setManifestPois(pois: POI[]): void {
@@ -294,7 +390,7 @@ export class TagUI {
   toggleCollapse(): void {
     this._isPanelCollapsed = !this._isPanelCollapsed;
     this._panel.classList.toggle('collapsed', this._isPanelCollapsed);
-    this._collapseBtn.setAttribute('aria-expanded', String(!this._isPanelCollapsed));
+    this._syncSheet();
   }
 
   showToast(msg: string, durationMs = 3000): void {
@@ -310,6 +406,7 @@ export class TagUI {
   }
 
   openAdd(): void {
+    if (!this._confirmOverlay.classList.contains('hidden')) return;
     document.exitPointerLock?.();
     this._editingPoi = null;
     this._formTitle.textContent = 'Add Place';
@@ -321,7 +418,9 @@ export class TagUI {
     const walkable = this._isWalkable ? this._isWalkable(pose.x, pose.z) : true;
     this._warningBox.classList.toggle('hidden', walkable);
 
-    this._formOverlay.classList.remove('hidden');
+    this._showForm();
+    // P is a game shortcut: after Save or Cancel focus goes back to the scene, as before
+    this._formReturnFocus = null;
     setTimeout(() => this._nameInput.focus(), 60);
   }
 
@@ -336,7 +435,7 @@ export class TagUI {
     const walkable = this._isWalkable ? this._isWalkable(poi.position.x, poi.position.z) : true;
     this._warningBox.classList.toggle('hidden', walkable);
 
-    this._formOverlay.classList.remove('hidden');
+    this._showForm();
     setTimeout(() => {
       this._nameInput.focus();
       this._nameInput.select();
@@ -349,6 +448,76 @@ export class TagUI {
     this._nameInput.blur();
     this._aliasesInput.blur();
     this._categorySelect.blur();
+    this._restoreFocus(this._formReturnFocus);
+    this._formReturnFocus = null;
+  }
+
+  private _showForm(): void {
+    if (this._formOverlay.classList.contains('hidden')) {
+      this._formReturnFocus = document.activeElement as HTMLElement | null;
+    }
+    this._formOverlay.classList.remove('hidden');
+  }
+
+  /** In-page replacement for window.confirm: resolves true on confirm, false on Cancel, Esc or backdrop */
+  private _confirm(opts: ConfirmOptions): Promise<boolean> {
+    if (this._confirmResolve) this._closeConfirm(false);
+    document.exitPointerLock?.();
+    this._confirmTitle.textContent = opts.title;
+    this._confirmOkBtn.textContent = opts.confirmLabel;
+    this._confirmReturnFocus = document.activeElement as HTMLElement | null;
+    this._confirmOverlay.classList.remove('hidden');
+    // The safe choice has focus, so Enter right after the click doesn't delete anything
+    this._confirmCancelBtn.focus();
+    return new Promise(resolve => {
+      this._confirmResolve = resolve;
+    });
+  }
+
+  private _closeConfirm(ok: boolean): void {
+    if (this._confirmOverlay.classList.contains('hidden')) return;
+    this._confirmOverlay.classList.add('hidden');
+    const resolve = this._confirmResolve;
+    this._confirmResolve = null;
+    this._restoreFocus(this._confirmReturnFocus);
+    this._confirmReturnFocus = null;
+    resolve?.(ok);
+  }
+
+  /** Returns focus to the control that opened a dialog, unless it was removed or is the canvas */
+  private _restoreFocus(el: HTMLElement | null): void {
+    if (el && el.isConnected && el !== document.body && el.tagName !== 'CANVAS') {
+      el.focus();
+    }
+  }
+
+  private _isPhone(): boolean {
+    return Boolean(this._phoneQuery?.matches);
+  }
+
+  /** Chevron: on a phone with a POI or route card open, it opens or closes the sheet over the peek state */
+  private _onCollapseClick(): void {
+    const cardOpen = this._isPhone() && Boolean(document.querySelector(NAV_CARD_OPEN));
+    if (cardOpen && !this._panel.classList.contains('peek-open')) {
+      this._panel.classList.add('peek-open');
+      if (this._isPanelCollapsed) this.toggleCollapse();
+    } else if (cardOpen) {
+      this._panel.classList.remove('peek-open');
+    } else {
+      this._panel.classList.remove('peek-open');
+      this.toggleCollapse();
+    }
+    this._syncSheet();
+  }
+
+  /** Keeps aria-expanded and --ns-sheet-h in step with what the sheet actually shows */
+  private _syncSheet(): void {
+    if (!document.querySelector(NAV_CARD_OPEN)) this._panel.classList.remove('peek-open');
+    const bodyShown = getComputedStyle(this._panelBody).display !== 'none';
+    this._collapseBtn.setAttribute('aria-expanded', String(bodyShown));
+    this._panel.classList.toggle('body-hidden', !bodyShown);
+    const sheetH = this._isPhone() ? `${Math.ceil(this._panel.getBoundingClientRect().height) + 8}px` : '0px';
+    document.documentElement.style.setProperty('--ns-sheet-h', sheetH);
   }
 
   private _submitForm(): void {
@@ -438,22 +607,22 @@ export class TagUI {
       const actions = document.createElement('div');
       actions.className = 'tag-poi-actions';
 
-      // ✎ Edit button
+      // Edit button
       const editBtn = document.createElement('button');
-      editBtn.className = 'tag-action-btn ns-press';
+      editBtn.className = 'tag-icon-btn tag-action-btn ns-press';
       editBtn.title = 'Edit place';
       editBtn.setAttribute('aria-label', `Edit ${poi.name}`);
-      editBtn.innerHTML = icon('edit', 15);
+      editBtn.innerHTML = icon('edit', 16);
       editBtn.addEventListener('click', () => {
         this.openEdit(poi);
       });
 
-      // ⌖ Move here button
+      // Move here button
       const moveBtn = document.createElement('button');
-      moveBtn.className = 'tag-action-btn ns-press';
+      moveBtn.className = 'tag-icon-btn tag-action-btn ns-press';
       moveBtn.title = 'Move here (current position)';
       moveBtn.setAttribute('aria-label', `Move ${poi.name} here`);
-      moveBtn.innerHTML = icon('target', 15);
+      moveBtn.innerHTML = icon('target', 16);
       moveBtn.addEventListener('click', () => {
         const pose = this._getPose();
         poi.position.x = Math.round(pose.x * 1000) / 1000;
@@ -472,20 +641,21 @@ export class TagUI {
         }
       });
 
-      // 🗑 Delete button
+      // Delete button
       const delBtn = document.createElement('button');
-      delBtn.className = 'tag-action-btn delete ns-press';
+      delBtn.className = 'tag-icon-btn tag-action-btn delete ns-press';
       delBtn.title = 'Delete place';
       delBtn.setAttribute('aria-label', `Delete ${poi.name}`);
-      delBtn.innerHTML = icon('trash', 15);
+      delBtn.innerHTML = icon('trash', 16);
       delBtn.addEventListener('click', () => {
-        if (window.confirm(`Delete "${poi.name}"?`)) {
+        void this._confirm({ title: `Delete "${poi.name}"?`, confirmLabel: 'Delete' }).then(ok => {
+          if (!ok) return;
           this._pois = this._pois.filter(p => p.poi_id !== poi.poi_id);
           this._draftStore.save(this._pois);
           this._onPoisChange(this._pois);
           this._renderList();
           this.showToast(`Deleted ${poi.name}`);
-        }
+        });
       });
 
       actions.append(editBtn, moveBtn, delBtn);
@@ -495,13 +665,17 @@ export class TagUI {
   }
 
   private _injectStyles(): void {
+    if (document.getElementById('namma-tag-ui-style')) return;
     const style = document.createElement('style');
+    style.id = 'namma-tag-ui-style';
     style.textContent = `
       .namma-tag-ui-layer {
         font-family: var(--ns-font);
         color: var(--ns-text);
         pointer-events: none;
       }
+
+      /* ---------- Toasts ---------- */
       .tag-toast-container {
         position: fixed;
         top: calc(var(--ns-hud-top) + var(--ns-target) + 16px);
@@ -511,6 +685,8 @@ export class TagUI {
         flex-direction: column;
         align-items: center;
         gap: var(--ns-space-2);
+        width: max-content;
+        max-width: calc(100% - 2 * var(--ns-edge));
         z-index: 500;
         pointer-events: none;
       }
@@ -523,7 +699,7 @@ export class TagUI {
         font-size: var(--ns-fs-md);
         font-weight: 600;
         box-shadow: var(--ns-shadow);
-        pointer-events: auto;
+        overflow-wrap: anywhere;
         transition: opacity var(--ns-dur) var(--ns-ease-out), translate var(--ns-dur) var(--ns-ease-out);
         @starting-style { opacity: 0; translate: 0 -6px; }
       }
@@ -532,6 +708,8 @@ export class TagUI {
         translate: 0 -6px;
         transition-duration: var(--ns-dur-fast);
       }
+
+      /* ---------- Places panel (same card as the POI card) ---------- */
       .tag-panel {
         position: fixed;
         top: calc(var(--ns-hud-top) + var(--ns-target) + 16px);
@@ -556,40 +734,58 @@ export class TagUI {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: var(--ns-space-1) var(--ns-space-1) var(--ns-space-1) 14px;
+        gap: var(--ns-space-2);
+        padding: var(--ns-space-1) var(--ns-space-1) var(--ns-space-1) var(--ns-space-4);
         border-bottom: 1px solid var(--ns-border);
       }
-      .tag-panel.collapsed .tag-panel-header { border-bottom: 0; }
+      .tag-panel.body-hidden .tag-panel-header { border-bottom: 0; }
       .tag-panel-title-wrap {
         display: flex;
-        align-items: center;
+        align-items: baseline;
         gap: 6px;
+        min-width: 0;
       }
       .tag-panel-title {
+        margin: 0;
         font-weight: 700;
         font-size: var(--ns-fs-lg);
-        color: #ffffff;
+        color: var(--ns-text-strong);
       }
       .tag-count-badge {
         font-size: var(--ns-fs-md);
         color: var(--ns-text-muted);
         font-variant-numeric: tabular-nums;
       }
-      .tag-collapse-btn {
+      .tag-mode-chip {
+        display: none;
+        align-self: center;
+        margin-left: var(--ns-space-1);
+        padding: 2px 8px;
+        border-radius: var(--ns-radius-pill);
+        background: var(--ns-warn);
+        color: var(--ns-on-fill);
+        font-size: var(--ns-fs-xs);
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .tag-icon-btn {
+        flex: none;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         width: var(--ns-target);
         height: var(--ns-target);
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: var(--ns-radius-sm);
         background: transparent;
-        border: none;
         color: var(--ns-text-muted);
         cursor: pointer;
-        padding: 0;
-        border-radius: var(--ns-radius-sm);
       }
       .tag-chevron { transition: rotate var(--ns-dur) var(--ns-ease-out); }
-      .tag-panel.collapsed .tag-chevron { rotate: -90deg; }
+      .tag-panel.body-hidden .tag-chevron { rotate: -90deg; }
       .tag-panel-body {
         display: flex;
         flex-direction: column;
@@ -615,10 +811,10 @@ export class TagUI {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        background: rgba(37, 50, 72, 0.5);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: var(--ns-radius-sm);
-        padding: 6px 6px 6px 10px;
+        background: var(--ns-row);
+        border: 1px solid var(--ns-row-border);
+        border-radius: var(--ns-radius-md);
+        padding: var(--ns-space-1) var(--ns-space-1) var(--ns-space-1) var(--ns-space-3);
         gap: var(--ns-space-2);
       }
       .tag-poi-info {
@@ -628,7 +824,7 @@ export class TagUI {
       .tag-poi-name {
         font-size: var(--ns-fs-md);
         font-weight: 600;
-        color: #ffffff;
+        color: var(--ns-text-strong);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -637,111 +833,53 @@ export class TagUI {
         display: flex;
         align-items: center;
         gap: 6px;
+        min-width: 0;
         margin-top: 3px;
+        white-space: nowrap;
+        overflow: hidden;
       }
       .tag-poi-category {
-        font-size: 10px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+        flex: none;
+        font-size: var(--ns-fs-xs);
+        font-weight: 600;
+        text-transform: lowercase;
         background: var(--ns-accent-soft);
         color: var(--ns-accent);
-        padding: 1px 6px;
+        padding: 1px 8px;
         border-radius: var(--ns-radius-pill);
-        font-weight: 700;
       }
       .tag-poi-pos {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-size: var(--ns-fs-xs);
         color: var(--ns-text-subtle);
-        font-family: ui-monospace, monospace;
       }
       .tag-poi-actions {
+        flex: none;
         display: flex;
         align-items: center;
         gap: 2px;
       }
-      .tag-action-btn {
-        background: transparent;
-        border: 1px solid transparent;
-        color: var(--ns-text-muted);
-        border-radius: var(--ns-radius-sm);
-        width: var(--ns-target);
-        height: var(--ns-target);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        padding: 0;
-      }
       .tag-panel-footer {
-        padding: 10px;
+        padding: var(--ns-space-2);
         border-top: 1px solid var(--ns-border);
         display: flex;
         gap: var(--ns-space-2);
       }
-      .tag-btn {
-        flex: 1;
-        min-height: var(--ns-target);
-        background: var(--ns-surface-hover);
-        border: 1px solid var(--ns-border-strong);
-        color: var(--ns-text);
-        padding: 0 10px;
-        border-radius: var(--ns-radius-sm);
-        font-size: var(--ns-fs-sm);
-        font-weight: 600;
-        cursor: pointer;
-        text-align: center;
-      }
-      .tag-btn.primary {
-        background: var(--ns-primary);
-        border-color: transparent;
-        color: #ffffff;
-      }
-      .tag-btn.danger {
-        background: rgba(239, 68, 68, 0.16);
-        border-color: rgba(239, 68, 68, 0.45);
-        color: var(--ns-danger-text);
-      }
+      .tag-panel-footer .ns-btn { flex: 1; padding: 0 var(--ns-space-2); font-size: var(--ns-fs-sm); }
       @media (hover: hover) and (pointer: fine) {
-        .tag-poi-row:hover { background: rgba(37, 50, 72, 0.85); }
-        .tag-collapse-btn:hover, .tag-action-btn:hover { background: var(--ns-surface-hover); color: #ffffff; }
+        .tag-poi-row:hover { background: var(--ns-row-hover); }
+        .tag-icon-btn:hover { background: var(--ns-surface-hover); color: var(--ns-text-strong); }
         .tag-action-btn.delete:hover {
-          background: rgba(239, 68, 68, 0.22);
-          border-color: rgba(239, 68, 68, 0.6);
+          background: var(--ns-danger-soft);
+          border-color: var(--ns-danger-border);
           color: var(--ns-danger-text);
         }
-        .tag-btn:hover { background: rgba(255, 255, 255, 0.16); }
-        .tag-btn.primary:hover { background: var(--ns-primary-hover); }
-        .tag-btn.danger:hover { background: rgba(239, 68, 68, 0.3); }
       }
-      .tag-form-overlay {
-        position: fixed;
-        inset: 0;
-        background: rgba(2, 6, 23, 0.65);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        z-index: 300;
-        pointer-events: auto;
-        overscroll-behavior: contain;
-        transition: opacity var(--ns-dur) var(--ns-ease-out), display var(--ns-dur) allow-discrete;
-        @starting-style { opacity: 0; }
-      }
-      .tag-form-overlay.hidden { opacity: 0; transition-duration: var(--ns-dur-fast); }
-      .tag-form-card {
-        background: var(--ns-surface-strong);
-        border: 1px solid var(--ns-border-strong);
-        border-radius: var(--ns-radius-lg);
-        padding: 22px;
-        width: calc(100% - 2 * var(--ns-edge));
-        max-width: 380px;
-        box-shadow: var(--ns-shadow);
-      }
-      .tag-form-title {
-        margin: 0 0 var(--ns-space-4) 0;
-        font-size: var(--ns-fs-xl);
-        font-weight: 700;
-        color: #ffffff;
-      }
+
+      /* ---------- Add / edit form and confirm (shared dialog) ---------- */
+      .tag-form-overlay, .tag-confirm-overlay { z-index: 300; }
       .tag-form {
         display: flex;
         flex-direction: column;
@@ -757,38 +895,18 @@ export class TagUI {
         font-weight: 600;
         color: var(--ns-text-muted);
       }
-      .tag-input, .tag-select {
-        min-height: var(--ns-target);
-        background: rgba(2, 6, 23, 0.6);
-        border: 1px solid var(--ns-border-strong);
-        color: #ffffff;
-        padding: 0 10px;
-        border-radius: var(--ns-radius-sm);
-        font-size: var(--ns-fs-md);
-        outline: none;
-        transition: border-color var(--ns-dur-fast) ease, box-shadow var(--ns-dur-fast) ease;
-      }
-      .tag-select option { background: #0f172a; color: #ffffff; }
-      .tag-input::placeholder { color: var(--ns-text-subtle); }
-      .tag-input:focus-visible, .tag-select:focus-visible {
-        outline: none;
-        border-color: var(--ns-accent);
-        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
-      }
+      .tag-select { cursor: pointer; }
       .tag-warning-box {
-        background: rgba(234, 88, 12, 0.16);
-        border: 1px solid #ea580c;
-        color: #fdba74;
+        background: var(--ns-warn-soft);
+        border: 1px solid var(--ns-warn-border);
+        color: var(--ns-warn-text);
         padding: var(--ns-space-2) 10px;
         border-radius: var(--ns-radius-sm);
         font-size: var(--ns-fs-sm);
         line-height: 1.45;
       }
-      .tag-btn-row {
-        display: flex;
-        gap: 10px;
-        margin-top: 6px;
-      }
+      .tag-confirm-card { max-width: 360px; }
+
       /* Narrow screens: the panel becomes a bottom-right sheet; the minimap is top-right */
       @media (max-width: 900px) {
         .tag-panel {
@@ -798,9 +916,28 @@ export class TagUI {
           max-height: 42vh;
         }
       }
+
+      /* Phone: full-width bottom sheet. While a POI or route card is open it drops to its header
+         (unless opened with the chevron), and nav_ui lifts those cards by --ns-sheet-h. */
       @media (max-width: 760px) {
-        .tag-toast-container { top: calc(var(--ns-hud-top) + 2 * var(--ns-target) + 40px); }
-        .tag-input { font-size: 16px; }
+        .tag-panel {
+          left: var(--ns-hud-left);
+          right: var(--ns-hud-right);
+          width: auto;
+          max-height: 40vh;
+          border-radius: var(--ns-radius-lg);
+        }
+        .tag-mode-chip { display: inline-block; }
+        html:has(.nav-poi-card:not(.hidden)) .tag-panel:not(.peek-open) .tag-panel-body,
+        html:has(.nav-route-card:not(.hidden)) .tag-panel:not(.peek-open) .tag-panel-body {
+          display: none;
+        }
+        .tag-poi-name { font-size: var(--ns-fs-lg); }
+        .tag-panel-footer .ns-btn { font-size: var(--ns-fs-md); }
+        .tag-toast-container {
+          top: auto;
+          bottom: calc(var(--ns-hud-bottom) + var(--ns-sheet-h, 0px));
+        }
       }
     `;
     document.head.appendChild(style);

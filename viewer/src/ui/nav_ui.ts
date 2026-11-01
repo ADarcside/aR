@@ -926,7 +926,12 @@ export class NavUI {
         .nav-search-input { font-size: 16px; } /* 16 px stops iOS zooming into the field */
         /* The open results list covers the HUD row; hide the row so its blurred glass can't show through */
         html.ns-search-open .hud-top-right { visibility: hidden; }
-        .nav-bottom-stack { right: var(--ns-hud-right); width: auto; }
+        /* In tag mode the Places sheet publishes its height; the cards sit on top of it, never under */
+        .nav-bottom-stack {
+          right: var(--ns-hud-right);
+          width: auto;
+          bottom: calc(var(--ns-hud-bottom) + var(--ns-sheet-h, 0px));
+        }
         .nav-poi-card { padding: var(--ns-space-2) var(--ns-space-2) var(--ns-space-2) var(--ns-space-3); gap: 6px; }
       }
     `;
