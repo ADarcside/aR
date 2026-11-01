@@ -60,4 +60,32 @@ Line numbers refer to the code before this pass (commit `7bad621`).
 
 ## Fixed in this pass
 
-Every P0 and P1 above, plus the P2 items on tokens, transitions, the combobox, the help dialog, the progress bar and page setup. See `git log --oneline` for the `ui:` commits.
+The `ui:` commits after this audit fix the following:
+
+- **All P0 and P1 items.**
+  - The phone HUD is one scrollable icon row under the search bar.
+  - The cards share one bottom stack on narrow screens, and the minimap moves top-right.
+  - Pinch-zoom works again.
+  - Focus rings use `:focus-visible`, and touch targets are 44 px.
+  - Muted text is `#b4c0d0`.
+  - Labels no longer lag the camera.
+  - Reduced motion is respected everywhere.
+  - Route status and toasts use `aria-live`.
+  - The tag panel stops above the minimap.
+- **These P2 items.**
+  - Shared tokens in `viewer/src/ui/tokens.ts`.
+  - Eased card, list and overlay transitions (150-250 ms, none under reduced motion).
+  - Search combobox ARIA.
+  - The help dialog (Esc closes it, focus moves in and back out).
+  - SVG icons replace the emoji.
+  - The progress bar animates `transform`.
+  - Safe areas, `color-scheme`, `theme-color` and an inline favicon.
+- **The P3 items.** The ellipsis, the `…` placeholder and tabular numerals.
+
+Still open:
+
+- Button copy is not in Title Case. The existing wording was kept on purpose.
+- In tag mode on a phone, the Places sheet can overlap an open POI card.
+- Everything was checked on the synthetic test room, not on K-720.
+
+After the fixes, Impeccable's detector reports 0 findings on the rendered page. It first flagged a radial-gradient glow on the new loading screen, which was removed.
