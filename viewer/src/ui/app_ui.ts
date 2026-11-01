@@ -666,7 +666,6 @@ export class VanillaAppUI implements AppUI {
         color: #ffffff;
         background:
           repeating-linear-gradient(118deg, rgba(142, 205, 242, 0.045) 0 1px, transparent 1px 18px),
-          radial-gradient(90% 70% at 18% 100%, #12325c 0%, transparent 70%),
           var(--ld-navy);
         transition: opacity var(--ns-dur-slow) var(--ns-ease-out), display var(--ns-dur-slow) allow-discrete;
       }
