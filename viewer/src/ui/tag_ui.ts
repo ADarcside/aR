@@ -15,6 +15,7 @@ import {
   PoiDraftStore,
   downloadPoiSet,
 } from '../nav/pois.js';
+import { ensureTokens, icon } from './tokens.js';
 
 export interface TagUIOptions {
   sceneId: Id;
@@ -66,14 +67,17 @@ export class TagUI {
 
     this._root = document.createElement('div');
     this._root.id = 'namma-tag-ui-root';
-    this._root.className = 'namma-tag-ui-layer';
+    this._root.className = 'namma-tag-ui-layer ns-ui';
 
+    ensureTokens();
     this._injectStyles();
 
     // 1. Toast Container
     this._toastContainer = document.createElement('div');
     this._toastContainer.id = 'tag-toast-container';
     this._toastContainer.className = 'tag-toast-container';
+    this._toastContainer.setAttribute('role', 'status');
+    this._toastContainer.setAttribute('aria-live', 'polite');
     this._root.appendChild(this._toastContainer);
 
     // 2. Tag Panel (right side)
@@ -98,10 +102,12 @@ export class TagUI {
     titleWrap.append(title, this._countBadge);
 
     this._collapseBtn = document.createElement('button');
-    this._collapseBtn.className = 'tag-collapse-btn';
+    this._collapseBtn.className = 'tag-collapse-btn ns-press';
     this._collapseBtn.setAttribute('aria-label', 'Toggle tag panel');
+    this._collapseBtn.setAttribute('aria-expanded', 'true');
     this._collapseBtn.title = 'Collapse/Expand panel';
-    this._collapseBtn.textContent = '▾';
+    this._collapseBtn.innerHTML =
+      '<svg class="ns-icon tag-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
     this._collapseBtn.addEventListener('click', () => this.toggleCollapse());
 
     header.append(titleWrap, this._collapseBtn);
@@ -118,7 +124,7 @@ export class TagUI {
     footer.className = 'tag-panel-footer';
 
     const exportBtn = document.createElement('button');
-    exportBtn.className = 'tag-btn primary';
+    exportBtn.className = 'tag-btn primary ns-press';
     exportBtn.textContent = 'Export pois.json';
     exportBtn.title = 'Download pois.json file';
     exportBtn.addEventListener('click', () => {
@@ -127,7 +133,7 @@ export class TagUI {
     });
 
     const clearBtn = document.createElement('button');
-    clearBtn.className = 'tag-btn danger';
+    clearBtn.className = 'tag-btn danger ns-press';
     clearBtn.textContent = 'Clear draft';
     clearBtn.title = 'Clear browser draft and revert to original places';
     clearBtn.addEventListener('click', () => {
@@ -153,9 +159,13 @@ export class TagUI {
 
     const card = document.createElement('div');
     card.className = 'tag-form-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-labelledby', 'tag-form-title');
 
     this._formTitle = document.createElement('h3');
     this._formTitle.className = 'tag-form-title';
+    this._formTitle.id = 'tag-form-title';
     this._formTitle.textContent = 'Add Place';
     card.appendChild(this._formTitle);
 
@@ -176,7 +186,8 @@ export class TagUI {
     this._nameInput.type = 'text';
     this._nameInput.id = 'tag-name-input';
     this._nameInput.className = 'tag-input';
-    this._nameInput.placeholder = 'e.g. Desk';
+    this._nameInput.placeholder = 'e.g. Desk…';
+    this._nameInput.name = 'poi-name';
     this._nameInput.required = true;
     this._nameInput.autocomplete = 'off';
     nameGroup.append(nameLabel, this._nameInput);
@@ -210,7 +221,8 @@ export class TagUI {
     this._aliasesInput.type = 'text';
     this._aliasesInput.id = 'tag-aliases-input';
     this._aliasesInput.className = 'tag-input';
-    this._aliasesInput.placeholder = 'e.g. table, study';
+    this._aliasesInput.placeholder = 'e.g. table, study…';
+    this._aliasesInput.name = 'poi-aliases';
     this._aliasesInput.autocomplete = 'off';
     aliasGroup.append(aliasLabel, this._aliasesInput);
     form.appendChild(aliasGroup);
@@ -219,6 +231,7 @@ export class TagUI {
     this._warningBox = document.createElement('div');
     this._warningBox.id = 'tag-walk-warning';
     this._warningBox.className = 'tag-warning-box hidden';
+    this._warningBox.setAttribute('role', 'status');
     this._warningBox.textContent = 'Not on the floor map, a route will end at the nearest floor spot.';
     form.appendChild(this._warningBox);
 
@@ -228,13 +241,13 @@ export class TagUI {
 
     this._cancelBtn = document.createElement('button');
     this._cancelBtn.type = 'button';
-    this._cancelBtn.className = 'tag-btn';
+    this._cancelBtn.className = 'tag-btn ns-press';
     this._cancelBtn.textContent = 'Cancel';
     this._cancelBtn.addEventListener('click', () => this.closeForm());
 
     this._saveBtn = document.createElement('button');
     this._saveBtn.type = 'submit';
-    this._saveBtn.className = 'tag-btn primary';
+    this._saveBtn.className = 'tag-btn primary ns-press';
     this._saveBtn.textContent = 'Save';
 
     btnRow.append(this._cancelBtn, this._saveBtn);
@@ -281,7 +294,7 @@ export class TagUI {
   toggleCollapse(): void {
     this._isPanelCollapsed = !this._isPanelCollapsed;
     this._panel.classList.toggle('collapsed', this._isPanelCollapsed);
-    this._collapseBtn.textContent = this._isPanelCollapsed ? '▸' : '▾';
+    this._collapseBtn.setAttribute('aria-expanded', String(!this._isPanelCollapsed));
   }
 
   showToast(msg: string, durationMs = 3000): void {
@@ -416,7 +429,7 @@ export class TagUI {
       catBadge.textContent = poi.category || 'other';
 
       const posSpan = document.createElement('span');
-      posSpan.className = 'tag-poi-pos';
+      posSpan.className = 'tag-poi-pos ns-num';
       posSpan.textContent = `${poi.position.x.toFixed(2)}, ${poi.position.z.toFixed(2)}`;
 
       metaEl.append(catBadge, posSpan);
@@ -427,20 +440,20 @@ export class TagUI {
 
       // ✎ Edit button
       const editBtn = document.createElement('button');
-      editBtn.className = 'tag-action-btn';
+      editBtn.className = 'tag-action-btn ns-press';
       editBtn.title = 'Edit place';
       editBtn.setAttribute('aria-label', `Edit ${poi.name}`);
-      editBtn.textContent = '✎';
+      editBtn.innerHTML = icon('edit', 15);
       editBtn.addEventListener('click', () => {
         this.openEdit(poi);
       });
 
       // ⌖ Move here button
       const moveBtn = document.createElement('button');
-      moveBtn.className = 'tag-action-btn';
+      moveBtn.className = 'tag-action-btn ns-press';
       moveBtn.title = 'Move here (current position)';
       moveBtn.setAttribute('aria-label', `Move ${poi.name} here`);
-      moveBtn.textContent = '⌖';
+      moveBtn.innerHTML = icon('target', 15);
       moveBtn.addEventListener('click', () => {
         const pose = this._getPose();
         poi.position.x = Math.round(pose.x * 1000) / 1000;
@@ -461,10 +474,10 @@ export class TagUI {
 
       // 🗑 Delete button
       const delBtn = document.createElement('button');
-      delBtn.className = 'tag-action-btn delete';
+      delBtn.className = 'tag-action-btn delete ns-press';
       delBtn.title = 'Delete place';
       delBtn.setAttribute('aria-label', `Delete ${poi.name}`);
-      delBtn.textContent = '🗑';
+      delBtn.innerHTML = icon('trash', 15);
       delBtn.addEventListener('click', () => {
         if (window.confirm(`Delete "${poi.name}"?`)) {
           this._pois = this._pois.filter(p => p.poi_id !== poi.poi_id);
@@ -485,49 +498,51 @@ export class TagUI {
     const style = document.createElement('style');
     style.textContent = `
       .namma-tag-ui-layer {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        color: #f1f5f9;
+        font-family: var(--ns-font);
+        color: var(--ns-text);
         pointer-events: none;
       }
       .tag-toast-container {
         position: fixed;
-        bottom: 28px;
+        top: calc(var(--ns-hud-top) + var(--ns-target) + 16px);
         left: 50%;
         transform: translateX(-50%);
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 8px;
+        gap: var(--ns-space-2);
         z-index: 500;
         pointer-events: none;
       }
       .tag-toast {
-        background: rgba(15, 23, 42, 0.95);
-        color: #f8fafc;
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        padding: 8px 16px;
-        border-radius: 6px;
-        font-size: 13px;
-        font-weight: 500;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+        background: var(--ns-surface-strong);
+        color: var(--ns-text);
+        border: 1px solid var(--ns-border-strong);
+        padding: var(--ns-space-2) var(--ns-space-4);
+        border-radius: var(--ns-radius-pill);
+        font-size: var(--ns-fs-md);
+        font-weight: 600;
+        box-shadow: var(--ns-shadow);
         pointer-events: auto;
-        transition: opacity 0.3s ease-out, transform 0.3s ease-out;
+        transition: opacity var(--ns-dur) var(--ns-ease-out), translate var(--ns-dur) var(--ns-ease-out);
+        @starting-style { opacity: 0; translate: 0 -6px; }
       }
       .tag-toast.fade-out {
         opacity: 0;
-        transform: translateY(6px);
+        translate: 0 -6px;
+        transition-duration: var(--ns-dur-fast);
       }
       .tag-panel {
         position: fixed;
-        top: 85px;
-        right: 16px;
+        top: calc(var(--ns-hud-top) + var(--ns-target) + 16px);
+        right: var(--ns-hud-right);
         width: 300px;
-        max-height: calc(100vh - 110px);
-        background: rgba(15, 23, 42, 0.92);
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        border-radius: 10px;
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+        /* Stops above the 360 px tag-mode minimap (plus its padding) in the bottom-right corner */
+        max-height: max(180px, calc(100vh - var(--ns-hud-top) - var(--ns-target) - 16px - var(--ns-hud-bottom) - 382px));
+        background: var(--ns-surface-strong);
+        border: 1px solid var(--ns-border);
+        border-radius: var(--ns-radius-lg);
+        box-shadow: var(--ns-shadow);
         display: flex;
         flex-direction: column;
         z-index: 90;
@@ -541,10 +556,10 @@ export class TagUI {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 10px 14px;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-        background: rgba(30, 41, 59, 0.6);
+        padding: var(--ns-space-1) var(--ns-space-1) var(--ns-space-1) 14px;
+        border-bottom: 1px solid var(--ns-border);
       }
+      .tag-panel.collapsed .tag-panel-header { border-bottom: 0; }
       .tag-panel-title-wrap {
         display: flex;
         align-items: center;
@@ -552,35 +567,40 @@ export class TagUI {
       }
       .tag-panel-title {
         font-weight: 700;
-        font-size: 14px;
-        color: #f8fafc;
+        font-size: var(--ns-fs-lg);
+        color: #ffffff;
       }
       .tag-count-badge {
-        font-size: 13px;
-        color: #94a3b8;
+        font-size: var(--ns-fs-md);
+        color: var(--ns-text-muted);
+        font-variant-numeric: tabular-nums;
       }
       .tag-collapse-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: var(--ns-target);
+        height: var(--ns-target);
         background: transparent;
         border: none;
-        color: #94a3b8;
-        font-size: 14px;
+        color: var(--ns-text-muted);
         cursor: pointer;
-        padding: 2px 6px;
-        border-radius: 4px;
+        padding: 0;
+        border-radius: var(--ns-radius-sm);
       }
-      .tag-collapse-btn:hover {
-        background: rgba(255, 255, 255, 0.1);
-        color: #f8fafc;
-      }
+      .tag-chevron { transition: rotate var(--ns-dur) var(--ns-ease-out); }
+      .tag-panel.collapsed .tag-chevron { rotate: -90deg; }
       .tag-panel-body {
         display: flex;
         flex-direction: column;
+        min-height: 0;
         overflow: hidden;
       }
       .tag-poi-list {
-        max-height: calc(100vh - 240px);
+        min-height: 0;
         overflow-y: auto;
-        padding: 8px;
+        overscroll-behavior: contain;
+        padding: var(--ns-space-2);
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -588,31 +608,27 @@ export class TagUI {
       .tag-empty-notice {
         padding: 18px 10px;
         text-align: center;
-        font-size: 12px;
-        color: #94a3b8;
-        font-style: italic;
+        font-size: var(--ns-fs-sm);
+        color: var(--ns-text-muted);
       }
       .tag-poi-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        background: rgba(30, 41, 59, 0.5);
+        background: rgba(37, 50, 72, 0.5);
         border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 6px;
-        padding: 8px 10px;
-        gap: 8px;
-      }
-      .tag-poi-row:hover {
-        background: rgba(30, 41, 59, 0.8);
+        border-radius: var(--ns-radius-sm);
+        padding: 6px 6px 6px 10px;
+        gap: var(--ns-space-2);
       }
       .tag-poi-info {
         flex: 1;
         min-width: 0;
       }
       .tag-poi-name {
-        font-size: 13px;
+        font-size: var(--ns-fs-md);
         font-weight: 600;
-        color: #f8fafc;
+        color: #ffffff;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -626,152 +642,165 @@ export class TagUI {
       .tag-poi-category {
         font-size: 10px;
         text-transform: uppercase;
-        background: rgba(56, 189, 248, 0.15);
-        color: #38bdf8;
-        border: 1px solid rgba(56, 189, 248, 0.3);
-        padding: 1px 5px;
-        border-radius: 3px;
-        font-weight: 600;
+        letter-spacing: 0.04em;
+        background: var(--ns-accent-soft);
+        color: var(--ns-accent);
+        padding: 1px 6px;
+        border-radius: var(--ns-radius-pill);
+        font-weight: 700;
       }
       .tag-poi-pos {
-        font-size: 10px;
-        color: #64748b;
-        font-family: monospace;
+        font-size: var(--ns-fs-xs);
+        color: var(--ns-text-subtle);
+        font-family: ui-monospace, monospace;
       }
       .tag-poi-actions {
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: 2px;
       }
       .tag-action-btn {
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        color: #e2e8f0;
-        border-radius: 4px;
-        width: 26px;
-        height: 26px;
+        background: transparent;
+        border: 1px solid transparent;
+        color: var(--ns-text-muted);
+        border-radius: var(--ns-radius-sm);
+        width: var(--ns-target);
+        height: var(--ns-target);
         display: flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        font-size: 13px;
         padding: 0;
-        transition: background 0.15s;
-      }
-      .tag-action-btn:hover {
-        background: rgba(255, 255, 255, 0.2);
-        color: #ffffff;
-      }
-      .tag-action-btn.delete:hover {
-        background: rgba(239, 68, 68, 0.3);
-        border-color: #ef4444;
-        color: #fca5a5;
       }
       .tag-panel-footer {
         padding: 10px;
-        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        border-top: 1px solid var(--ns-border);
         display: flex;
-        gap: 8px;
-        background: rgba(30, 41, 59, 0.4);
+        gap: var(--ns-space-2);
       }
       .tag-btn {
         flex: 1;
-        background: rgba(255, 255, 255, 0.1);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        color: #f8fafc;
-        padding: 6px 10px;
-        border-radius: 6px;
-        font-size: 12px;
-        font-weight: 500;
+        min-height: var(--ns-target);
+        background: var(--ns-surface-hover);
+        border: 1px solid var(--ns-border-strong);
+        color: var(--ns-text);
+        padding: 0 10px;
+        border-radius: var(--ns-radius-sm);
+        font-size: var(--ns-fs-sm);
+        font-weight: 600;
         cursor: pointer;
-        transition: background 0.15s;
         text-align: center;
       }
-      .tag-btn:hover {
-        background: rgba(255, 255, 255, 0.18);
-      }
       .tag-btn.primary {
-        background: #0284c7;
-        border-color: #38bdf8;
-      }
-      .tag-btn.primary:hover {
-        background: #0369a1;
+        background: var(--ns-primary);
+        border-color: transparent;
+        color: #ffffff;
       }
       .tag-btn.danger {
-        background: rgba(239, 68, 68, 0.2);
-        border-color: rgba(239, 68, 68, 0.4);
-        color: #fca5a5;
+        background: rgba(239, 68, 68, 0.16);
+        border-color: rgba(239, 68, 68, 0.45);
+        color: var(--ns-danger-text);
       }
-      .tag-btn.danger:hover {
-        background: rgba(239, 68, 68, 0.35);
+      @media (hover: hover) and (pointer: fine) {
+        .tag-poi-row:hover { background: rgba(37, 50, 72, 0.85); }
+        .tag-collapse-btn:hover, .tag-action-btn:hover { background: var(--ns-surface-hover); color: #ffffff; }
+        .tag-action-btn.delete:hover {
+          background: rgba(239, 68, 68, 0.22);
+          border-color: rgba(239, 68, 68, 0.6);
+          color: var(--ns-danger-text);
+        }
+        .tag-btn:hover { background: rgba(255, 255, 255, 0.16); }
+        .tag-btn.primary:hover { background: var(--ns-primary-hover); }
+        .tag-btn.danger:hover { background: rgba(239, 68, 68, 0.3); }
       }
       .tag-form-overlay {
         position: fixed;
         inset: 0;
-        background: rgba(15, 23, 42, 0.65);
-        backdrop-filter: blur(4px);
+        background: rgba(2, 6, 23, 0.65);
         display: flex;
         align-items: center;
         justify-content: center;
         z-index: 300;
         pointer-events: auto;
+        overscroll-behavior: contain;
+        transition: opacity var(--ns-dur) var(--ns-ease-out), display var(--ns-dur) allow-discrete;
+        @starting-style { opacity: 0; }
       }
+      .tag-form-overlay.hidden { opacity: 0; transition-duration: var(--ns-dur-fast); }
       .tag-form-card {
-        background: #1e293b;
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 12px;
+        background: var(--ns-surface-strong);
+        border: 1px solid var(--ns-border-strong);
+        border-radius: var(--ns-radius-lg);
         padding: 22px;
-        width: 90%;
+        width: calc(100% - 2 * var(--ns-edge));
         max-width: 380px;
-        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+        box-shadow: var(--ns-shadow);
       }
       .tag-form-title {
-        margin: 0 0 16px 0;
-        font-size: 17px;
+        margin: 0 0 var(--ns-space-4) 0;
+        font-size: var(--ns-fs-xl);
         font-weight: 700;
-        color: #f8fafc;
+        color: #ffffff;
       }
       .tag-form {
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: var(--ns-space-3);
       }
       .tag-field-group {
         display: flex;
         flex-direction: column;
-        gap: 5px;
+        gap: 6px;
       }
       .tag-field-group label {
-        font-size: 12px;
+        font-size: var(--ns-fs-sm);
         font-weight: 600;
-        color: #cbd5e1;
+        color: var(--ns-text-muted);
       }
       .tag-input, .tag-select {
-        background: rgba(15, 23, 42, 0.8);
-        border: 1px solid rgba(255, 255, 255, 0.2);
+        min-height: var(--ns-target);
+        background: rgba(2, 6, 23, 0.6);
+        border: 1px solid var(--ns-border-strong);
         color: #ffffff;
-        padding: 8px 10px;
-        border-radius: 6px;
-        font-size: 13px;
+        padding: 0 10px;
+        border-radius: var(--ns-radius-sm);
+        font-size: var(--ns-fs-md);
         outline: none;
-        transition: border-color 0.15s;
+        transition: border-color var(--ns-dur-fast) ease, box-shadow var(--ns-dur-fast) ease;
       }
-      .tag-input:focus, .tag-select:focus {
-        border-color: #38bdf8;
+      .tag-select option { background: #0f172a; color: #ffffff; }
+      .tag-input::placeholder { color: var(--ns-text-subtle); }
+      .tag-input:focus-visible, .tag-select:focus-visible {
+        outline: none;
+        border-color: var(--ns-accent);
+        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
       }
       .tag-warning-box {
-        background: rgba(234, 88, 12, 0.18);
+        background: rgba(234, 88, 12, 0.16);
         border: 1px solid #ea580c;
         color: #fdba74;
-        padding: 8px 10px;
-        border-radius: 6px;
-        font-size: 12px;
-        line-height: 1.4;
+        padding: var(--ns-space-2) 10px;
+        border-radius: var(--ns-radius-sm);
+        font-size: var(--ns-fs-sm);
+        line-height: 1.45;
       }
       .tag-btn-row {
         display: flex;
         gap: 10px;
         margin-top: 6px;
+      }
+      /* Narrow screens: the panel becomes a bottom-right sheet; the minimap is top-right */
+      @media (max-width: 900px) {
+        .tag-panel {
+          top: auto;
+          bottom: var(--ns-hud-bottom);
+          width: min(300px, calc(100% - 2 * var(--ns-edge)));
+          max-height: 42vh;
+        }
+      }
+      @media (max-width: 760px) {
+        .tag-toast-container { top: calc(var(--ns-hud-top) + 2 * var(--ns-target) + 40px); }
+        .tag-input { font-size: 16px; }
       }
     `;
     document.head.appendChild(style);

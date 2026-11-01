@@ -622,10 +622,16 @@ export class VanillaAppUI implements AppUI {
         .ns-btn-primary:hover { background: var(--ns-primary-hover); }
       }
 
+      /* Narrow desktop and tablet: action buttons go icon-only so search and HUD fit one row */
+      @media (max-width: 1100px) {
+        .hud-label { display: none; }
+        .hud-button { padding: 0 8px; }
+      }
+
       /* Phone: search takes the first row, the HUD a single scrollable second row */
-      @media (max-width: 640px) {
+      @media (max-width: 760px) {
         .hud-top-right {
-          top: calc(var(--ns-hud-top) + var(--ns-target) + var(--ns-space-2));
+          top: calc(var(--ns-hud-top) + var(--ns-target) + 16px);
           left: var(--ns-hud-left);
           right: var(--ns-hud-right);
           justify-content: flex-start;
