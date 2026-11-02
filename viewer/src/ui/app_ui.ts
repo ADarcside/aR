@@ -697,8 +697,8 @@ export class VanillaAppUI implements AppUI {
         /* Tag mode is shown in the Places sheet header on phones, so the HUD row keeps Map and Help */
         .hud-tag-badge { display: none; }
         .hud-label, .hud-chip-k { display: none; }
-        .hud-button { padding: 0; width: 38px; justify-content: center; }
-        .hud-chip { padding: 0 7px; font-size: var(--ns-fs-xs); }
+        .hud-button { padding: 0; width: 35px; justify-content: center; }
+        .hud-chip { padding: 0 4px; font-size: var(--ns-fs-xs); }
         .fps-badge .hud-chip-v::after { content: ' fps'; color: var(--ns-text-muted); font-weight: 500; }
         .volume-box input[type='range'] { width: 72px; }
       }
