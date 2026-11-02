@@ -86,6 +86,8 @@ export interface AppUIOptions {
   onMinimapToggle?: () => void;
   /** Show / hide the place labels in the view (L) */
   onLabelsToggle?: () => void;
+  /** Scene quality chip (Lite / HD): tap to switch */
+  onQualityToggle?: () => void;
   initialLabelsVisible?: boolean;
 }
 
@@ -117,6 +119,7 @@ export class VanillaAppUI implements AppUI {
   private _isHelpVisible = false;
   private _helpReturnFocus: HTMLElement | null = null;
   private _labelsBtn!: HTMLButtonElement;
+  private _qualityBtn!: HTMLButtonElement;
   private _mode: 'Ghost' | 'Grid' = 'Ghost';
   private readonly _onReset?: () => void;
   private readonly _onModeToggle?: () => void;
@@ -173,6 +176,17 @@ export class VanillaAppUI implements AppUI {
     fpsBadge.innerHTML = '<span class="hud-chip-k">FPS</span><span class="hud-chip-v ns-num">--</span>';
     this._fpsValue = fpsBadge.querySelector('.hud-chip-v') as HTMLElement;
     statusGroup.appendChild(fpsBadge);
+
+    // Scene quality: Lite (fast first load) or HD (full scene). Hidden until a scene has both.
+    this._qualityBtn = document.createElement('button');
+    this._qualityBtn.id = 'quality-btn';
+    this._qualityBtn.className = 'hud-chip hud-chip-btn ns-press hidden';
+    this._qualityBtn.innerHTML = '<span class="hud-chip-k">Quality</span><span class="hud-chip-v"></span>';
+    this._qualityBtn.addEventListener('click', () => {
+      this._qualityBtn.blur();
+      options.onQualityToggle?.();
+    });
+    statusGroup.appendChild(this._qualityBtn);
 
     const modeBadge = document.createElement('button');
     modeBadge.id = 'mode-indicator';
@@ -485,6 +499,17 @@ export class VanillaAppUI implements AppUI {
     this._errorPanel.classList.remove('hidden');
   }
 
+  /** Quality chip: lite, loading the full scene, or HD */
+  setQuality(state: 'lite' | 'loading' | 'hd'): void {
+    this._qualityBtn.classList.remove('hidden');
+    const v = this._qualityBtn.querySelector('.hud-chip-v') as HTMLElement;
+    v.textContent = state === 'hd' ? 'HD' : state === 'loading' ? 'HD…' : 'Lite';
+    this._qualityBtn.classList.toggle('loading', state === 'loading');
+    this._qualityBtn.title = state === 'hd'
+      ? 'Full-quality scene. Tap for Lite (faster)'
+      : state === 'loading' ? 'Loading the full-quality scene…' : 'Lite scene. Tap for HD (full quality)';
+  }
+
   /** Tags button state: pressed while the place labels are shown */
   setLabelsVisible(visible: boolean): void {
     this._labelsBtn.setAttribute('aria-pressed', String(visible));
@@ -699,6 +724,9 @@ export class VanillaAppUI implements AppUI {
         .hud-chip { padding: 0 8px; }
         .volume-box input[type='range'] { width: 64px; }
       }
+      #quality-btn.hidden { display: none; }
+      #quality-btn.loading .hud-chip-v { animation: ns-quality-pulse 1s ease-in-out infinite; }
+      @keyframes ns-quality-pulse { 50% { opacity: 0.35; } }
       /* Tags button while the labels are hidden */
       .hud-button.off { color: var(--ns-text-muted); }
 

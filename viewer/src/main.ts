@@ -56,6 +56,7 @@ async function bootstrap() {
   let gridProvider: GridCollisionProvider | null = null;
   let movementController: FirstPersonMovementController | null = null;
   let adaptQuality: ((fps: number) => void) | null = null;
+  let onQualityToggle: (() => void) | null = null;
 
   // Movement mode: free roam (default, Q/E fly) or walk (fixed height, game feel); ?move=walk starts in walk
   let moveMode: MoveMode = searchParams.get('move') === 'walk' ? 'walk' : 'free';
@@ -127,6 +128,7 @@ async function bootstrap() {
       minimap?.toggle();
     },
     onLabelsToggle: toggleLabels,
+    onQualityToggle: () => onQualityToggle?.(),
     initialLabelsVisible: labelsVisible,
     onModeToggle: () => {
       if (!gridProvider) {
@@ -668,37 +670,64 @@ async function bootstrap() {
       let upgradeState: 'waiting' | 'loading' | 'done' = upgradeToFull ? 'waiting' : 'done';
       let slowSamples = 0;
       let fastSamples = 0;
+      const showQuality = () => {
+        if (!hasLite) return; // one asset only: nothing to switch
+        ui.setQuality(upgradeState === 'loading' ? 'loading' : onFull ? 'hd' : 'lite');
+      };
+      // Fetches the full scene and swaps it in. forced = the viewer tapped HD (no fallback to lite
+      // from the FPS check after that, so their choice sticks)
+      let userChoseQuality = false;
+      const loadFull = () => {
+        if (upgradeState === 'loading' || onFull) return;
+        upgradeState = 'loading';
+        showQuality();
+        const fullAsset = manifest.asset_table[manifest.assets.full];
+        fetchAssetWithVerification(fullAsset)
+          .then(buffer => (upgradeState === 'loading' ? renderer.load({ ...fullAsset, buffer }, () => {}) : undefined))
+          .then(() => {
+            if (upgradeState === 'loading') {
+              onFull = true;
+              upgradeState = 'done';
+              // Full detail deserves full resolution again
+              renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+              console.info('[Viewer] Full-quality scene loaded');
+            }
+            showQuality();
+          })
+          .catch(err => {
+            upgradeState = 'done';
+            showQuality();
+            console.warn('[Viewer] Staying on the lite scene; full scene failed to load:', err);
+          });
+      };
+      const loadLite = () => {
+        if (!onFull || !hasLite) return;
+        onFull = false;
+        upgradeState = 'done';
+        void renderer.load(liteRef, () => {});
+        showQuality();
+      };
+      onQualityToggle = () => {
+        userChoseQuality = true;
+        if (onFull) loadLite();
+        else loadFull();
+      };
+      showQuality();
       adaptQuality = (fps: number) => {
         slowSamples = fps < 20 ? slowSamples + 1 : 0;
-        fastSamples = fps >= 35 ? fastSamples + 1 : 0;
+        fastSamples = fps >= 30 ? fastSamples + 1 : 0;
         if (slowSamples >= 6) {
           slowSamples = 0;
           const floor = onFull && hasLite ? 0.75 : 0.5;
           if (renderer.pixelRatio > floor) {
             renderer.setPixelRatio(renderer.pixelRatio > 1 ? 1 : Math.max(floor, renderer.pixelRatio * 0.75));
             console.info(`[Viewer] Slow device: render scale ${renderer.pixelRatio.toFixed(2)}`);
-          } else if (onFull && hasLite) {
-            onFull = false;
-            upgradeState = 'done';
-            void renderer.load(liteRef, () => {});
+          } else if (onFull && hasLite && !userChoseQuality) {
+            loadLite();
             console.info('[Viewer] Slow device: back to the lite scene');
           }
-        } else if (fastSamples >= 4 && upgradeState === 'waiting' && renderer.pixelRatio >= 1) {
-          upgradeState = 'loading';
-          const fullAsset = manifest.asset_table[manifest.assets.full];
-          fetchAssetWithVerification(fullAsset)
-            .then(buffer => (upgradeState === 'loading' ? renderer.load({ ...fullAsset, buffer }, () => {}) : undefined))
-            .then(() => {
-              if (upgradeState === 'loading') {
-                onFull = true;
-                upgradeState = 'done';
-                console.info('[Viewer] Full-quality scene loaded');
-              }
-            })
-            .catch(err => {
-              upgradeState = 'done';
-              console.warn('[Viewer] Staying on the lite scene; full scene failed to load:', err);
-            });
+        } else if (fastSamples >= 4 && upgradeState === 'waiting' && !userChoseQuality) {
+          loadFull();
         }
       };
     }
