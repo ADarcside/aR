@@ -963,6 +963,32 @@ export class NavUI {
         .nav-bottom-stack:has(> .nav-poi-card:not(.hidden)) > .nav-route-card { display: none; }
       }
 
+      /* Phones: a slim place card, two rows: name, distance, close / Navigate, Look.
+         Category, description and aliases are left out so the card covers as little of the room as possible */
+      @media (max-width: 760px), (pointer: coarse) and (max-width: 900px), (pointer: coarse) and (max-height: 520px) {
+        .nav-poi-card {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto auto;
+          align-items: center;
+          column-gap: var(--ns-space-2);
+          row-gap: 6px;
+          padding: 6px 6px 8px 12px;
+        }
+        .nav-poi-card.hidden { display: none; }
+        .nav-poi-card-header, .nav-poi-card-meta { display: contents; }
+        .nav-poi-card-title {
+          grid-column: 1; grid-row: 1;
+          font-size: var(--ns-fs-md);
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .nav-poi-card-cat { display: none; }
+        .nav-poi-card-dist { grid-column: 2; grid-row: 1; white-space: nowrap; }
+        .nav-poi-card-close { grid-column: 3; grid-row: 1; width: 32px; height: 32px; }
+        .nav-poi-card-desc, .nav-poi-card-aliases { display: none !important; }
+        .nav-poi-card-actions { grid-column: 1 / -1; grid-row: 2; margin-top: 0; padding-right: 0; }
+        .nav-poi-btn { min-height: 38px; font-size: var(--ns-fs-xs); }
+      }
+
       /* Landscape phones: search shares the top row with the HUD; the bottom panel is centred
          between the joystick (left) and the Up / Down buttons (right) */
       @media (pointer: coarse) and (max-height: 520px) {
@@ -978,7 +1004,7 @@ export class NavUI {
           display: flex;
           flex-direction: column;
           gap: var(--ns-space-2);
-          width: min(400px, calc(100% - 2 * (var(--ns-hud-left) + 130px)));
+          width: min(340px, calc(100% - 2 * (var(--ns-hud-left) + 120px)));
           pointer-events: none;
         }
         .nav-route-card, .nav-poi-card {

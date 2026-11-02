@@ -355,8 +355,11 @@ export class MinimapUI {
       this._size = 360;
     } else if (isPhone()) {
       // Phones: a compact map, about 45% of the screen width (portrait) or 26% (landscape)
+      // Phones: compact. Portrait about 42% of the width; landscape limited by the short height
       const portrait = window.innerHeight >= window.innerWidth;
-      this._size = Math.round(Math.max(140, Math.min(200, window.innerWidth * (portrait ? 0.45 : 0.26))));
+      this._size = portrait
+        ? Math.round(Math.max(130, Math.min(180, window.innerWidth * 0.42)))
+        : Math.round(Math.max(110, Math.min(170, window.innerHeight * 0.5, window.innerWidth * 0.2)));
     } else if (window.innerWidth < 640) {
       this._size = 140;
     } else {

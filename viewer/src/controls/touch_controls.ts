@@ -321,7 +321,9 @@ function injectStyles(): void {
     @media (pointer: coarse) and (max-height: 520px) {
       .touch-controls { bottom: calc(var(--ns-hud-bottom) + 4px); }
       .tc-stick { width: ${STICK_RADIUS * 2}px; height: ${STICK_RADIUS * 2}px; }
-      .tc-btn { width: 48px; height: 48px; }
+      .tc-btn { width: 46px; height: 46px; }
+      /* Up / Down side by side, so they stay under the minimap */
+      .tc-buttons { flex-direction: row; }
     }
   `;
   document.head.appendChild(style);

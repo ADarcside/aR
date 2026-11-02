@@ -681,8 +681,10 @@ export class VanillaAppUI implements AppUI {
       /* Landscape phones: search (left) and the HUD (right) share one compact top row */
       @media (pointer: coarse) and (max-height: 520px) {
         .hud-top-right {
+          top: var(--ns-hud-top);
           left: auto;
           right: var(--ns-hud-right);
+          flex-wrap: nowrap;
           max-width: calc(100% - var(--ns-hud-left) - var(--ns-hud-right) - min(300px, 36vw) - 12px);
           justify-content: flex-end;
           overflow-x: auto;
