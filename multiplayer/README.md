@@ -91,7 +91,7 @@ collision mode move into a **More** (`...`) menu so the top bar stays one row.
 
 | `VITE_MP_BUTTON` | What the page does |
 |---|---|
-| `1` (needs `VITE_MP_URL`) | Round 2 page: the button, the warning, the More menu |
+| `1` (needs `VITE_MP_URL`) | Round 2 page: the button, the warning, the More menu (no credit footer on the loading screen) |
 | `0` | Kill switch: no button, no multiplayer, top bar exactly as before |
 | unset | The `/multiplayer/` page: lobby opens on load (as before) |
 
