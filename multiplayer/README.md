@@ -80,6 +80,31 @@ VITE_MP_URL=wss://namma-mp.adarck.workers.dev \
 npx vite build --outDir ../site-mp --emptyOutDir
 ```
 
+## Play with friends on the Round 2 page
+
+The Round 2 page can carry multiplayer behind a **Play with friends** button instead of opening
+the lobby straight away. Pressing it shows a warning first (mic turns on in a room, anyone with the
+link can join), then the lobby. Close or Leave goes back to exploring alone. Invite links
+(`/round2/?room=...`) show the same warning before joining. The multiplayer code (about 29 kB
+gzipped) and the avatar files only download after Continue. With the button on, Reset and the
+collision mode move into a **More** (`...`) menu so the top bar stays one row.
+
+| `VITE_MP_BUTTON` | What the page does |
+|---|---|
+| `1` (needs `VITE_MP_URL`) | Round 2 page: the button, the warning, the More menu |
+| `0` | Kill switch: no button, no multiplayer, top bar exactly as before |
+| unset | The `/multiplayer/` page: lobby opens on load (as before) |
+
+Tag mode (`?tag=1`) never shows the button.
+
+```bash
+VITE_MP_URL=wss://namma-mp.adarck.workers.dev VITE_MP_BUTTON=1 \
+  scripts/build_site.sh <run>/publish/scn_hostelroomac site-r2
+```
+
+To hide the button again, build the same way with `VITE_MP_BUTTON=0` and publish, or revert the
+publish commit in the Pages repo.
+
 ## Later (not built yet)
 
 Phones (on hold), push-to-talk or distance-based voice, a TURN server for strict networks, emotes,

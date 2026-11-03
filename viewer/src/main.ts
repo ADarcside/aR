@@ -24,6 +24,7 @@ import { MinimapUI } from './ui/minimap.js';
 import { TouchControls, isTouchDevice } from './controls/touch_controls.js';
 import { NavPlanner, type Point2 } from './nav/astar.js';
 import { validatePoiSet, PoiDraftStore } from './nav/pois.js';
+import { saveConfigFromEnv } from './nav/publish.js';
 import { TagUI } from './ui/tag_ui.js';
 import { loadFeelSettings, mountFeelSettings } from './ui/walk_feel_settings.js';
 import {
@@ -112,9 +113,18 @@ async function bootstrap() {
     }
   };
 
+  // Multiplayer entry. VITE_MP_BUTTON=1 (Round 2 page): a "Play with friends" button, behind a warning.
+  // VITE_MP_BUTTON=0: kill switch, no multiplayer at all. Unset: the /multiplayer/ page opens the lobby
+  // straight away, as before. Tag mode never has multiplayer.
+  const mpButtonFlag = import.meta.env.VITE_MP_BUTTON as string | undefined;
+  const mpButtonMode = !isTagMode && mpButtonFlag === '1' && Boolean(import.meta.env.VITE_MP_URL);
+  let onFriendsClick: (() => void) | null = null;
+
   const ui = new VanillaAppUI({
     isDevScene,
     isTagMode,
+    showFriendsButton: mpButtonMode,
+    onFriendsClick: () => onFriendsClick?.(),
     sceneId: sceneParam,
     initialMode: 'Ghost',
     onReset: () => {
@@ -426,6 +436,7 @@ async function bootstrap() {
           minimap?.setPlaceMode(on);
           routeView.setDraggable(on);
         },
+        saveConfig: saveConfigFromEnv(import.meta.env),
       });
 
       if (initialDraft !== null) {
@@ -609,36 +620,82 @@ async function bootstrap() {
     };
     void loadPois();
 
-    // 6c. Multiplayer: only on the multiplayer build (VITE_MP_URL) or with ?room= / ?mpdemo=1.
-    // Loaded as a separate chunk, so the normal viewer never downloads or runs it.
-    let multiplayer: { update: (dt: number) => void } | null = null;
-    const wantsMultiplayer =
-      !isTagMode &&
-      (Boolean(import.meta.env.VITE_MP_URL) || searchParams.has('room') || searchParams.get('mpdemo') === '1' || searchParams.get('mp') === '1');
-    if (wantsMultiplayer) {
+    // 6c. Multiplayer: only on the multiplayer build (VITE_MP_URL), behind the Round 2 "Play with
+    // friends" button, or with ?room= / ?mpdemo=1. Loaded as a separate chunk, so the solo viewer
+    // never downloads or runs it until someone asks for it.
+    let multiplayer: { update: (dt: number) => void; open?: () => void } | null = null;
+    let mpStarting = false;
+    const launchMultiplayer = (embedded: boolean) => {
+      if (mpStarting) return;
+      mpStarting = true;
       import('./net/multiplayer.js')
         .then(mp => {
           const { STANCE_SLIDE, STANCE_CROUCH, FLAG_AIR, FLAG_CLIMB } = mp;
-          multiplayer = mp.startMultiplayer({
-            scene: renderer.scene,
-            camera,
-            manifest,
-            sceneKey: sceneParam,
-            getPose: () => movementController!.pose,
-            getBody: () => {
-              const mc = movementController!;
-              const stance = mc.sliding ? STANCE_SLIDE : mc.crouching ? STANCE_CROUCH : 0;
-              return { e: mc.eyeAboveFeet, f: stance | (mc.airborne ? FLAG_AIR : 0) | (mc.climbing ? FLAG_CLIMB : 0) };
+          multiplayer = mp.startMultiplayer(
+            {
+              scene: renderer.scene,
+              camera,
+              manifest,
+              sceneKey: sceneParam,
+              getPose: () => movementController!.pose,
+              getBody: () => {
+                const mc = movementController!;
+                const stance = mc.sliding ? STANCE_SLIDE : mc.crouching ? STANCE_CROUCH : 0;
+                return { e: mc.eyeAboveFeet, f: stance | (mc.airborne ? FLAG_AIR : 0) | (mc.climbing ? FLAG_CLIMB : 0) };
+              },
+              setPose: p => movementController?.setPose(p),
+              getPlanner: () => planner,
+              getGrid: () => loadedGrid,
+              getPois: () => activePois,
+              routeTo: poi => planRoute(poi, false),
+              getRouteTargetId: () => targetPoi?.poi_id ?? null,
             },
-            setPose: p => movementController?.setPose(p),
-            getPlanner: () => planner,
-            getGrid: () => loadedGrid,
-            getPois: () => activePois,
-            routeTo: poi => planRoute(poi, false),
-            getRouteTargetId: () => targetPoi?.poi_id ?? null,
-          });
+            undefined,
+            embedded ? { embedded: true, onActiveChange: active => ui.setFriendsButtonVisible(!active) } : {}
+          );
+          if (!multiplayer && embedded) {
+            mpStarting = false;
+            ui.setFriendsButtonVisible(true);
+          }
         })
-        .catch(err => console.warn('[Viewer] Multiplayer could not start:', err));
+        .catch(err => {
+          mpStarting = false;
+          ui.setFriendsButtonVisible(true);
+          console.warn('[Viewer] Multiplayer could not start:', err);
+        });
+    };
+
+    if (mpButtonMode) {
+      // Round 2 page: the warning comes first, then the lobby. Invite links (?room=) ask the same way.
+      let asking = false;
+      const askAndOpen = async (joinCode: string | null) => {
+        if (asking) return;
+        asking = true;
+        const { confirmMultiplayerSwitch } = await import('./ui/mp_switch.js');
+        const ok = await confirmMultiplayerSwitch({ joinCode });
+        asking = false;
+        if (!ok) {
+          if (joinCode) {
+            // Declined an invite: stay on the solo page without the room in the address bar
+            const u = new URL(window.location.href);
+            u.searchParams.delete('room');
+            window.history.replaceState(null, '', u.toString());
+          }
+          return;
+        }
+        ui.setFriendsButtonVisible(false);
+        if (multiplayer?.open) multiplayer.open();
+        else launchMultiplayer(true);
+      };
+      onFriendsClick = () => void askAndOpen(null);
+      const invite = searchParams.get('room');
+      if (invite) void askAndOpen(invite);
+    } else if (
+      mpButtonFlag === undefined &&
+      !isTagMode &&
+      (Boolean(import.meta.env.VITE_MP_URL) || searchParams.has('room') || searchParams.get('mpdemo') === '1' || searchParams.get('mp') === '1')
+    ) {
+      launchMultiplayer(false);
     }
 
     // Pointer Lock click-to-lock

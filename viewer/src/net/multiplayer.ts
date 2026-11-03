@@ -39,6 +39,18 @@ export interface MpContext {
 
 export interface MpHandle {
   update: (dt: number) => void;
+  /** Round 2 page: opens the lobby again after the player went back to exploring alone */
+  open?: () => void;
+}
+
+export interface MpOptions {
+  /**
+   * Round 2 page: multiplayer was opened from the "Play with friends" button. Close in the lobby and
+   * Leave in a room go back to exploring alone instead of showing the lobby again.
+   */
+  embedded?: boolean;
+  /** Called with true when the lobby or a room opens, false when the player is back to exploring alone */
+  onActiveChange?: (active: boolean) => void;
 }
 
 const NAME_KEY = 'namma.mp.name';
@@ -69,7 +81,11 @@ function relayUrl(params: URLSearchParams): string | null {
   return import.meta.env.DEV ? 'ws://127.0.0.1:8787' : null;
 }
 
-export function startMultiplayer(ctx: MpContext, params = new URLSearchParams(window.location.search)): MpHandle | null {
+export function startMultiplayer(
+  ctx: MpContext,
+  params = new URLSearchParams(window.location.search),
+  opts: MpOptions = {}
+): MpHandle | null {
   const eye = ctx.manifest.eye_height_m;
   const peers = new PeerManager(ctx.scene, eye);
   const b = ctx.manifest.bounds;
@@ -149,7 +165,19 @@ export function startMultiplayer(ctx: MpContext, params = new URLSearchParams(wi
     onPoint: () => point(),
     onGoTo: id => goTo(id),
     onLeave: () => leave(),
+    closable: opts.embedded,
+    onClose: () => backToSolo(),
   });
+  opts.onActiveChange?.(true);
+
+  function backToSolo(): void {
+    joinCode = null;
+    ui.setJoinCode(null);
+    const u = new URL(window.location.href);
+    u.searchParams.delete('room');
+    window.history.replaceState(null, '', u.toString());
+    opts.onActiveChange?.(false);
+  }
 
   function inviteLink(code: string): string {
     const u = new URL(window.location.href);
@@ -392,14 +420,24 @@ export function startMultiplayer(ctx: MpContext, params = new URLSearchParams(wi
     u.searchParams.delete('room');
     window.history.replaceState(null, '', u.toString());
     ui.leaveRoom();
-    ui.toast('You left the room');
     // A fresh lobby creates a new room (the old link still works while friends are in it)
     joinCode = null;
     ui.setJoinCode(null);
-    ui.showLobby('create');
+    if (opts.embedded) {
+      ui.toast('You left the room. Back to exploring alone.');
+      backToSolo();
+    } else {
+      ui.toast('You left the room');
+      ui.showLobby('create');
+    }
   }
 
   return {
+    open: () => {
+      if (roomCode) return;
+      opts.onActiveChange?.(true);
+      ui.showLobby(joinCode ? 'join' : 'create');
+    },
     update: (dt: number) => {
       const now = performance.now();
       if (client?.online) {

@@ -38,6 +38,9 @@ export interface MpUIOptions {
   onPoint: () => void;
   onGoTo: (id: string) => void;
   onLeave: () => void;
+  /** Round 2 page: Close is offered in the lobby too and goes back to exploring alone */
+  closable?: boolean;
+  onClose?: () => void;
 }
 
 const STYLE_ID = 'namma-mp-ui';
@@ -282,7 +285,11 @@ export class MpUI {
     const actions = el('div', 'mp-actions');
     this._cancelBtn = el('button', 'mp-btn', 'Close');
     this._cancelBtn.type = 'button';
-    this._cancelBtn.addEventListener('click', () => this.hideLobby());
+    this._cancelBtn.addEventListener('click', () => {
+      const backToSolo = this._mode !== 'edit' && !this._inRoom;
+      this.hideLobby();
+      if (backToSolo) o.onClose?.();
+    });
     this._enterBtn = el('button', 'mp-btn primary');
     this._enterBtn.type = 'button';
     this._enterBtn.addEventListener('click', () => this._enter());
@@ -386,7 +393,7 @@ export class MpUI {
       this._sub.textContent = 'Changes show for everyone straight away.';
       this._enterBtn.textContent = 'Done';
     }
-    this._cancelBtn.hidden = mode !== 'edit' && !this._inRoom;
+    this._cancelBtn.hidden = mode !== 'edit' && !this._inRoom && !this._o.closable;
     this._scrim.hidden = false;
     this._preview.start();
     setTimeout(() => (mode === 'edit' ? this._enterBtn : this._name).focus(), 0);
