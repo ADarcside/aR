@@ -119,9 +119,15 @@ export class Room {
         return;
       case 'hb':
         return;
-      case 's':
+      case 's': {
         p.info.p = m.p as Pose5;
-        return this._broadcast({ t: 's', id: p.id, p: m.p }, p);
+        p.info.e = m.e;
+        p.info.f = m.f;
+        const out: ServerMsg = { t: 's', id: p.id, p: m.p };
+        if (m.e !== undefined) out.e = m.e;
+        if (m.f !== undefined) out.f = m.f;
+        return this._broadcast(out, p);
+      }
       case 'look':
         p.info.look = m.look;
         return this._broadcast({ t: 'look', id: p.id, look: m.look }, p);

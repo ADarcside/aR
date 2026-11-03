@@ -618,12 +618,18 @@ async function bootstrap() {
     if (wantsMultiplayer) {
       import('./net/multiplayer.js')
         .then(mp => {
+          const { STANCE_SLIDE, STANCE_CROUCH, FLAG_AIR, FLAG_CLIMB } = mp;
           multiplayer = mp.startMultiplayer({
             scene: renderer.scene,
             camera,
             manifest,
             sceneKey: sceneParam,
             getPose: () => movementController!.pose,
+            getBody: () => {
+              const mc = movementController!;
+              const stance = mc.sliding ? STANCE_SLIDE : mc.crouching ? STANCE_CROUCH : 0;
+              return { e: mc.eyeAboveFeet, f: stance | (mc.airborne ? FLAG_AIR : 0) | (mc.climbing ? FLAG_CLIMB : 0) };
+            },
             setPose: p => movementController?.setPose(p),
             getPlanner: () => planner,
             getGrid: () => loadedGrid,

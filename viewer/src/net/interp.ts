@@ -97,11 +97,14 @@ export class PoseSender {
   private _lastSent: Pose5 | null = null;
   private _lastSentAt = -Infinity;
 
-  /** Returns the pose to send now, or null */
-  next(p: Pose5, nowMs: number): Pose5 | null {
+  private _lastKey = '';
+
+  /** Returns the pose to send now, or null. key: body state (stance etc.); a change always sends. */
+  next(p: Pose5, nowMs: number, key = ''): Pose5 | null {
     if (nowMs - this._lastSentAt < SEND_INTERVAL_MS) return null;
     const l = this._lastSent;
     if (
+      key === this._lastKey &&
       l &&
       Math.abs(p[0] - l[0]) < POS_EPS &&
       Math.abs(p[1] - l[1]) < POS_EPS &&
@@ -111,9 +114,10 @@ export class PoseSender {
     ) {
       return null;
     }
-    const rounded = p.map((v, i) => Math.round(v * (i < 3 ? 1000 : 1000)) / 1000) as Pose5;
+    const rounded = p.map(v => Math.round(v * 1000) / 1000) as Pose5;
     this._lastSent = rounded;
     this._lastSentAt = nowMs;
+    this._lastKey = key;
     return rounded;
   }
 
@@ -121,6 +125,7 @@ export class PoseSender {
   reset(): void {
     this._lastSent = null;
     this._lastSentAt = -Infinity;
+    this._lastKey = '';
   }
 
   get lastSentAt(): number {

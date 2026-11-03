@@ -8,7 +8,15 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { AvatarLook, Pose5 } from '../net/protocol.js';
+import {
+  STANCE_MASK,
+  STANCE_CROUCH,
+  STANCE_SLIDE,
+  FLAG_AIR,
+  type AvatarLook,
+  type BodyState,
+  type Pose5,
+} from '../net/protocol.js';
 import { listCharacters, type CharacterDef } from './catalog.js';
 import { buildPlaceholder } from './placeholder.js';
 import { buildHat } from './hats.js';
@@ -168,6 +176,11 @@ export class Avatar {
   private _loadToken = 0;
   private readonly _eyeHeight: number;
   private _speaking = false;
+  /** Eased body state: eye height above feet, crouch / slide / in-air amounts 0..1 */
+  private _eye = -1;
+  private _crouch = 0;
+  private _slide = 0;
+  private _air = 0;
 
   constructor(name: string, look: AvatarLook, tagColor: string, eyeHeightM: number) {
     this._eyeHeight = eyeHeightM;
@@ -274,13 +287,22 @@ export class Avatar {
   }
 
   /** Places the avatar for a pose (eye position) and animates; dt in seconds */
-  update(p: Pose5 | null, dt: number, timeS: number): void {
+  update(p: Pose5 | null, dt: number, timeS: number, body: BodyState = {}): void {
     if (!p) {
       this.group.visible = false;
       return;
     }
     this.group.visible = true;
-    const feetY = p[1] - this._eyeHeight;
+    // Feet sit below the eye by the sender's current eye height (lower while crouching or
+    // sliding), eased so a stance change doesn't pop
+    const k = Math.min(1, dt * 12);
+    const eyeTarget = body.e ?? this._eyeHeight;
+    this._eye = this._eye < 0 ? eyeTarget : this._eye + (eyeTarget - this._eye) * k;
+    const stance = (body.f ?? 0) & STANCE_MASK;
+    this._crouch += ((stance === STANCE_CROUCH ? 1 : 0) - this._crouch) * k;
+    this._slide += ((stance === STANCE_SLIDE ? 1 : 0) - this._slide) * k;
+    this._air += (((body.f ?? 0) & FLAG_AIR ? 1 : 0) - this._air) * Math.min(1, dt * 16);
+    const feetY = p[1] - this._eye;
     this.group.position.set(p[0], feetY, p[2]);
     this.group.rotation.y = p[3];
 
@@ -291,25 +313,37 @@ export class Avatar {
     this._walkAmt += (target - this._walkAmt) * Math.min(1, dt * 8);
     this._walkPhase += dt * (5 + speed * 3);
 
-    const swing = Math.sin(this._walkPhase) * 0.65 * this._walkAmt;
+    // Walking legs calm down while ducking, sliding or in the air
+    const calm = 1 - Math.max(this._slide, this._air * 0.8, this._crouch * 0.4);
+    const swing = Math.sin(this._walkPhase) * 0.65 * this._walkAmt * calm;
     const rot = (o: THREE.Object3D | undefined, x: number, z = 0) => {
       if (!o) return;
       const r = this._rest.get(o)!;
       o.rotation.set(r.x + x, r.y, r.z + z);
     };
     // Model is turned 180 degrees, so a positive X rotation swings a limb backwards
-    rot(this._parts.legL, swing);
-    rot(this._parts.legR, -swing);
-    rot(this._parts.armL, -swing * 0.9, 0.08);
-    rot(this._parts.armR, swing * 0.9, -0.08);
+    // Legs forward (negative X) for a slide, knees up in the air, a little bent when crouching
+    const legBase = -1.1 * this._slide - 0.55 * this._air - 0.35 * this._crouch;
+    const armUp = 1.6 * this._air + 0.6 * this._slide; // arms out for balance
+    rot(this._parts.legL, swing + legBase);
+    rot(this._parts.legR, -swing + legBase * (this._air > 0.5 ? 0.6 : 1));
+    rot(this._parts.armL, -swing * 0.9 - armUp * 0.4, 0.08 + armUp * 0.5);
+    rot(this._parts.armR, swing * 0.9 - armUp * 0.4, -0.08 - armUp * 0.5);
     const idle = Math.sin(timeS * 2.2) * 0.012;
     if (this._parts.body) {
       this._parts.body.position.y = this._bodyRestY + Math.abs(Math.cos(this._walkPhase)) * 0.03 * this._walkAmt + idle;
     }
     // Head nods with the player's look pitch (camera pitch up = positive)
     rot(this._parts.head, -Math.max(-0.5, Math.min(0.5, p[4] * 0.6)));
-    // Free-roam players can float above the floor: tilt slightly to read as "flying"
-    this._figure.rotation.x = feetY > 0.4 ? -0.08 : 0;
+    // Crouch: squash down and lean forward; slide: lean back low. The figure faces -Z, so a
+    // negative X rotation tips the head forward.
+    const squash = 1 - 0.28 * this._crouch - 0.2 * this._slide;
+    this._figure.scale.set(1 + 0.06 * this._crouch, squash, 1 + 0.06 * this._crouch);
+    // Free-roam players float above the floor: tilt slightly to read as "flying"
+    const floating = feetY > 0.4 && this._air < 0.5 && body.e === undefined ? -0.08 : 0;
+    this._figure.rotation.x = floating - 0.18 * this._crouch + 0.6 * this._slide;
+    // Keep the tag above the head as the figure squashes
+    this._tag.sprite.position.y = AVATAR_HEIGHT_M * squash + 0.32;
   }
 
   dispose(): void {

@@ -7,7 +7,7 @@ import type { SceneManifest } from '../contracts/types.js';
 import type { PeerManager } from '../avatars/peers.js';
 import { listCharacters } from '../avatars/catalog.js';
 import { HATS } from '../avatars/catalog.js';
-import type { Pose5 } from './protocol.js';
+import { STANCE_CROUCH, STANCE_SLIDE, FLAG_AIR, type Pose5 } from './protocol.js';
 
 export function startDemoPeers(peers: PeerManager, manifest: SceneManifest): { update: (dt: number) => void } {
   const chars = listCharacters();
@@ -46,8 +46,14 @@ export function startDemoPeers(peers: PeerManager, manifest: SceneManifest): { u
           const dz = Math.cos(a) * speed;
           const yaw = speed === 0 ? t * 0.5 : Math.atan2(-dx, -dz);
           const pitch = Math.sin(t + i) * 0.3;
-          const p: Pose5 = [x, manifest.eye_height_m, z, yaw, pitch];
-          peers.pose(`demo${i}`, p);
+          // Cycle Walk moves every 3 s so the body poses can be checked: stand, crouch, slide, jump
+          const phase = (Math.floor(t / 3) + i) % 4;
+          const eye = manifest.eye_height_m;
+          const jumpH = phase === 3 ? Math.max(0, Math.sin(((t % 1) / 1) * Math.PI)) * 0.45 : 0;
+          const e = phase === 1 ? 1.0 : phase === 2 ? 0.85 : eye;
+          const f = phase === 1 ? STANCE_CROUCH : phase === 2 ? STANCE_SLIDE : jumpH > 0.01 ? FLAG_AIR : 0;
+          const p: Pose5 = [x, e + jumpH, z, yaw, pitch];
+          peers.pose(`demo${i}`, p, undefined, { e, f });
         }
       }
       peers.update(dt);
