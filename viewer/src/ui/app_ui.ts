@@ -377,7 +377,6 @@ export class VanillaAppUI implements AppUI {
           <p class="ld-tip"><span class="ld-tip-tag">Tip</span><span class="ld-tip-text"></span></p>
         </div>
       </div>
-      ${import.meta.env.VITE_MP_URL && import.meta.env.VITE_MP_BUTTON === undefined ? '' : '<p class="ld-credit">Namma Space · Team NoGrass · Techfest IIT Bombay 2026, Round 2</p>'}
     `;
     const q = (sel: string) => this._progressContainer.querySelector(sel) as HTMLElement;
     this._roomName = q('.ld-room');
