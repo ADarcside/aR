@@ -17,7 +17,7 @@ name tags, live movement, voice chat, pointing at spots, and the Round 2 path to
 2. A friend opens the link, picks a character and presses **Join room**. Everyone loads the room's scene.
 3. A room exists only while someone is in it. Joining a code nobody created fails, so the link is the
    only way in. The room size comes from the scene's walkable floor area: K-720's area / 4 is the space
-   per person (`viewer/src/net/capacity.ts`), at least 2 and at most 6.
+   per person (5.35 m² walkable, so about 1.3 m² each; `viewer/src/net/capacity.ts`), at least 2 and at most 6.
 
 In the room: **V** mutes the mic, **G** points at the spot in the middle of the screen (everyone sees a
 marker, named after the nearest place), **Go** next to a friend draws the walking path to them (Take me
@@ -68,6 +68,17 @@ VITE_MP_URL=wss://namma-mp.yourname.workers.dev scripts/build_site.sh <run>/publ
 
 Copy `site-mp/` to the `multiplayer/` folder of the namma-space Pages repo and push. More scenes:
 copy each published scene folder next to the first one; the invite link carries `&scene=`.
+
+To reuse the scene already published at `/round2/` instead of copying 50 MB again, build without a
+scene folder and point the viewer there (this is how the live `/multiplayer/` page is built):
+
+```bash
+cd viewer
+NS_SITE_BUILD=1 VITE_DEFAULT_SCENE=scn_hostelroomac \
+VITE_PUBLIC_BASE_URL=https://adarcside.github.io/namma-space/round2 \
+VITE_MP_URL=wss://namma-mp.adarck.workers.dev \
+npx vite build --outDir ../site-mp --emptyOutDir
+```
 
 ## Later (not built yet)
 

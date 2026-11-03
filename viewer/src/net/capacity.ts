@@ -10,9 +10,10 @@ import { decodeBase64ToBytes } from '../collision/grid.js';
 
 /**
  * Walkable floor area of the K-720 scene (scn_hostelroomac) in square metres, measured from its
- * grid.json with walkableAreaM2(). null until measured: then every scene gets DEFAULT_CAP.
+ * published grid.json with walkableAreaM2() (2141 free cells of 5 cm, 3 Nov 2026). null would give
+ * every scene DEFAULT_CAP.
  */
-export const K720_WALKABLE_M2: number | null = null;
+export const K720_WALKABLE_M2: number | null = 5.3525;
 export const K720_PEOPLE = 4;
 export const DEFAULT_CAP = 4;
 
