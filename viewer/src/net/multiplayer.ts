@@ -12,7 +12,7 @@ import { MpClient, type ConnState } from './client.js';
 import { PoseSender } from './interp.js';
 import { VoiceChat } from './voice.js';
 import { roomCapForArea, walkableAreaM2 } from './capacity.js';
-import { newRoomCode, parseRoomCode, type AvatarLook, type Pose5, type ServerMsg } from './protocol.js';
+import { newRoomCode, parseRoomCode, type AvatarLook, type BodyState, type Pose5, type ServerMsg } from './protocol.js';
 import { PeerManager } from '../avatars/peers.js';
 import { listCharacters, defaultLook } from '../avatars/catalog.js';
 import { MpUI, type RosterEntry } from '../ui/mp_ui.js';
@@ -25,6 +25,8 @@ export interface MpContext {
   /** The ?scene= value this page loaded (the scene's folder); links and rooms use it */
   sceneKey: string;
   getPose: () => Pose3D;
+  /** Body state for other players: eye height above the feet and stance flags (protocol.ts) */
+  getBody?: () => BodyState;
   setPose: (p: Partial<Pose3D>) => void;
   getPlanner: () => NavPlanner | null;
   getGrid: () => NavGrid | null;
@@ -298,7 +300,7 @@ export function startMultiplayer(ctx: MpContext, params = new URLSearchParams(wi
         return;
       }
       case 's':
-        peers.pose(m.id, m.p, now);
+        peers.pose(m.id, m.p, now, { e: m.e, f: m.f });
         return;
       case 'look':
         peers.look(m.id, m.look);
@@ -403,8 +405,10 @@ export function startMultiplayer(ctx: MpContext, params = new URLSearchParams(wi
       if (client?.online) {
         const pose = ctx.getPose();
         const p: Pose5 = [pose.x, pose.y, pose.z, pose.yaw, pose.pitch];
-        const out = sender.next(p, now);
-        if (out) client.send({ t: 's', p: out });
+        const body = ctx.getBody?.() ?? {};
+        const e = body.e !== undefined ? Math.round(body.e * 100) / 100 : undefined;
+        const out = sender.next(p, now, `${e ?? ''}|${body.f ?? ''}`);
+        if (out) client.send({ t: 's', p: out, e, f: body.f });
       }
       peers.update(dt, now);
       if (now - voiceTimer > 100) {
@@ -431,3 +435,6 @@ export function startMultiplayer(ctx: MpContext, params = new URLSearchParams(wi
   };
 }
 
+
+// Body state flags, re-exported for main.ts (which loads this module lazily)
+export { STANCE_SLIDE, STANCE_CROUCH, FLAG_AIR, FLAG_CLIMB } from './protocol.js';

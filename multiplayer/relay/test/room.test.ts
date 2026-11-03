@@ -85,6 +85,18 @@ describe('relay room', () => {
     expect(c.last()).toMatchObject({ t: 'welcome', peers: [{ id: 'p1', p: [1, 1.5, 2, 0.5, 0] }, { id: 'p2' }] });
   });
 
+  it('relays body state (crouch, eye height) and gives it to late joiners', () => {
+    const a = join('A', true);
+    const b = join('B');
+    room.message(a, JSON.stringify({ t: 's', p: [1, 1.0, 2, 0, 0], e: 1.0, f: 1 }));
+    expect(b.last()).toEqual({ t: 's', id: 'p1', p: [1, 1.0, 2, 0, 0], e: 1, f: 1 });
+    room.message(a, JSON.stringify({ t: 's', p: [1, 1.5, 2, 0, 0] }));
+    expect(b.last()).toEqual({ t: 's', id: 'p1', p: [1, 1.5, 2, 0, 0] });
+    room.message(a, JSON.stringify({ t: 's', p: [1, 0.85, 2, 0, 0], e: 0.85, f: 2 }));
+    const c = join('C');
+    expect(c.last()).toMatchObject({ t: 'welcome', peers: [{ id: 'p1', e: 0.85, f: 2 }, { id: 'p2' }] });
+  });
+
   it('routes rtc only to the addressed player', () => {
     const a = join('A', true);
     const b = join('B');

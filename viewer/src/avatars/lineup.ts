@@ -6,10 +6,21 @@
 import * as THREE from 'three';
 import { Avatar } from './avatar.js';
 import { listCharacters, SLOT_COLORS } from './catalog.js';
+import { STANCE_CROUCH, STANCE_SLIDE, FLAG_AIR, type BodyState } from '../net/protocol.js';
 
 const params = new URLSearchParams(window.location.search);
 const hat = params.get('hat') ?? 'none';
 const turn = params.get('turn') !== '0';
+// ?poses=1: stand, crouch, slide, jump, walk across the row (checks the Walk-move body poses)
+const poses = params.get('poses') === '1';
+const EYE = 1.5;
+const POSES: { label: string; body: BodyState; jump?: boolean; walk?: boolean }[] = [
+  { label: 'Stand', body: { e: EYE, f: 0 } },
+  { label: 'Crouch', body: { e: 1.0, f: STANCE_CROUCH } },
+  { label: 'Slide', body: { e: 0.85, f: STANCE_SLIDE } },
+  { label: 'Jump', body: { e: EYE, f: FLAG_AIR }, jump: true },
+  { label: 'Walk', body: { e: EYE, f: 0 }, walk: true },
+];
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -26,9 +37,11 @@ scene.add(floor);
 const chars = listCharacters();
 const spacing = 1.1;
 const avatars = chars.map((c, i) => {
-  const a = new Avatar(c.label, { char: c.id, colors: [...c.colors] as [string, string, string], hat }, SLOT_COLORS[i % SLOT_COLORS.length], 0);
+  const label = poses ? POSES[i % POSES.length].label : c.label;
+  const a = new Avatar(label, { char: c.id, colors: [...c.colors] as [string, string, string], hat }, SLOT_COLORS[i % SLOT_COLORS.length], 0);
   scene.add(a.group);
-  return { a, x: (i - (chars.length - 1) / 2) * spacing, walk: i % 2 === 1 };
+  const pose = poses ? POSES[i % POSES.length] : null;
+  return { a, x: (i - (chars.length - 1) / 2) * spacing, walk: pose ? !!pose.walk : i % 2 === 1, pose };
 });
 
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 50);
@@ -50,11 +63,18 @@ const loop = (now: number) => {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
-  for (const { a, x, walk } of avatars) {
+  for (const { a, x, walk, pose } of avatars) {
     // Walkers tread on the spot: feed a pose that moves forward and back by a tiny amount
     const wobble = walk ? Math.sin(t * 6) * 0.07 : 0;
     const yaw = Math.PI + (turn ? Math.sin(t * 0.6) * 0.6 : 0);
-    a.update([x, 0, wobble, yaw, 0], dt, t);
+    if (pose) {
+      // Eye y = feet (0) + eye above feet (+ a jump arc); the avatar puts its feet back on y = 0
+      const e = pose.body.e ?? EYE;
+      const jumpH = pose.jump ? 0.35 : 0;
+      a.update([x, e + jumpH, wobble, yaw - (turn ? 0 : 0.6), 0], dt, t, pose.body);
+    } else {
+      a.update([x, 0, wobble, yaw, 0], dt, t);
+    }
   }
   renderer.render(scene, camera);
 };

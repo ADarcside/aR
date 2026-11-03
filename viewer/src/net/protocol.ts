@@ -42,7 +42,23 @@ export interface AvatarLook {
   hat: string;
 }
 
-export interface PeerInfo {
+/**
+ * Body state flags sent with each pose (Walk mode moves):
+ * bits 0-1 stance (0 stand, 1 crouch, 2 slide), bit 2 in the air, bit 3 climbing.
+ */
+export const STANCE_MASK = 0b11;
+export const STANCE_CROUCH = 1;
+export const STANCE_SLIDE = 2;
+export const FLAG_AIR = 0b100;
+export const FLAG_CLIMB = 0b1000;
+
+/** Extra body state with a pose: e = eye height above the feet (m), f = flags above */
+export interface BodyState {
+  e?: number;
+  f?: number;
+}
+
+export interface PeerInfo extends BodyState {
   id: string;
   name: string;
   look: AvatarLook;
@@ -53,7 +69,7 @@ export interface PeerInfo {
 
 export type ClientMsg =
   | { t: 'hello'; v: number; name: string; look: AvatarLook; scene: string; cap: number; create: boolean }
-  | { t: 's'; p: Pose5 }
+  | ({ t: 's'; p: Pose5 } & BodyState)
   | { t: 'hb' }
   | { t: 'look'; look: AvatarLook }
   | { t: 'ping'; x: number; y: number; z: number; label?: string }
@@ -65,7 +81,7 @@ export type ServerMsg =
   | { t: 'welcome'; you: string; slot: number; scene: string; cap: number; peers: PeerInfo[] }
   | { t: 'join'; peer: PeerInfo }
   | { t: 'left'; id: string }
-  | { t: 's'; id: string; p: Pose5 }
+  | ({ t: 's'; id: string; p: Pose5 } & BodyState)
   | { t: 'look'; id: string; look: AvatarLook }
   | { t: 'ping'; id: string; x: number; y: number; z: number; label?: string }
   | { t: 'rtc'; from: string; data: unknown }
@@ -134,8 +150,14 @@ export function parseClientMsg(raw: string): ClientMsg | null {
         cap: clampCap(o.cap),
         create: o.create === true,
       };
-    case 's':
-      return isPose5(o.p) ? { t: 's', p: o.p } : null;
+    case 's': {
+      if (!isPose5(o.p)) return null;
+      const out: ClientMsg = { t: 's', p: o.p };
+      // Optional body state; anything odd is dropped rather than rejecting the pose
+      if (isNum(o.e) && o.e >= 0.2 && o.e <= 3) out.e = Math.round(o.e * 1000) / 1000;
+      if (isNum(o.f) && Number.isInteger(o.f) && o.f >= 0 && o.f <= 15) out.f = o.f;
+      return out;
+    }
     case 'hb':
       return { t: 'hb' };
     case 'look':

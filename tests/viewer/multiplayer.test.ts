@@ -43,6 +43,11 @@ describe('protocol validation', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'nope' }))).toBeNull();
     expect(parseClientMsg('{')).toBeNull();
   });
+  it('keeps valid body state on poses and drops odd values', () => {
+    expect(parseClientMsg(JSON.stringify({ t: 's', p: [1, 1, 1, 0, 0], e: 1.0, f: 1 }))).toEqual({ t: 's', p: [1, 1, 1, 0, 0], e: 1, f: 1 });
+    expect(parseClientMsg(JSON.stringify({ t: 's', p: [1, 1, 1, 0, 0], e: 9, f: 99 }))).toEqual({ t: 's', p: [1, 1, 1, 0, 0] });
+    expect(parseClientMsg(JSON.stringify({ t: 's', p: [1, 1, 1, 0, 0], f: 1.5 }))).toEqual({ t: 's', p: [1, 1, 1, 0, 0] });
+  });
   it('limits names and caps', () => {
     expect(cleanName('')).toBe('Guest');
     expect(cleanName('x'.repeat(50))).toHaveLength(20);
@@ -86,8 +91,11 @@ describe('pose sending', () => {
     expect(s.next([1, 1.5, 0, 0, 0], SEND_INTERVAL_MS / 2)).toBeNull();
     expect(s.next([1, 1.5, 0, 0, 0], SEND_INTERVAL_MS)).not.toBeNull();
     expect(s.next([1, 1.5, 0, 0, 0], SEND_INTERVAL_MS * 3)).toBeNull();
+    // A stance change sends even when standing still
+    expect(s.next([1, 1.5, 0, 0, 0], SEND_INTERVAL_MS * 4, '1|1')).not.toBeNull();
+    expect(s.next([1, 1.5, 0, 0, 0], SEND_INTERVAL_MS * 5, '1|1')).toBeNull();
     s.reset();
-    expect(s.next([1, 1.5, 0, 0, 0], SEND_INTERVAL_MS * 3)).not.toBeNull();
+    expect(s.next([1, 1.5, 0, 0, 0], SEND_INTERVAL_MS * 6, '1|1')).not.toBeNull();
   });
 });
 

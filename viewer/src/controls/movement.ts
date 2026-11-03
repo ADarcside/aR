@@ -444,6 +444,14 @@ export class FirstPersonMovementController implements MovementController {
     return this._groundH;
   }
 
+  /**
+   * Eye height above your own feet right now: lower while crouching or sliding, the plain eye
+   * height otherwise. Multiplayer uses it so other players see your feet on the ground.
+   */
+  get eyeAboveFeet(): number {
+    return this._mode === 'walk' ? this._eyeNow : this._eyeHeight;
+  }
+
   /** Hold or release zoom (right mouse). Only does something with game feel on. */
   setZoom(held: boolean): void {
     this._zoomHeld = held && this.feelActive;

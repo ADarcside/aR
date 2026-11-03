@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { Avatar } from './avatar.js';
 import { SLOT_COLORS } from './catalog.js';
 import { PoseBuffer } from '../net/interp.js';
-import type { AvatarLook, PeerInfo, Pose5 } from '../net/protocol.js';
+import type { AvatarLook, BodyState, PeerInfo, Pose5 } from '../net/protocol.js';
 
 export interface RemotePeer {
   id: string;
@@ -16,6 +16,8 @@ export interface RemotePeer {
   buffer: PoseBuffer;
   /** Pose drawn this frame (smoothed) */
   shown: Pose5 | null;
+  /** Latest body state (eye height above feet, stance flags) */
+  body: BodyState;
 }
 
 interface Marker {
@@ -50,7 +52,15 @@ export class PeerManager {
     this.remove(info.id);
     const avatar = new Avatar(info.name, info.look, SLOT_COLORS[info.slot % SLOT_COLORS.length], this._eyeHeight);
     this._scene.add(avatar.group);
-    const peer: RemotePeer = { id: info.id, name: info.name, slot: info.slot, avatar, buffer: new PoseBuffer(), shown: null };
+    const peer: RemotePeer = {
+      id: info.id,
+      name: info.name,
+      slot: info.slot,
+      avatar,
+      buffer: new PoseBuffer(),
+      shown: null,
+      body: { e: info.e, f: info.f },
+    };
     if (info.p) peer.buffer.push(info.p, nowMs);
     this.peers.set(info.id, peer);
     return peer;
@@ -67,9 +77,10 @@ export class PeerManager {
     for (const id of [...this.peers.keys()]) this.remove(id);
   }
 
-  pose(id: string, p: Pose5, nowMs = performance.now()): void {
+  pose(id: string, p: Pose5, nowMs = performance.now(), body?: BodyState): void {
     const peer = this.peers.get(id);
     if (!peer) return;
+    if (body) peer.body = body;
     peer.buffer.push(this.clampPose ? this.clampPose(p) : p, nowMs);
   }
 
@@ -126,7 +137,7 @@ export class PeerManager {
     const t = nowMs / 1000;
     for (const peer of this.peers.values()) {
       peer.shown = peer.buffer.sample(nowMs);
-      peer.avatar.update(peer.shown, dt, t);
+      peer.avatar.update(peer.shown, dt, t, peer.body);
     }
     for (let i = this._markers.length - 1; i >= 0; i--) {
       const mk = this._markers[i];
