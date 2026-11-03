@@ -353,6 +353,12 @@ export class VanillaAppUI implements AppUI {
     this._helpOverlay.id = 'help-overlay';
     this._helpOverlay.className = 'help-overlay hidden';
     const tagRow = options.isTagMode ? '<div><kbd>P</kbd></div><div>Tag mode: add place here</div>' : '';
+    // Walk game feel keys (laptops outside tag mode; tag mode keeps the plain Walk mode)
+    const feelRows = options.isTagMode ? '' : `
+          <div><kbd>Shift</kbd> <kbd>Shift</kbd></div><div>Walk: double-tap for a tactical sprint (3 s burst)</div>
+          <div><kbd>C</kbd></div><div>Walk: hold to crouch; press while sprinting to slide</div>
+          <div><kbd>Right mouse</kbd></div><div>Walk: hold to zoom in (mouse locked)</div>
+          <div><kbd>Space</kbd></div><div>Walk: facing a low bed or table, climb onto it</div>`;
     this._helpOverlay.innerHTML = `
       <div class="help-card" role="dialog" aria-modal="true" aria-labelledby="help-title">
         <h2 id="help-title">Controls & navigation</h2>
@@ -361,7 +367,7 @@ export class VanillaAppUI implements AppUI {
           <div><kbd>Shift</kbd></div><div>Fast Walk (2.5 m/s)</div>
           <div><kbd>F</kbd></div><div>Switch Walk (person height, game feel) / Free roam</div>
           <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Free roam: fly up / down (over or between furniture; R walks again)</div>
-          <div><kbd>Space</kbd></div><div>Walk: jump</div>
+          <div><kbd>Space</kbd></div><div>Walk: jump</div>${feelRows}
           <div><kbd>M</kbd></div><div>Walk: footstep sound on / off (slider sets the volume)</div>
           <div><kbd>/</kbd></div><div>Search places</div>
           <div><kbd>Esc</kbd></div><div>Close search / release mouse</div>
