@@ -17,6 +17,8 @@ import { buildHat } from './hats.js';
 export const AVATAR_HEIGHT_M = 1.55;
 const OUTLINE_PX = 0.007;
 const RECOLOR = ['main', 'second', 'accent'];
+/** Head radius the hats in hats.ts are modelled for */
+const HAT_HEAD_RADIUS_M = 0.14;
 
 let gradientMap: THREE.DataTexture | null = null;
 function toonGradient(): THREE.DataTexture {
@@ -248,12 +250,15 @@ export class Avatar {
     if (!socket || this._look.hat === 'none') return;
     const hat = buildHat(this._look.hat, this._look.colors);
     if (!hat) return;
-    // Hats are built in metres; undo the model's scale so every character gets the same size hat
-    const world = new THREE.Vector3();
-    socket.getWorldScale(world);
-    const fig = new THREE.Vector3();
-    this.group.getWorldScale(fig);
-    hat.scale.setScalar(fig.x / Math.max(1e-6, world.x));
+    // Hats are built for a 0.14 m wide head radius; size them to this character's head
+    const headObj = this._parts.head ?? socket;
+    const box = new THREE.Box3().setFromObject(headObj);
+    const groupScale = new THREE.Vector3();
+    this.group.getWorldScale(groupScale);
+    const headRadius = (box.max.x - box.min.x) / 2 / Math.max(1e-6, groupScale.x);
+    const socketScale = new THREE.Vector3();
+    socket.getWorldScale(socketScale);
+    hat.scale.setScalar(Math.max(0.5, Math.min(4, headRadius / HAT_HEAD_RADIUS_M)) * (groupScale.x / Math.max(1e-6, socketScale.x)));
     cartoonify(hat);
     socket.add(hat);
     this._hat = hat;

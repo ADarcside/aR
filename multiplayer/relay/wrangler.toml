@@ -13,5 +13,6 @@ tag = "v1"
 new_sqlite_classes = ["RoomObject"]
 
 [vars]
-# Page origins allowed to connect, comma-separated. Empty allows any (handy for local testing).
-ALLOWED_ORIGINS = ""
+# Page origins allowed to connect, comma-separated (localhost is always allowed for testing).
+# Empty allows any site to use this relay.
+ALLOWED_ORIGINS = "https://adarcside.github.io"

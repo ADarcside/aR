@@ -25,7 +25,9 @@ export default {
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
     const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean);
     const origin = request.headers.get('Origin') ?? '';
-    if (allowed.length > 0 && !allowed.includes(origin)) return new Response('Origin not allowed', { status: 403 });
+    // Local testing (vite dev on this machine) is always allowed
+    const local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    if (allowed.length > 0 && !local && !allowed.includes(origin)) return new Response('Origin not allowed', { status: 403 });
     const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
     return stub.fetch(request);
   },
