@@ -186,6 +186,7 @@ async function bootstrap() {
     minimap = new MinimapUI({ isTagMode });
 
     let planner: NavPlanner | null = null;
+    let loadedGrid: NavGrid | null = null;
     let targetPoi: POI | null = null;
     let currentPathPoints: Point2[] | null = null;
     let lastPlanPose: { x: number; z: number } | null = null;
@@ -340,6 +341,7 @@ async function bootstrap() {
           const gridData = JSON.parse(text) as NavGrid;
           gridProvider = new GridCollisionProvider(gridData);
           planner = new NavPlanner(gridData);
+          loadedGrid = gridData;
           minimap?.setGrid(gridData);
           if (targetPoi) {
             planRoute(targetPoi, false);
@@ -588,6 +590,32 @@ async function bootstrap() {
     };
     void loadPois();
 
+    // 6c. Multiplayer: only on the multiplayer build (VITE_MP_URL) or with ?room= / ?mpdemo=1.
+    // Loaded as a separate chunk, so the normal viewer never downloads or runs it.
+    let multiplayer: { update: (dt: number) => void } | null = null;
+    const wantsMultiplayer =
+      !isTagMode &&
+      (Boolean(import.meta.env.VITE_MP_URL) || searchParams.has('room') || searchParams.get('mpdemo') === '1' || searchParams.get('mp') === '1');
+    if (wantsMultiplayer) {
+      import('./net/multiplayer.js')
+        .then(mp => {
+          multiplayer = mp.startMultiplayer({
+            scene: renderer.scene,
+            camera,
+            manifest,
+            sceneKey: sceneParam,
+            getPose: () => movementController!.pose,
+            setPose: p => movementController?.setPose(p),
+            getPlanner: () => planner,
+            getGrid: () => loadedGrid,
+            getPois: () => activePois,
+            routeTo: poi => planRoute(poi, false),
+            getRouteTargetId: () => targetPoi?.poi_id ?? null,
+          });
+        })
+        .catch(err => console.warn('[Viewer] Multiplayer could not start:', err));
+    }
+
     // Pointer Lock click-to-lock
     canvas.addEventListener('click', () => {
       if (tagUI?.isFormOpen) return;
@@ -804,6 +832,8 @@ async function bootstrap() {
           }
         }
       }
+
+      multiplayer?.update(dt);
 
       // Update route ribbon animation and POI label overlays
       routeView.update(camera, dt);
