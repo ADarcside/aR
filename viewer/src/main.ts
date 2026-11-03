@@ -17,7 +17,14 @@ import { GhostCollisionProvider } from './collision/ghost.js';
 import { GridCollisionProvider } from './collision/grid.js';
 import { FirstPersonMovementController, BASE_FOV_DEG, type MoveMode } from './controls/movement.js';
 import { Footsteps } from './controls/footsteps.js';
-import { VanillaAppUI } from './ui/app_ui.js';
+import { VanillaAppUI, isTypingTarget } from './ui/app_ui.js';
+import { NavUI } from './ui/nav_ui.js';
+import { RouteView } from './nav/route_view.js';
+import { MinimapUI } from './ui/minimap.js';
+import { TouchControls, isTouchDevice } from './controls/touch_controls.js';
+import { NavPlanner, type Point2 } from './nav/astar.js';
+import { validatePoiSet, PoiDraftStore } from './nav/pois.js';
+import { TagUI } from './ui/tag_ui.js';
 import {
   parseSceneParam,
   fetchAndValidateManifest,
@@ -25,7 +32,7 @@ import {
   fetchAssetWithVerification,
 } from './loader/manifest.js';
 import { ViewerError } from './types.js';
-import type { NavGrid } from './contracts/types.js';
+import type { NavGrid, POI } from './contracts/types.js';
 
 async function bootstrap() {
   const canvas = document.getElementById('viewer-canvas') as HTMLCanvasElement;
@@ -40,15 +47,19 @@ async function bootstrap() {
   // Configurable base URL
   const baseUrl = (import.meta.env.VITE_PUBLIC_BASE_URL as string) || '';
 
+  const searchParams = new URLSearchParams(window.location.search);
+  const isTagMode = searchParams.get('tag') === '1';
+
   // 2. UI Initialization
   let activeMode: 'Ghost' | 'Grid' = 'Ghost';
   let ghostProvider: GhostCollisionProvider | null = null;
   let gridProvider: GridCollisionProvider | null = null;
   let movementController: FirstPersonMovementController | null = null;
   let adaptQuality: ((fps: number) => void) | null = null;
+  let onQualityToggle: (() => void) | null = null;
 
   // Movement mode: free roam (default, Q/E fly) or walk (fixed height, game feel); ?move=walk starts in walk
-  let moveMode: MoveMode = new URLSearchParams(window.location.search).get('move') === 'walk' ? 'walk' : 'free';
+  let moveMode: MoveMode = searchParams.get('move') === 'walk' ? 'walk' : 'free';
   const moveLabel = (m: MoveMode) => (m === 'walk' ? 'Walk' : 'Free roam');
   const footsteps = new Footsteps();
   const toggleMove = () => {
@@ -56,8 +67,11 @@ async function bootstrap() {
     movementController?.setMode(moveMode);
     ui.setMoveMode(moveLabel(moveMode));
     ui.setVolumeVisible(moveMode === 'walk');
+    touchControls?.setMode(moveMode);
   };
+  let touchControls: TouchControls | null = null;
   window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (isTypingTarget(e)) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
     if (e.code === 'KeyF') toggleMove();
     if (e.code === 'KeyM') {
@@ -68,11 +82,36 @@ async function bootstrap() {
     if (e.code === 'Space') e.preventDefault();
   });
   window.addEventListener('keyup', (e: KeyboardEvent) => {
+    if (isTypingTarget(e)) return;
     if (e.code === 'Space') e.preventDefault();
   });
 
+  let minimap: MinimapUI | null = null;
+  let routeViewRef: RouteView | null = null;
+
+  // Tags button / L: show or hide the place labels; remembered on this device
+  const LABELS_KEY = 'namma.labelsVisible';
+  let labelsVisible = true;
+  try {
+    labelsVisible = window.localStorage.getItem(LABELS_KEY) !== '0';
+  } catch {
+    /* private mode: default on */
+  }
+  const toggleLabels = () => {
+    labelsVisible = !labelsVisible;
+    routeViewRef?.setLabelsVisible(labelsVisible);
+    ui.setLabelsVisible(labelsVisible);
+    try {
+      window.localStorage.setItem(LABELS_KEY, labelsVisible ? '1' : '0');
+    } catch {
+      /* not saved */
+    }
+  };
+
   const ui = new VanillaAppUI({
     isDevScene,
+    isTagMode,
+    sceneId: sceneParam,
     initialMode: 'Ghost',
     onReset: () => {
       movementController?.reset();
@@ -85,6 +124,12 @@ async function bootstrap() {
       footsteps.setVolume(v);
     },
     onVolumeCommit: () => footsteps.play(),
+    onMinimapToggle: () => {
+      minimap?.toggle();
+    },
+    onLabelsToggle: toggleLabels,
+    onQualityToggle: () => onQualityToggle?.(),
+    initialLabelsVisible: labelsVisible,
     onModeToggle: () => {
       if (!gridProvider) {
         alert('Grid collision data is not available for this scene. Running in Ghost mode.');
@@ -134,6 +179,158 @@ async function bootstrap() {
     // 5. Collision Providers (Ghost is default)
     ghostProvider = new GhostCollisionProvider(manifest.bounds);
 
+    const routeView = new RouteView(renderer.scene);
+    routeViewRef = routeView;
+    routeView.setLabelsVisible(labelsVisible);
+    const navUI = new NavUI();
+    minimap = new MinimapUI({ isTagMode });
+
+    let planner: NavPlanner | null = null;
+    let targetPoi: POI | null = null;
+    let currentPathPoints: Point2[] | null = null;
+    let lastPlanPose: { x: number; z: number } | null = null;
+    let lastPlanTime = 0;
+
+    const planRoute = (poi: POI, animate = true) => {
+      targetPoi = poi;
+      if (!movementController) return;
+      const pose = movementController.pose;
+      lastPlanPose = { x: pose.x, z: pose.z };
+      lastPlanTime = performance.now();
+
+      if (planner) {
+        const path = planner.findPath(
+          { x: pose.x, z: pose.z },
+          { x: poi.position.x, z: poi.position.z }
+        );
+        if (path) {
+          currentPathPoints = path.points;
+          routeView.setPath(path.points, animate);
+          navUI.setRoute(poi.name, path.lengthM);
+          routeView.setHighlight(poi.poi_id);
+        } else {
+          currentPathPoints = null;
+          routeView.setPath(null, animate);
+          navUI.setRoute(poi.name, null);
+          routeView.setHighlight(poi.poi_id);
+        }
+      } else {
+        // If there is no grid (Ghost-only scene), draw a straight line and append "(straight line, no floor map)"
+        const points: Point2[] = [
+          { x: pose.x, z: pose.z },
+          { x: poi.position.x, z: poi.position.z },
+        ];
+        const dist = Math.hypot(poi.position.x - pose.x, poi.position.z - pose.z);
+        currentPathPoints = points;
+        routeView.setPath(points, animate);
+        navUI.setRoute(poi.name, dist, ' (straight line, no floor map)');
+        routeView.setHighlight(poi.poi_id);
+      }
+    };
+
+    const getDistanceToPoi = (poi: POI): number | null => {
+      if (!movementController) return null;
+      const pose = movementController.pose;
+      if (planner) {
+        const path = planner.findPath(
+          { x: pose.x, z: pose.z },
+          { x: poi.position.x, z: poi.position.z }
+        );
+        return path ? path.lengthM : null;
+      }
+      return Math.hypot(poi.position.x - pose.x, poi.position.z - pose.z);
+    };
+
+    const lookAtPoi = (poi: POI) => {
+      movementController?.lookAt(
+        poi.position.x,
+        poi.position.y ?? manifest.eye_height_m,
+        poi.position.z,
+        0.6
+      );
+    };
+
+    // On pick from search dropdown: opens card, starts route, and turns camera smoothly
+    navUI.onPick(poi => {
+      const dist = getDistanceToPoi(poi);
+      navUI.showPoiCard(poi, dist);
+      planRoute(poi, true);
+      lookAtPoi(poi);
+    });
+
+    // Clicking POI label in 3D scene opens POI card
+    routeView.onPick(poi => {
+      targetPoi = poi;
+      tagUI?.selectPoi(poi.poi_id);
+      const dist = getDistanceToPoi(poi);
+      navUI.showPoiCard(poi, dist);
+      routeView.setHighlight(poi.poi_id);
+    });
+
+    // Clicking POI dot on minimap opens POI card
+    minimap.onSelectPoi(poi => {
+      targetPoi = poi;
+      tagUI?.selectPoi(poi.poi_id);
+      const dist = getDistanceToPoi(poi);
+      navUI.showPoiCard(poi, dist);
+      routeView.setHighlight(poi.poi_id);
+    });
+
+    // POI card: Navigate button
+    navUI.onNavigate(poi => {
+      planRoute(poi, true);
+      lookAtPoi(poi);
+    });
+
+    // POI card: Look button
+    navUI.onLook(poi => {
+      lookAtPoi(poi);
+    });
+
+    // Route card: Take me there (auto-walk)
+    navUI.onToggleAutoWalk(() => {
+      if (!movementController) return;
+      if (movementController.isAutoWalking) {
+        movementController.stopAutoWalk(true);
+        navUI.setAutoWalking(false);
+        return;
+      }
+      if (!currentPathPoints || currentPathPoints.length < 2) return;
+      navUI.setAutoWalking(true);
+      movementController.startAutoWalk(
+        currentPathPoints,
+        () => {
+          navUI.setAutoWalking(false);
+          if (targetPoi) {
+            const arrivedName = targetPoi.name;
+            targetPoi = null;
+            currentPathPoints = null;
+            routeView.setPath(null);
+            routeView.setHighlight(null);
+            navUI.showArrived(arrivedName);
+          }
+        },
+        (stuck?: boolean) => {
+          navUI.setAutoWalking(false);
+          if (stuck && targetPoi) {
+            navUI.showBlocked(targetPoi.name);
+          }
+        }
+      );
+    });
+
+    navUI.onClear(() => {
+      if (movementController?.isAutoWalking) {
+        movementController.stopAutoWalk(true);
+        navUI.setAutoWalking(false);
+      }
+      targetPoi = null;
+      currentPathPoints = null;
+      routeView.setPath(null);
+      routeView.setHighlight(null);
+      navUI.hidePoiCard();
+    });
+
     // If grid asset is defined in manifest, attempt to load it in background
     if (manifest.assets.grid && manifest.asset_table[manifest.assets.grid]) {
       const gridAsset = manifest.asset_table[manifest.assets.grid];
@@ -142,6 +339,11 @@ async function bootstrap() {
           const text = new TextDecoder().decode(buf);
           const gridData = JSON.parse(text) as NavGrid;
           gridProvider = new GridCollisionProvider(gridData);
+          planner = new NavPlanner(gridData);
+          minimap?.setGrid(gridData);
+          if (targetPoi) {
+            planRoute(targetPoi, false);
+          }
           // Walls and furniture are solid by default once the walkable grid is in; the Mode button switches back to Ghost
           activeMode = 'Grid';
           movementController?.setCollision(gridProvider);
@@ -160,18 +362,243 @@ async function bootstrap() {
       mode: moveMode,
       onFootstep: sprint => footsteps.play(sprint),
       onLand: () => footsteps.play(false, true),
+      onReset: () => {
+        if (targetPoi) {
+          planRoute(targetPoi, false);
+        }
+      },
     });
     movementController.attachDomListeners(canvas);
+    // Phones and tablets: joystick to move, drag to look, Up / Down (Free roam) or Jump (Walk)
+    if (isTouchDevice()) {
+      touchControls = new TouchControls({
+        lookTarget: canvas,
+        getTarget: () => movementController,
+        initialMode: moveMode,
+      });
+    }
+    // Dev builds only: lets screenshot scripts place the camera
+    if (import.meta.env.DEV) {
+      (window as unknown as { __movementController?: FirstPersonMovementController }).__movementController = movementController;
+    }
+
+    // 6b. Tag Mode UI & POIs Loading (Round 2)
+    let tagUI: TagUI | null = null;
+    let placeTag: ((x: number, z: number) => void) | null = null;
+    let activePois: POI[] = [];
+    let manifestPois: POI[] = [];
+
+    const draftStore = new PoiDraftStore(manifest.scene_id);
+    const initialDraft = isTagMode ? draftStore.load() : null;
+
+    if (isTagMode) {
+      tagUI = new TagUI({
+        sceneId: manifest.scene_id,
+        getPose: () => movementController!.pose,
+        isWalkable: (x, z) => (planner ? planner.isWalkable(x, z) : true),
+        onPoisChange: pois => {
+          activePois = pois;
+          navUI.setPois(activePois);
+          routeView.setPois(activePois);
+        },
+        onAdjustChange: on => {
+          minimap?.setPlaceMode(on);
+          routeView.setDraggable(on);
+        },
+      });
+
+      if (initialDraft !== null) {
+        activePois = initialDraft;
+        navUI.setPois(activePois);
+        routeView.setPois(activePois);
+        tagUI.setPois(activePois);
+        tagUI.showToast(`Loaded draft (${initialDraft.length} places)`);
+      }
+
+      window.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (isTypingTarget(e)) return;
+        if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+        if (e.code === 'KeyP') {
+          e.preventDefault();
+          tagUI?.openAdd();
+        } else if (e.code === 'KeyT' && !tagUI?.isFormOpen) {
+          e.preventDefault();
+          tagUI?.toggleAdjust();
+        }
+      });
+
+      // Moves the selected tag (Adjust mode floor/map click, or Shift-click on the map)
+      placeTag = (x: number, z: number) => {
+        if (!tagUI) return;
+        if (!tagUI.selectedPoi && targetPoi) tagUI.selectPoi(targetPoi.poi_id);
+        if (!isValidTagSpot(x, z)) {
+          tagUI.showToast('That spot is outside the room');
+          return;
+        }
+        const moved = tagUI.moveSelected(x, z);
+        if (moved && targetPoi?.poi_id === moved.poi_id) {
+          planRoute(moved, false);
+          navUI.showPoiCard(moved, getDistanceToPoi(moved));
+        }
+      };
+      minimap.onRelocate((x, z) => placeTag?.(x, z));
+
+      // Adjust mode drags: the label follows live (labels are projected from poi.position each frame),
+      // and the drop saves the draft and replans a route that goes to this tag.
+      const dropTag = (poi: POI, x: number, z: number) => {
+        if (!tagUI) return;
+        tagUI.movePoi(poi, x, z);
+        if (targetPoi?.poi_id === poi.poi_id) {
+          planRoute(poi, false);
+          navUI.showPoiCard(poi, getDistanceToPoi(poi));
+        }
+      };
+      // A tag may sit anywhere inside the room footprint, on or next to the floor map (walls,
+      // windows and furniture tops are fine), but never out in the void past the walls.
+      const TAG_FLOOR_REACH_M = 1.0;
+      const isValidTagSpot = (x: number, z: number): boolean => {
+        const b = manifest.bounds;
+        if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return false;
+        return planner ? planner.nearestFreeCell(x, z, TAG_FLOOR_REACH_M) >= 0 : true;
+      };
+
+      minimap.onDragPoi((poi, x, z, done) => {
+        // Off the map: the dot stays at its last good spot
+        if (isValidTagSpot(x, z)) {
+          poi.position.x = x;
+          poi.position.z = z;
+        }
+        if (done) dropTag(poi, poi.position.x, poi.position.z);
+      });
+
+      // Labels float at poi.position.y (about 1.2 m), so a drag must slide the tag along that
+      // height. Projecting onto the floor (y = 0) instead sends the ray far past the label, often
+      // outside the room, which made tags fly off towards the horizon and disappear.
+      const dragRay = new THREE.Raycaster();
+      const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const pointOnPlane = (clientX: number, clientY: number, y: number): THREE.Vector3 | null => {
+        const rect = canvas.getBoundingClientRect();
+        const ndc = new THREE.Vector2(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1
+        );
+        dragRay.setFromCamera(ndc, camera);
+        dragPlane.constant = -y;
+        return dragRay.ray.intersectPlane(dragPlane, new THREE.Vector3());
+      };
+      routeView.onPillPointerDown((poi, down) => {
+        if (!tagUI?.adjustMode) return false;
+        const start = { x: down.clientX, y: down.clientY, px: poi.position.x, pz: poi.position.z };
+        const labelY = poi.position.y ?? manifest.eye_height_m;
+        // Keep the spot you grabbed under your finger, so the tag doesn't jump on the first move
+        const grab = pointOnPlane(down.clientX, down.clientY, labelY);
+        const grabOffset = grab ? { x: start.px - grab.x, z: start.pz - grab.z } : { x: 0, z: 0 };
+        let moved = false;
+        const onMove = (e: PointerEvent) => {
+          if (e.pointerId !== down.pointerId) return;
+          if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
+          moved = true;
+          document.body.style.cursor = 'grabbing';
+          const hit = pointOnPlane(e.clientX, e.clientY, labelY);
+          if (!hit) return; // pointing above the label's height: hold the last good spot
+          const x = hit.x + grabOffset.x;
+          const z = hit.z + grabOffset.z;
+          if (isValidTagSpot(x, z)) {
+            poi.position.x = x;
+            poi.position.z = z;
+          }
+        };
+        const onUp = (e: PointerEvent) => {
+          if (e.pointerId !== down.pointerId) return;
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          document.body.style.cursor = '';
+          if (!moved) {
+            // A plain press still opens the card, as before
+            routeView.suppressNextClick();
+            tagUI?.selectPoi(poi.poi_id);
+            targetPoi = poi;
+            navUI.showPoiCard(poi, getDistanceToPoi(poi));
+            routeView.setHighlight(poi.poi_id);
+            return;
+          }
+          routeView.suppressNextClick();
+          if (poi.position.x === start.px && poi.position.z === start.pz) {
+            tagUI?.showToast('Drag inside the room to move a tag');
+            return;
+          }
+          dropTag(poi, poi.position.x, poi.position.z);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+        return true;
+      });
+    }
+
+    const applyPois = (poiList: POI[]) => {
+      manifestPois = poiList;
+      if (tagUI) {
+        tagUI.setManifestPois(manifestPois);
+      }
+      if (!isTagMode || initialDraft === null) {
+        activePois = poiList;
+        navUI.setPois(activePois);
+        routeView.setPois(activePois);
+        if (tagUI) {
+          tagUI.setPois(activePois);
+        }
+      }
+    };
+
+    const devPoisUrl = searchParams.get('pois');
+    const loadPois = async () => {
+      try {
+        if (devPoisUrl) {
+          // Dev-only switch: load POI JSON directly from ?pois=<url> without hash verification
+          const res = await fetch(devPoisUrl);
+          if (!res.ok) throw new Error(`HTTP ${res.status} fetching dev pois from "${devPoisUrl}"`);
+          const data = (await res.json()) as unknown;
+          const errs = validatePoiSet(data);
+          if (errs.length > 0) {
+            console.warn('[Viewer] Invalid dev pois.json:', errs);
+            return;
+          }
+          const poiList = (data as { pois: POI[] }).pois;
+          console.info('[Viewer] Loaded POIs from manifest:', poiList.length);
+          applyPois(poiList);
+        } else if (manifest.assets.pois && manifest.asset_table[manifest.assets.pois]) {
+          const poisAsset = manifest.asset_table[manifest.assets.pois];
+          const buf = await fetchAssetWithVerification(poisAsset);
+          const text = new TextDecoder().decode(buf);
+          const data = JSON.parse(text) as unknown;
+          const errs = validatePoiSet(data);
+          if (errs.length > 0) {
+            console.warn('[Viewer] Invalid pois.json in manifest:', errs);
+            return;
+          }
+          const poiList = (data as { pois: POI[] }).pois;
+          console.info('[Viewer] Loaded POIs from manifest:', poiList.length);
+          applyPois(poiList);
+        }
+      } catch (err) {
+        console.warn('[Viewer] Optional POIs could not be loaded:', err);
+      }
+    };
+    void loadPois();
 
     // Pointer Lock click-to-lock
     canvas.addEventListener('click', () => {
+      if (tagUI?.isFormOpen) return;
+      // Touch screens look by dragging (iOS has no pointer lock)
+      if (touchControls || typeof canvas.requestPointerLock !== 'function') return;
       if (document.pointerLockElement !== canvas) {
         canvas.requestPointerLock();
       }
     });
 
     // Temporary dev diagnostic option: allow loading dev_full.ply directly via ?format=ply or ?ply=true
-    const searchParams = new URLSearchParams(window.location.search);
     const forcePly = isDevScene && (searchParams.get('format') === 'ply' || searchParams.get('ply') === 'true');
 
     if (forcePly) {
@@ -188,13 +615,14 @@ async function bootstrap() {
       ui.showProgress(1.0);
     } else {
       // 7. Load Scene Asset (with lite fallback support)
-      // Laptops and desktops load the full scene directly. Touch devices load lite (about
-      // 12% of the full download) and stay on it. ?quality=full or ?quality=lite overrides.
+      // Laptops and desktops load the full scene directly. Touch devices open fast on lite (about
+      // 12% of the full download), then swap to the full scene once the frame rate shows they can
+      // take it (and drop back to lite if it gets slow). ?quality=full or ?quality=lite overrides.
       const quality = searchParams.get('quality');
       const hasLite = Boolean(manifest.assets.lite && manifest.asset_table[manifest.assets.lite]);
       const isTouch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
       const liteFirst = hasLite && quality !== 'full' && (isTouch || quality === 'lite');
-      const upgradeToFull = liteFirst && quality !== 'lite' && !isTouch;
+      const upgradeToFull = liteFirst && quality !== 'lite';
 
       const loadedAsset = await loadSceneSplatAsset(manifest, {
         preferLite: liteFirst,
@@ -242,37 +670,64 @@ async function bootstrap() {
       let upgradeState: 'waiting' | 'loading' | 'done' = upgradeToFull ? 'waiting' : 'done';
       let slowSamples = 0;
       let fastSamples = 0;
+      const showQuality = () => {
+        if (!hasLite) return; // one asset only: nothing to switch
+        ui.setQuality(upgradeState === 'loading' ? 'loading' : onFull ? 'hd' : 'lite');
+      };
+      // Fetches the full scene and swaps it in. forced = the viewer tapped HD (no fallback to lite
+      // from the FPS check after that, so their choice sticks)
+      let userChoseQuality = false;
+      const loadFull = () => {
+        if (upgradeState === 'loading' || onFull) return;
+        upgradeState = 'loading';
+        showQuality();
+        const fullAsset = manifest.asset_table[manifest.assets.full];
+        fetchAssetWithVerification(fullAsset)
+          .then(buffer => (upgradeState === 'loading' ? renderer.load({ ...fullAsset, buffer }, () => {}) : undefined))
+          .then(() => {
+            if (upgradeState === 'loading') {
+              onFull = true;
+              upgradeState = 'done';
+              // Full detail deserves full resolution again
+              renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+              console.info('[Viewer] Full-quality scene loaded');
+            }
+            showQuality();
+          })
+          .catch(err => {
+            upgradeState = 'done';
+            showQuality();
+            console.warn('[Viewer] Staying on the lite scene; full scene failed to load:', err);
+          });
+      };
+      const loadLite = () => {
+        if (!onFull || !hasLite) return;
+        onFull = false;
+        upgradeState = 'done';
+        void renderer.load(liteRef, () => {});
+        showQuality();
+      };
+      onQualityToggle = () => {
+        userChoseQuality = true;
+        if (onFull) loadLite();
+        else loadFull();
+      };
+      showQuality();
       adaptQuality = (fps: number) => {
         slowSamples = fps < 20 ? slowSamples + 1 : 0;
-        fastSamples = fps >= 35 ? fastSamples + 1 : 0;
+        fastSamples = fps >= 30 ? fastSamples + 1 : 0;
         if (slowSamples >= 6) {
           slowSamples = 0;
           const floor = onFull && hasLite ? 0.75 : 0.5;
           if (renderer.pixelRatio > floor) {
             renderer.setPixelRatio(renderer.pixelRatio > 1 ? 1 : Math.max(floor, renderer.pixelRatio * 0.75));
             console.info(`[Viewer] Slow device: render scale ${renderer.pixelRatio.toFixed(2)}`);
-          } else if (onFull && hasLite) {
-            onFull = false;
-            upgradeState = 'done';
-            void renderer.load(liteRef, () => {});
+          } else if (onFull && hasLite && !userChoseQuality) {
+            loadLite();
             console.info('[Viewer] Slow device: back to the lite scene');
           }
-        } else if (fastSamples >= 4 && upgradeState === 'waiting' && renderer.pixelRatio >= 1) {
-          upgradeState = 'loading';
-          const fullAsset = manifest.asset_table[manifest.assets.full];
-          fetchAssetWithVerification(fullAsset)
-            .then(buffer => (upgradeState === 'loading' ? renderer.load({ ...fullAsset, buffer }, () => {}) : undefined))
-            .then(() => {
-              if (upgradeState === 'loading') {
-                onFull = true;
-                upgradeState = 'done';
-                console.info('[Viewer] Full-quality scene loaded');
-              }
-            })
-            .catch(err => {
-              upgradeState = 'done';
-              console.warn('[Viewer] Staying on the lite scene; full scene failed to load:', err);
-            });
+        } else if (fastSamples >= 4 && upgradeState === 'waiting' && !userChoseQuality) {
+          loadFull();
         }
       };
     }
@@ -300,6 +755,10 @@ async function bootstrap() {
 
       // Update movement physics & camera
       if (movementController) {
+        if (!movementController.isAutoWalking && navUI.isAutoWalking) {
+          navUI.setAutoWalking(false);
+        }
+
         movementController.update(dt);
         const pose = movementController.pose;
         // Walk mode head bob / sway / sprint FOV are camera-only (zero and BASE_FOV_DEG in free roam)
@@ -314,6 +773,49 @@ async function bootstrap() {
           camera.fov = off.fov;
           camera.updateProjectionMatrix();
         }
+
+        // Route progress & arrival check
+        if (targetPoi) {
+          if (currentPathPoints && currentPathPoints.length > 0) {
+            const goal = currentPathPoints[currentPathPoints.length - 1];
+            const distToGoal = Math.hypot(pose.x - goal.x, pose.z - goal.z);
+            if (distToGoal < 0.6) {
+              const arrivedName = targetPoi.name;
+              targetPoi = null;
+              currentPathPoints = null;
+              routeView.setPath(null);
+              routeView.setHighlight(null);
+              navUI.showArrived(arrivedName);
+            } else if (
+              !movementController.isAutoWalking &&
+              lastPlanPose &&
+              currentTime - lastPlanTime >= 500 &&
+              Math.hypot(pose.x - lastPlanPose.x, pose.z - lastPlanPose.z) > 0.25
+            ) {
+              planRoute(targetPoi, false);
+            }
+          } else if (
+            !movementController.isAutoWalking &&
+            lastPlanPose &&
+            currentTime - lastPlanTime >= 500 &&
+            Math.hypot(pose.x - lastPlanPose.x, pose.z - lastPlanPose.z) > 0.25
+          ) {
+            planRoute(targetPoi, false);
+          }
+        }
+      }
+
+      // Update route ribbon animation and POI label overlays
+      routeView.update(camera, dt);
+
+      // Update floor-plan minimap
+      if (movementController && minimap) {
+        minimap.render(
+          movementController.pose,
+          activePois,
+          currentPathPoints,
+          (tagUI?.adjustMode ? tagUI.selectedPoi?.poi_id : null) ?? targetPoi?.poi_id ?? null
+        );
       }
 
       renderer.render(camera);
