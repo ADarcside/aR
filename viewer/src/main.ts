@@ -25,6 +25,7 @@ import { TouchControls, isTouchDevice } from './controls/touch_controls.js';
 import { NavPlanner, type Point2 } from './nav/astar.js';
 import { validatePoiSet, PoiDraftStore } from './nav/pois.js';
 import { TagUI } from './ui/tag_ui.js';
+import { loadFeelSettings, mountFeelSettings } from './ui/walk_feel_settings.js';
 import {
   parseSceneParam,
   fetchAndValidateManifest,
@@ -62,12 +63,15 @@ async function bootstrap() {
   let moveMode: MoveMode = searchParams.get('move') === 'walk' ? 'walk' : 'free';
   const moveLabel = (m: MoveMode) => (m === 'walk' ? 'Walk' : 'Free roam');
   const footsteps = new Footsteps();
+  // Walk game feel: laptops only, never in tag mode (tag mode and phones keep the plain Walk mode)
+  const gameFeel = !isTagMode && !isTouchDevice();
   const toggleMove = () => {
     moveMode = moveMode === 'walk' ? 'free' : 'walk';
     movementController?.setMode(moveMode);
     ui.setMoveMode(moveLabel(moveMode));
     ui.setVolumeVisible(moveMode === 'walk');
     touchControls?.setMode(moveMode);
+    routeViewRef?.setFeel(gameFeel && moveMode === 'walk');
   };
   let touchControls: TouchControls | null = null;
   window.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -182,6 +186,13 @@ async function bootstrap() {
     const routeView = new RouteView(renderer.scene);
     routeViewRef = routeView;
     routeView.setLabelsVisible(labelsVisible);
+    routeView.setFeel(gameFeel && moveMode === 'walk');
+    /** Walk game feel: ring on the floor and a small camera settle when you reach a place */
+    const celebrateArrival = (goal: Point2 | undefined) => {
+      if (!goal || !movementController?.feelActive) return;
+      routeView.playArrival(goal);
+      movementController.settle();
+    };
     const navUI = new NavUI();
     minimap = new MinimapUI({ isTagMode });
 
@@ -303,6 +314,7 @@ async function bootstrap() {
           navUI.setAutoWalking(false);
           if (targetPoi) {
             const arrivedName = targetPoi.name;
+            celebrateArrival(currentPathPoints?.[currentPathPoints.length - 1]);
             targetPoi = null;
             currentPathPoints = null;
             routeView.setPath(null);
@@ -369,6 +381,13 @@ async function bootstrap() {
       },
     });
     movementController.attachDomListeners(canvas);
+    if (gameFeel) {
+      const feel = loadFeelSettings();
+      movementController.setGameFeel(true);
+      movementController.setFeelSettings(feel);
+      const helpCard = document.querySelector<HTMLElement>('#help-overlay .help-card');
+      if (helpCard) mountFeelSettings(helpCard, feel, s => movementController?.setFeelSettings(s));
+    }
     // Phones and tablets: joystick to move, drag to look, Up / Down (Free roam) or Jump (Walk)
     if (isTouchDevice()) {
       touchControls = new TouchControls({
@@ -768,7 +787,8 @@ async function bootstrap() {
           pose.y + off.y,
           pose.z - Math.sin(pose.yaw) * off.side
         );
-        camera.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
+        // Walk game feel adds a little pitch (sprint dip, climb) and roll (lean, landing shake)
+        camera.rotation.set(pose.pitch + (off.pitch ?? 0), pose.yaw, off.roll ?? 0, 'YXZ');
         if (camera.fov !== off.fov) {
           camera.fov = off.fov;
           camera.updateProjectionMatrix();
@@ -781,6 +801,7 @@ async function bootstrap() {
             const distToGoal = Math.hypot(pose.x - goal.x, pose.z - goal.z);
             if (distToGoal < 0.6) {
               const arrivedName = targetPoi.name;
+              celebrateArrival(goal);
               targetPoi = null;
               currentPathPoints = null;
               routeView.setPath(null);
