@@ -137,10 +137,23 @@ const CSS = `
   @media (max-width: 760px) {
     .mp-panel { transition: translate var(--ns-dur, .2s) var(--ns-ease-out, ease-out); touch-action: pan-y; }
     .mp-panel.mp-dragging { transition: none; }
-    .mp-panel.mp-tucked { translate: calc(-100% - var(--ns-hud-left, 16px) + 30px) 0; overflow: hidden; }
+    .mp-panel.mp-tucked { translate: calc(-100% - var(--ns-hud-left, 16px) + 30px) 0; overflow: visible; }
+    .mp-panel.mp-auto-tuck { transition-duration: .55s; }
+    /* After the room starts and the bar tucks itself away: a quiet hint, the tab's arrow glows twice
+       and a small glass "Your invite is here" label fades in beside it, then out */
+    .mp-panel.mp-hint .mp-tab { animation: mp-tab-pulse 1.2s ease-in-out 2; }
+    .mp-tab::after { content: 'Your invite is here'; position: absolute; left: calc(100% + 8px); top: 50%;
+      translate: -4px -50%; white-space: nowrap; padding: 3px 8px; border-radius: var(--ns-radius-pill, 999px);
+      background: var(--ns-surface); border: 1px solid var(--ns-border); color: var(--ns-text-muted);
+      font-size: 11px; font-weight: 500; pointer-events: none;
+      opacity: 0; transition: opacity .4s, translate .4s; }
+    .mp-panel.mp-hint .mp-tab::after { opacity: 1; translate: 0 -50%; }
+    @keyframes mp-tab-pulse { 50% { color: var(--ns-text-strong, #fff); box-shadow: inset 0 0 0 1px var(--ns-accent); } }
+    @media (prefers-reduced-motion: reduce) { .mp-panel.mp-hint .mp-tab { animation: none; } }
     .mp-panel.mp-tucked .mp-tab { display: grid; }
+    .mp-panel.mp-tucked > :not(.mp-tab) { visibility: hidden; }
     .mp-tab { position: absolute; top: 0; right: 0; bottom: 0; width: 30px; place-items: center; padding: 0;
-      border: 0; border-left: 1px solid var(--ns-border); background: var(--ns-surface-strong); color: var(--ns-accent);
+      border: 0; border-radius: 0 var(--ns-radius-lg) var(--ns-radius-lg) 0; background: var(--ns-input-solid, #0d1220); color: var(--ns-accent);
       cursor: pointer; font: inherit; }
   }
   /* Landscape: under the search bar on the left (the minimap is on the right) */
@@ -494,12 +507,36 @@ export class MpUI {
     this._inRoom = true;
     this._codeLabel.textContent = formatRoomCode(code);
     this._setCollapsed(true); // only matters on phones; desktop always shows the full panel
-    this._panel.classList.remove('mp-tucked');
+    this._panel.classList.remove('mp-tucked', 'mp-hint');
     this._panel.hidden = false;
+    this._scheduleAutoTuck();
+  }
+
+  private _autoTuckTimer = 0;
+  private _hintTimer = 0;
+
+  /** Portrait phones: the room bar shows briefly, then slides into the left edge by itself and the tab
+   *  shows a quiet "Your invite is here" hint. Touching the bar before that keeps it open. */
+  private _scheduleAutoTuck(): void {
+    window.clearTimeout(this._autoTuckTimer);
+    window.clearTimeout(this._hintTimer);
+    if (!(window.matchMedia?.('(max-width: 760px)').matches ?? false)) return;
+    const cancel = () => window.clearTimeout(this._autoTuckTimer);
+    this._panel.addEventListener('pointerdown', cancel, { once: true });
+    this._autoTuckTimer = window.setTimeout(() => {
+      this._panel.removeEventListener('pointerdown', cancel);
+      if (!this._inRoom || this._panel.classList.contains('mp-tucked')) return;
+      this._panel.classList.add('mp-auto-tuck');
+      this._setTucked(true);
+      window.setTimeout(() => this._panel.classList.remove('mp-auto-tuck'), 600);
+      this._panel.classList.add('mp-hint');
+      this._hintTimer = window.setTimeout(() => this._panel.classList.remove('mp-hint'), 2600);
+    }, 2200);
   }
 
   private _setTucked(tucked: boolean): void {
     if (tucked) this._setCollapsed(true);
+    else this._panel.classList.remove('mp-hint');
     this._panel.classList.toggle('mp-tucked', tucked);
   }
 
