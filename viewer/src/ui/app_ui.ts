@@ -817,6 +817,8 @@ export class VanillaAppUI implements AppUI {
           gap: 6px;
         }
         .hud-top-right::-webkit-scrollbar { display: none; }
+        /* Compact phone row sits on the right, so the More menu opens at the right edge */
+        .hud-top-right.hud-compact { justify-content: flex-end; }
         .hud-group { flex: none; }
         /* Tag mode is shown in the Places sheet header on phones, so the HUD row keeps Map and Help */
         .hud-tag-badge { display: none; }
