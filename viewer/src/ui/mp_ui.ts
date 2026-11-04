@@ -105,23 +105,35 @@ const CSS = `
     border: 1px solid var(--ns-border-strong); background: var(--ns-row); color: var(--ns-text); cursor: pointer; font: inherit; }
   .mp-expand svg { transition: transform var(--ns-dur-fast, .12s); }
   .mp-panel:not(.mp-collapsed) .mp-expand svg { transform: rotate(180deg); }
-  /* Phones: the room panel sits on the left under the top bar (the minimap is on the right) and starts
-     collapsed to the room code and Copy invite; the arrow opens the roster and the Mic / Point / Leave tools */
+  /* Phones: the room panel is one slim glass row under the top bar, lined up with the search bar:
+     ROOM code . Copy invite . arrow. The arrow opens players and the Mic / Point / Character / Leave tools */
   @media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
-    .mp-expand { display: grid; }
-    .mp-panel { z-index: 91; left: var(--ns-hud-left, 16px); right: auto; padding: var(--ns-space-2) var(--ns-space-3); overflow: auto; overscroll-behavior: contain; }
+    .mp-expand { display: grid; width: 36px; height: 36px; border-radius: var(--ns-radius-sm); }
+    .mp-panel { z-index: 91; left: var(--ns-hud-left, 16px); right: auto; width: auto;
+      max-width: calc(100% - var(--ns-hud-left, 16px) - var(--ns-hud-right, 16px));
+      padding: 3px 3px 3px var(--ns-space-3); gap: 0; overflow: auto; overscroll-behavior: contain;
+      border-radius: var(--ns-radius-lg); box-shadow: var(--ns-shadow); }
+    .mp-panel:not(.mp-collapsed) { width: 260px; padding: 3px var(--ns-space-3) var(--ns-space-3); gap: var(--ns-space-2); }
     .mp-panel.mp-collapsed .mp-roster, .mp-panel.mp-collapsed .mp-tools { display: none; }
-    .mp-code { flex-wrap: wrap; row-gap: 6px; }
-    .mp-code b { font-size: var(--ns-fs-md); }
-    .mp-btn.small { min-height: 32px; }
+    .mp-panel.mp-collapsed .mp-status:not(.offline) { display: none; }
+    .mp-panel:not(.mp-collapsed) .mp-code { margin-right: calc(-1 * var(--ns-space-3) + 3px); }
+    .mp-code { min-height: 38px; gap: var(--ns-space-3); }
+    .mp-code > div:first-child { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+    .mp-code .mp-label { font-size: 10px; }
+    .mp-code b { font-size: var(--ns-fs-md); letter-spacing: 0.1em; }
+    .mp-code-actions { gap: 4px; }
+    .mp-code-actions .mp-btn.small { min-height: 36px; padding: 0 12px; box-shadow: none; white-space: nowrap; }
+    .mp-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .mp-tools .mp-btn.small { min-height: 36px; width: 100%; }
   }
+  /* Portrait: under the top bar row; an open minimap moves down below it (--ns-mp-h) */
   @media (max-width: 760px) {
-    /* Width leaves room for the phone minimap on the right (about 42% of the width, at most 180 px) */
-    .mp-panel { width: calc(100% - var(--ns-hud-left, 16px) - var(--ns-hud-right, 16px) - min(180px, 42vw) - 24px); top: calc(var(--ns-hud-top, 16px) + 2 * var(--ns-target, 44px) + 40px);
-      max-height: calc(100dvh - var(--ns-hud-top, 16px) - 2 * var(--ns-target, 44px) - 40px - 230px); }
+    .mp-panel { top: calc(var(--ns-hud-top, 16px) + 2 * var(--ns-target, 44px) + 32px);
+      max-height: calc(100dvh - var(--ns-hud-top, 16px) - 2 * var(--ns-target, 44px) - 32px - 230px); }
   }
+  /* Landscape: under the search bar on the left (the minimap is on the right) */
   @media (pointer: coarse) and (max-height: 520px) {
-    .mp-panel { width: 230px; top: calc(var(--ns-hud-top, 16px) + var(--ns-target, 44px) + 14px);
+    .mp-panel { top: calc(var(--ns-hud-top, 16px) + var(--ns-target, 44px) + 14px);
       max-height: calc(100dvh - var(--ns-hud-top, 16px) - var(--ns-target, 44px) - 14px - var(--ns-hud-bottom, 16px)); }
     /* Short screens: while opened it may cover the joystick's top; the arrow folds it away again */
   }
@@ -372,6 +384,12 @@ export class MpUI {
     tools.append(this._micBtn, pointBtn, lookBtn, leaveBtn);
     this._panel.append(codeRow, this._status, this._roster, tools);
     document.body.append(this._panel);
+    // Phones: publish the panel's height so the portrait minimap can sit below it
+    if (typeof ResizeObserver !== 'undefined') {
+      const publish = () =>
+        document.documentElement.style.setProperty('--ns-mp-h', `${Math.round(this._panel.getBoundingClientRect().height)}px`);
+      new ResizeObserver(publish).observe(this._panel);
+    }
 
     this._toast = el('div', 'mp-toast');
     this._toast.hidden = true;
