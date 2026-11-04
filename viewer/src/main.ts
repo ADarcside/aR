@@ -26,7 +26,7 @@ import { isTouchDevice } from './ui/device.js';
 import { NavPlanner, type Point2 } from './nav/astar.js';
 import { validatePoiSet, PoiDraftStore } from './nav/pois.js';
 import { saveConfigFromEnv } from './nav/publish.js';
-import { TagUI } from './ui/tag_ui.js';
+import type { TagUI } from './ui/tag_ui.js';
 import { loadFeelSettings, mountFeelSettings } from './ui/walk_feel_settings.js';
 import {
   parseSceneParam,
@@ -424,6 +424,8 @@ async function bootstrap() {
     const initialDraft = isTagMode ? draftStore.load() : null;
 
     if (isTagMode) {
+      // Tag mode is for editors only, so its code loads on demand instead of for every visitor
+      const { TagUI } = await import('./ui/tag_ui.js');
       tagUI = new TagUI({
         sceneId: manifest.scene_id,
         getPose: () => movementController!.pose,
