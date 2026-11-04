@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { ensureTokens } from './tokens.js';
 import { isTypingTarget } from './app_ui.js';
+import { isPhone } from './device.js';
 import { HATS, SLOT_COLORS, type CharacterDef } from '../avatars/catalog.js';
 import { Avatar } from '../avatars/avatar.js';
 import { MAX_NAME_LEN, formatRoomCode, type AvatarLook } from '../net/protocol.js';
@@ -165,11 +166,6 @@ const CSS = `
   }
   @media (max-width: 560px) { .mp-row { grid-template-columns: 1fr; } .mp-preview { width: 100%; height: 180px; } }
 `;
-
-/** Phone-sized screen: narrow portrait, or a short touch screen in landscape */
-function isPhoneScreen(): boolean {
-  return window.matchMedia?.('(max-width: 760px), (pointer: coarse) and (max-height: 520px)').matches ?? false;
-}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -532,7 +528,7 @@ export class MpUI {
   private _scheduleAutoTuck(): void {
     window.clearTimeout(this._autoTuckTimer);
     window.clearTimeout(this._hintTimer);
-    if (!isPhoneScreen()) return;
+    if (!isPhone()) return;
     this._setCollapsed(false);
     const cancel = () => window.clearTimeout(this._autoTuckTimer);
     this._panel.addEventListener('pointerdown', cancel, { once: true });
@@ -562,7 +558,7 @@ export class MpUI {
   /** Phones: a left swipe on the room bar tucks it into the screen edge, a right swipe brings it back */
   private _setupTuckSwipe(): void {
     const panel = this._panel;
-    const onPhone = isPhoneScreen;
+    const onPhone = isPhone;
     let start: { x: number; y: number; id: number } | null = null;
     let dx = 0;
     let dragging = false;

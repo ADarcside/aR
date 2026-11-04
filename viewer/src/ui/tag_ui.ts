@@ -21,6 +21,7 @@ import {
 } from '../nav/pois.js';
 import { savePoisLive, tokenStore, SaveError, type SaveConfig } from '../nav/publish.js';
 import { ensureTokens, icon, trapTab } from './tokens.js';
+import { NARROW_QUERY } from './device.js';
 
 export interface TagUIOptions {
   sceneId: Id;
@@ -40,7 +41,6 @@ interface ConfirmOptions {
   confirmLabel: string;
 }
 
-const PHONE_QUERY = '(max-width: 760px)';
 const NAV_CARD_OPEN = '.nav-poi-card:not(.hidden), .nav-route-card:not(.hidden)';
 
 export class TagUI {
@@ -107,7 +107,7 @@ export class TagUI {
     this._onAdjustChange = options.onAdjustChange;
     this._draftStore = new PoiDraftStore(this._sceneId);
     this._manifestPois = options.manifestPois ? [...options.manifestPois] : [];
-    this._phoneQuery = window.matchMedia ? window.matchMedia(PHONE_QUERY) : null;
+    this._phoneQuery = window.matchMedia ? window.matchMedia(NARROW_QUERY) : null;
     this._saveConfig = options.saveConfig ?? null;
 
     const parent = options.container ?? document.body;

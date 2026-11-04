@@ -15,6 +15,7 @@
 
 import type { AppUI, ViewerErrorCode } from '../types.js';
 import { ensureTokens, icon } from './tokens.js';
+import { isPhoneTouch, isTouchDevice } from './device.js';
 
 /**
  * Returns true when the event target is an interactive text input element or contentEditable.
@@ -97,12 +98,6 @@ export interface AppUIOptions {
   onFriendsClick?: () => void;
 }
 
-/** Phone-sized touch screen: narrow portrait, or a short touch screen in landscape */
-function isPhoneHud(): boolean {
-  if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return window.matchMedia('(pointer: coarse) and (max-width: 760px), (pointer: coarse) and (max-height: 520px)').matches;
-}
-
 export class VanillaAppUI implements AppUI {
   private readonly _root: HTMLElement;
   private readonly _progressContainer: HTMLElement;
@@ -148,7 +143,7 @@ export class VanillaAppUI implements AppUI {
     this._mode = options.initialMode ?? 'Ghost';
 
     const parent = options.container ?? document.body;
-    const isTouch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const isTouch = isTouchDevice();
     this._tips = isTouch ? TOUCH_TIPS : DESKTOP_TIPS;
 
     this._root = document.createElement('div');
@@ -314,7 +309,7 @@ export class VanillaAppUI implements AppUI {
       menuList.appendChild(modeBadge);
       // Phones: fps, scene quality and footstep volume move into this menu too, so the HUD row
       // fits the screen without scrolling (search, Move, Play with friends, Map, Tags, Help, More)
-      if (isPhoneHud()) {
+      if (isPhoneTouch()) {
         topHud.classList.add('hud-compact');
         menuList.append(this._qualityBtn, this._volumeBox, fpsBadge);
         this._qualityBtn.setAttribute('role', 'menuitem');

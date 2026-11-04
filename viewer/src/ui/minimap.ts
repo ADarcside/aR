@@ -18,6 +18,7 @@ import type { Pose3D } from '../types.js';
 import type { Point2 } from '../nav/astar.js';
 import { decodeBase64ToBytes } from '../collision/grid.js';
 import { ensureTokens, THEME } from './tokens.js';
+import { isPhone, isTouchDevice } from './device.js';
 
 export interface MinimapMapping {
   minX: number;
@@ -37,12 +38,6 @@ export interface MinimapMapping {
  * Calculates world-to-pixel linear mapping for a NavGrid with North-up orientation.
  * Ensures aspect ratio is preserved and the grid is centered with padding.
  */
-/** Phone-sized screen: narrow portrait, or a short touch screen in landscape */
-export function isPhone(): boolean {
-  if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 520px)').matches;
-}
-
 export function calculateMinimapMapping(
   grid: NavGrid,
   canvasWidth: number,
@@ -193,7 +188,7 @@ export class MinimapUI {
   private _poiAt(px: number, py: number): POI | null {
     let closestPoi: POI | null = null;
     // 12 px click radius with a mouse, 20 px with a finger
-    let minDist = window.matchMedia?.('(pointer: coarse)').matches ? 20 : 12;
+    let minDist = isTouchDevice() ? 20 : 12;
     for (const poi of this._lastPois) {
       const pt = this.worldToPixel(poi.position.x, poi.position.z);
       const d = Math.hypot(pt.px - px, pt.py - py);
