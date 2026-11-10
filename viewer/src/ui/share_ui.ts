@@ -8,6 +8,7 @@ import { ensureTokens, icon, trapTab } from './tokens.js';
 
 const STYLE_ID = 'namma-share-style';
 const CSS = `
+#share-dialog { z-index: 210; font-family: var(--ns-font); color: var(--ns-text); }
 .share-card { max-width: 340px; text-align: center; }
 .share-sub { margin: calc(-1 * var(--ns-space-3)) 0 var(--ns-space-4); color: var(--ns-text-muted); font-size: var(--ns-fs-sm); }
 .share-qr {
@@ -61,7 +62,6 @@ export async function openShareDialog(o: ShareOptions): Promise<void> {
     const scrim = document.createElement('div');
     scrim.className = 'ns-scrim ns-ui';
     scrim.id = 'share-dialog';
-    scrim.style.zIndex = '210';
     const card = document.createElement('div');
     card.className = 'ns-dialog share-card';
     card.setAttribute('role', 'dialog');
