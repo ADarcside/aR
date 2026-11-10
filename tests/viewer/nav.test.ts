@@ -72,6 +72,40 @@ describe('NavPlanner', () => {
     expect(p.findPath({ x: 0.15, z: 0.15 }, tag, 2.0)).toBeNull(); // the old 2 m snap could not reach it
   });
 
+  it('routes a tag on furniture to the floor you can reach, not into a closed-off pocket', () => {
+    // A cupboard (#) with a sealed pocket behind it; the tag sits on the cupboard, nearer the pocket
+    const rows = [
+      '..........',
+      '..........',
+      '..........',
+      '##########',
+      '##########',
+      '####...###',
+      '##########',
+    ];
+    const p = new NavPlanner(gridFrom(rows));
+    const tag = { x: 0.55, z: 0.45 }; // on the cupboard: 0.1 m from the pocket, 0.2 m from the room
+    const path = p.findPath({ x: 0.15, z: 0.15 }, tag)!;
+    expect(path).not.toBeNull();
+    const end = path.points[path.points.length - 1];
+    expect(end.z).toBeLessThan(0.3); // ends in the open room, not inside the pocket
+  });
+
+  it('reuses its work when the walker moves along a route (same answer as a fresh planner)', () => {
+    const p = new NavPlanner(gridFrom(ROOM));
+    const goal = { x: 1.55, z: 0.85 };
+    const starts = [{ x: 0.55, z: 0.85 }, { x: 0.65, z: 0.55 }, { x: 0.95, z: 0.15 }, { x: 1.85, z: 0.15 }, { x: 0.15, z: 0.95 }];
+    for (const s of starts) {
+      const reused = p.findPath(s, goal)!;
+      const fresh = new NavPlanner(gridFrom(ROOM)).findPath(s, goal)!;
+      expect(reused.lengthM).toBeCloseTo(fresh.lengthM, 6);
+      expect(reused.points).toEqual(fresh.points);
+    }
+    // A second goal in between (a place card's distance) and back again
+    p.findPath(starts[0], { x: 0.15, z: 0.15 });
+    expect(p.findPath(starts[1], goal)!.lengthM).toBeCloseTo(new NavPlanner(gridFrom(ROOM)).findPath(starts[1], goal)!.lengthM, 6);
+  });
+
   it('gives a straight two-point path across open floor', () => {
     const open = Array.from({ length: 20 }, () => '.'.repeat(20));
     const path = new NavPlanner(gridFrom(open)).findPath({ x: 0.5, z: 0.5 }, { x: 1.55, z: 1.55 })!;
