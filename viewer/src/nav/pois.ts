@@ -15,6 +15,30 @@ export function newId(prefix: string): Id {
   return `${prefix}_${Array.from(bytes, b => BASE32[b & 31]).join('')}`;
 }
 
+/** Farthest an editor may stand from a tag for that spot to become the tag's standing spot (m) */
+export const APPROACH_MAX_M = 4.0;
+
+/** Where routes to this place end: its standing spot when it has one, else the tag itself. */
+export function poiGoal(poi: POI): { x: number; z: number } {
+  return poi.approach ?? { x: poi.position.x, z: poi.position.z };
+}
+
+/**
+ * Standing spot for a tag put at `spot` by an editor standing at `stand`, or undefined when the
+ * tag needs none (it sits on walkable floor) or the editor is not a usable reference (off the floor
+ * or too far away, e.g. dragging a dot on the minimap from across the room).
+ */
+export function approachFor(
+  spot: { x: number; z: number },
+  stand: { x: number; z: number },
+  isWalkable: (x: number, z: number) => boolean
+): { x: number; z: number } | undefined {
+  if (isWalkable(spot.x, spot.z)) return undefined;
+  if (!isWalkable(stand.x, stand.z)) return undefined;
+  if (Math.hypot(stand.x - spot.x, stand.z - spot.z) > APPROACH_MAX_M) return undefined;
+  return { x: round(stand.x), z: round(stand.z) };
+}
+
 /** Default label height above the floor for a POI dropped where the walker stands. */
 export const LABEL_HEIGHT_M = 1.2;
 
@@ -69,6 +93,10 @@ export function validatePoiSet(data: unknown): string[] {
     const pos = p.position;
     if (!isObj(pos) || !['x', 'y', 'z'].every(c => typeof pos[c] === 'number' && Number.isFinite(pos[c]))) {
       errs.push(`${at}.position must have numeric x, y, z`);
+    }
+    const ap = p.approach;
+    if (ap !== undefined && !(isObj(ap) && ['x', 'z'].every(c => typeof ap[c] === 'number' && Number.isFinite(ap[c])))) {
+      errs.push(`${at}.approach must have numeric x, z`);
     }
     if (p.aliases !== undefined && !(Array.isArray(p.aliases) && p.aliases.every(a => typeof a === 'string'))) {
       errs.push(`${at}.aliases must be a list of strings`);

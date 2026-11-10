@@ -24,7 +24,7 @@ import { MinimapUI } from './ui/minimap.js';
 import { TouchControls } from './controls/touch_controls.js';
 import { isTouchDevice } from './ui/device.js';
 import { NavPlanner, type Point2 } from './nav/astar.js';
-import { validatePoiSet, PoiDraftStore } from './nav/pois.js';
+import { validatePoiSet, PoiDraftStore, poiGoal } from './nav/pois.js';
 import { saveConfigFromEnv } from './nav/publish.js';
 import type { TagUI } from './ui/tag_ui.js';
 import { loadFeelSettings, mountFeelSettings } from './ui/walk_feel_settings.js';
@@ -225,10 +225,7 @@ async function bootstrap() {
       lastPlanTime = performance.now();
 
       if (planner) {
-        const path = planner.findPath(
-          { x: pose.x, z: pose.z },
-          { x: poi.position.x, z: poi.position.z }
-        );
+        const path = planner.findPath({ x: pose.x, z: pose.z }, poiGoal(poi));
         if (path) {
           currentPathPoints = path.points;
           routeView.setPath(path.points, animate);
@@ -258,10 +255,7 @@ async function bootstrap() {
       if (!movementController) return null;
       const pose = movementController.pose;
       if (planner) {
-        const path = planner.findPath(
-          { x: pose.x, z: pose.z },
-          { x: poi.position.x, z: poi.position.z }
-        );
+        const path = planner.findPath({ x: pose.x, z: pose.z }, poiGoal(poi));
         return path ? path.lengthM : null;
       }
       return Math.hypot(poi.position.x - pose.x, poi.position.z - pose.z);

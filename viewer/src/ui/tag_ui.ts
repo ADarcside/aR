@@ -18,6 +18,7 @@ import {
   makePoi,
   PoiDraftStore,
   downloadPoiSet,
+  approachFor,
 } from '../nav/pois.js';
 import { savePoisLive, tokenStore, SaveError, type SaveConfig } from '../nav/publish.js';
 import { ensureTokens, icon, trapTab } from './tokens.js';
@@ -559,11 +560,23 @@ export class TagUI {
     poi.position.x = Math.round(x * 1000) / 1000;
     poi.position.z = Math.round(z * 1000) / 1000;
     const walkable = this._isWalkable ? this._isWalkable(x, z) : true;
+    // On a wall or furniture: where the editor stands says which side routes should reach
+    const approach = this._setApproach(poi);
     this._draftStore.save(this._pois);
     this._onPoisChange(this._pois);
     this._renderList();
-    this.showToast(`Placed ${poi.name}${walkable ? '' : ' (off the floor map, routes end at the nearest floor spot)'}`);
+    const where = walkable ? '' : approach ? ' (routes end where you are standing)' : ' (off the floor map, routes end at the nearest floor spot)';
+    this.showToast(`Placed ${poi.name}${where}`);
     return poi;
+  }
+
+  /** Sets or clears the tag's standing spot from the editor's position; returns it. */
+  private _setApproach(poi: POI): POI['approach'] {
+    const isWalkable = this._isWalkable ?? (() => true);
+    const approach = approachFor(poi.position, this._getPose(), isWalkable);
+    if (approach) poi.approach = approach;
+    else delete poi.approach;
+    return approach;
   }
 
   /**
@@ -899,6 +912,7 @@ export class TagUI {
         poi.position.x = Math.round(pose.x * 1000) / 1000;
         poi.position.z = Math.round(pose.z * 1000) / 1000;
         poi.yaw_deg = Math.round((pose.yaw * 180) / Math.PI);
+        this._setApproach(poi);
 
         const walkable = this._isWalkable ? this._isWalkable(pose.x, pose.z) : true;
         this._draftStore.save(this._pois);

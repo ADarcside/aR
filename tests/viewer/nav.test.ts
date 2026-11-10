@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { NavPlanner } from '../../viewer/src/nav/astar.js';
 import { searchPois } from '../../viewer/src/nav/search.js';
-import { makePoi, validatePoiSet, makePoiSet } from '../../viewer/src/nav/pois.js';
+import { makePoi, validatePoiSet, makePoiSet, approachFor, poiGoal } from '../../viewer/src/nav/pois.js';
 import type { NavGrid } from '../../viewer/src/contracts/types.js';
 
 /** NavGrid from rows of '.' (free) and '#' (blocked); row 0 is the smallest z. */
@@ -142,5 +142,42 @@ describe('searchPois', () => {
   it('validates a POI set', () => {
     expect(validatePoiSet(makePoiSet(s, pois))).toEqual([]);
     expect(validatePoiSet({ schema_version: 1, scene_id: s, pois: [{ name: '' }] }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('standing spot (approach)', () => {
+  // A wall at x = 1.0 splits two rooms joined by a door at the far end
+  const ROOMS = [
+    '..........#..........',
+    '..........#..........',
+    '..........#..........',
+    '..........#..........',
+    '.....................',
+  ];
+  const p = new NavPlanner(gridFrom(ROOMS));
+  const walk = (x: number, z: number) => p.isWalkable(x, z);
+
+  it('is only set for a tag off the floor, from a nearby editor standing on the floor', () => {
+    expect(approachFor({ x: 0.5, z: 0.15 }, { x: 0.3, z: 0.15 }, walk)).toBeUndefined(); // tag on floor
+    expect(approachFor({ x: 1.05, z: 0.15 }, { x: 0.75, z: 0.15 }, walk)).toEqual({ x: 0.75, z: 0.15 });
+    expect(approachFor({ x: 1.05, z: 0.15 }, { x: 1.05, z: 0.25 }, walk)).toBeUndefined(); // editor in the wall
+    expect(approachFor({ x: 1.05, z: 0.15 }, { x: 1.05, z: 0.15 + 5 }, () => true)).toBeUndefined(); // too far
+  });
+
+  it('routes to the side of the wall the tag was made from', () => {
+    // Tag on the wall, a hair nearer the right-hand room, tagged by someone standing in the left room
+    const poi = makePoi('scn_aaaaaaaaaaaa', 'Whiteboard', 1.07, 0.15);
+    const start = { x: 0.25, z: 0.15 };
+    const plain = p.findPath(start, poiGoal(poi))!;
+    expect(plain.points[plain.points.length - 1].x).toBeGreaterThan(1.0); // goes round to the right room
+    poi.approach = approachFor(poi.position, { x: 0.85, z: 0.15 }, walk);
+    const viaSpot = p.findPath(start, poiGoal(poi))!;
+    expect(viaSpot.points[viaSpot.points.length - 1].x).toBeLessThan(1.0);
+    expect(viaSpot.lengthM).toBeLessThan(plain.lengthM);
+  });
+
+  it('is validated when present', () => {
+    const poi = { ...makePoi('scn_aaaaaaaaaaaa', 'Desk', 0, 0), approach: { x: 1 } };
+    expect(validatePoiSet(makePoiSet('scn_aaaaaaaaaaaa', [poi as never])).join()).toMatch(/approach/);
   });
 });
