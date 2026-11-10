@@ -18,6 +18,16 @@ export interface NavUIOptions {
   container?: HTMLElement;
 }
 
+/** Walking pace for the time shown next to a route (m/s), an unhurried indoor walk */
+export const WALK_SPEED_MPS = 1.2;
+
+/** "about 20 s" / "about 2 min" walk for a route length */
+export function walkTime(metres: number): string {
+  const s = metres / WALK_SPEED_MPS;
+  if (s < 55) return `about ${Math.max(5, Math.round(s / 5) * 5)} s`;
+  return `about ${Math.max(1, Math.round(s / 60))} min`;
+}
+
 function escapeHtml(text: string): string {
   const div = document.createElement('div');
   div.textContent = text;
@@ -35,8 +45,10 @@ export class NavUI {
   private readonly _resultsList: HTMLElement;
 
   private readonly _routeCard: HTMLElement;
+  private readonly _routeFrom: HTMLSelectElement;
   private readonly _routeContent: HTMLElement;
   private readonly _routeWalkBtn: HTMLButtonElement;
+  private readonly _routeArBtn: HTMLButtonElement;
   private readonly _routeClearBtn: HTMLButtonElement;
 
   private readonly _poiCard: HTMLElement;
@@ -48,6 +60,7 @@ export class NavUI {
   private readonly _poiCardCloseBtn: HTMLButtonElement;
   private readonly _poiCardNavBtn: HTMLButtonElement;
   private readonly _poiCardLookBtn: HTMLButtonElement;
+  private readonly _poiCardShareBtn: HTMLButtonElement;
   private _currentPoiCardItem: POI | null = null;
   private _isAutoWalking = false;
 
@@ -62,6 +75,9 @@ export class NavUI {
   private readonly _navigateCallbacks: ((poi: POI) => void)[] = [];
   private readonly _lookCallbacks: ((poi: POI) => void)[] = [];
   private readonly _toggleAutoWalkCallbacks: (() => void)[] = [];
+  private readonly _shareCallbacks: ((poi: POI) => void)[] = [];
+  private readonly _fromCallbacks: ((poiId: string | null) => void)[] = [];
+  private readonly _arCallbacks: (() => void)[] = [];
 
   constructor(options: NavUIOptions = {}) {
     const parent = options.container ?? document.body;
@@ -124,6 +140,13 @@ export class NavUI {
     this._routeCard.setAttribute('role', 'region');
     this._routeCard.setAttribute('aria-label', 'Route navigation');
 
+    // Start of the route: where you are (default) or any tagged place
+    this._routeFrom = document.createElement('select');
+    this._routeFrom.className = 'nav-route-from';
+    this._routeFrom.name = 'route-from';
+    this._routeFrom.setAttribute('aria-label', 'Route starts from');
+    this._routeFrom.title = 'Start the route from you or from another place';
+
     this._routeContent = document.createElement('div');
     this._routeContent.className = 'nav-route-content';
     this._routeContent.setAttribute('aria-live', 'polite');
@@ -133,13 +156,20 @@ export class NavUI {
     this._routeWalkBtn.title = 'Auto-walk along this path (1.4 m/s)';
     this._setWalkButton('walk', 'Take me there');
 
+    // AR guidance slot: hidden until an AR guide is registered and the device supports it
+    this._routeArBtn = document.createElement('button');
+    this._routeArBtn.className = 'nav-route-ar-btn ns-press hidden';
+    this._routeArBtn.textContent = 'AR';
+    this._routeArBtn.title = 'Follow this route through your camera';
+    this._routeArBtn.setAttribute('aria-label', 'Follow this route through your camera');
+
     this._routeClearBtn = document.createElement('button');
     this._routeClearBtn.className = 'nav-icon-btn nav-route-clear-btn ns-press';
     this._routeClearBtn.setAttribute('aria-label', 'Clear route');
     this._routeClearBtn.title = 'Clear route';
     this._routeClearBtn.innerHTML = icon('close', 16);
 
-    this._routeCard.append(this._routeContent, this._routeWalkBtn, this._routeClearBtn);
+    this._routeCard.append(this._routeFrom, this._routeContent, this._routeWalkBtn, this._routeArBtn, this._routeClearBtn);
 
     // 3. POI Info Card (bottom-left)
     this._poiCard = document.createElement('div');
@@ -188,7 +218,13 @@ export class NavUI {
     this._poiCardLookBtn.className = 'nav-poi-btn secondary ns-slant-l ns-press';
     this._poiCardLookBtn.textContent = 'Look';
 
-    actionsRow.append(this._poiCardNavBtn, this._poiCardLookBtn);
+    this._poiCardShareBtn = document.createElement('button');
+    this._poiCardShareBtn.className = 'nav-icon-btn nav-poi-share ns-press';
+    this._poiCardShareBtn.setAttribute('aria-label', 'Share a link or QR code to this place');
+    this._poiCardShareBtn.title = 'Share a link or QR code to this place';
+    this._poiCardShareBtn.innerHTML = icon('share', 16);
+
+    actionsRow.append(this._poiCardNavBtn, this._poiCardLookBtn, this._poiCardShareBtn);
 
     this._poiCard.append(
       cardHeader,
@@ -246,6 +282,44 @@ export class NavUI {
 
   onToggleAutoWalk(cb: () => void): void {
     this._toggleAutoWalkCallbacks.push(cb);
+  }
+
+  /** Shows the route card's AR button (only when an AR guide is available on this device) */
+  setArAvailable(on: boolean): void {
+    this._routeArBtn.classList.toggle('hidden', !on);
+  }
+
+  onAr(cb: () => void): void {
+    this._arCallbacks.push(cb);
+  }
+
+  /** Share button on the place card */
+  onShare(cb: (poi: POI) => void): void {
+    this._shareCallbacks.push(cb);
+  }
+
+  /** The route's start picker changed: a place id, or null for "you" */
+  onFromChange(cb: (poiId: string | null) => void): void {
+    this._fromCallbacks.push(cb);
+  }
+
+  /** Fills the start picker: you, then every place except the destination; `selectedId` null = you. */
+  setFromChoices(pois: POI[], selectedId: string | null, destinationId: string | null): void {
+    const sel = this._routeFrom;
+    sel.textContent = '';
+    const me = document.createElement('option');
+    me.value = '';
+    me.textContent = 'From you';
+    sel.append(me);
+    const others = pois.filter(p => p.poi_id !== destinationId).sort((a, b) => a.name.localeCompare(b.name));
+    for (const p of others) {
+      const o = document.createElement('option');
+      o.value = p.poi_id;
+      o.textContent = `From ${p.name}`;
+      sel.append(o);
+    }
+    sel.value = selectedId && others.some(p => p.poi_id === selectedId) ? selectedId : '';
+    sel.classList.toggle('hidden', others.length === 0);
   }
 
   get isAutoWalking(): boolean {
@@ -311,7 +385,7 @@ export class NavUI {
     }
 
     if (metres !== null) {
-      this._routeContent.innerHTML = `To <strong>${escapeHtml(name)}</strong> <span class="nav-route-dist ns-num">${metres.toFixed(1)} m</span>${escapeHtml(suffix)}`;
+      this._routeContent.innerHTML = `To <strong>${escapeHtml(name)}</strong> <span class="nav-route-dist ns-num">${metres.toFixed(1)} m</span><span class="nav-route-time">${walkTime(metres)}</span>${escapeHtml(suffix)}`;
     } else {
       this._routeContent.innerHTML = `No walkable path to <strong>${escapeHtml(name)}</strong>`;
     }
@@ -500,6 +574,21 @@ export class NavUI {
         const poi = this._currentPoiCardItem;
         this._navigateCallbacks.forEach(cb => cb(poi));
       }
+    });
+
+    this._poiCardShareBtn.addEventListener('click', () => {
+      if (this._currentPoiCardItem) {
+        const poi = this._currentPoiCardItem;
+        this._shareCallbacks.forEach(cb => cb(poi));
+      }
+    });
+
+    this._routeArBtn.addEventListener('click', () => this._arCallbacks.forEach(cb => cb()));
+
+    this._routeFrom.addEventListener('change', () => {
+      const id = this._routeFrom.value || null;
+      this._routeFrom.blur(); // back to walking keys
+      this._fromCallbacks.forEach(cb => cb(id));
     });
 
     this._poiCardLookBtn.addEventListener('click', () => {
