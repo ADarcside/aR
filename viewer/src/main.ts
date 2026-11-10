@@ -419,6 +419,7 @@ async function bootstrap() {
 
     const draftStore = new PoiDraftStore(manifest.scene_id);
     const initialDraft = isTagMode ? draftStore.load() : null;
+    const initialDraftBase = isTagMode ? draftStore.loadBase() : undefined;
 
     if (isTagMode) {
       // Tag mode is for editors only, so its code loads on demand instead of for every visitor
@@ -569,10 +570,12 @@ async function bootstrap() {
       });
     }
 
-    const applyPois = (poiList: POI[]) => {
+    /** updatedAt: the live pois.json's updated_at (null when the scene has none yet) */
+    const applyPois = (poiList: POI[], updatedAt: string | null) => {
       manifestPois = poiList;
       if (tagUI) {
-        tagUI.setManifestPois(manifestPois);
+        if (initialDraft !== null) void tagUI.reconcileDraft(manifestPois, updatedAt, initialDraftBase);
+        else tagUI.setManifestPois(manifestPois, updatedAt);
       }
       if (!isTagMode || initialDraft === null) {
         activePois = poiList;
@@ -597,9 +600,9 @@ async function bootstrap() {
             console.warn('[Viewer] Invalid dev pois.json:', errs);
             return;
           }
-          const poiList = (data as { pois: POI[] }).pois;
+          const { pois: poiList, updated_at } = data as { pois: POI[]; updated_at: string };
           console.info('[Viewer] Loaded POIs from manifest:', poiList.length);
-          applyPois(poiList);
+          applyPois(poiList, updated_at);
         } else if (manifest.assets.pois && manifest.asset_table[manifest.assets.pois]) {
           const poisAsset = manifest.asset_table[manifest.assets.pois];
           const buf = await fetchAssetWithVerification(poisAsset);
@@ -610,9 +613,12 @@ async function bootstrap() {
             console.warn('[Viewer] Invalid pois.json in manifest:', errs);
             return;
           }
-          const poiList = (data as { pois: POI[] }).pois;
+          const { pois: poiList, updated_at } = data as { pois: POI[]; updated_at: string };
           console.info('[Viewer] Loaded POIs from manifest:', poiList.length);
-          applyPois(poiList);
+          applyPois(poiList, updated_at);
+        } else {
+          // No places yet: tag mode still learns that the live site has none (for Save's check)
+          applyPois([], null);
         }
       } catch (err) {
         console.warn('[Viewer] Optional POIs could not be loaded:', err);
