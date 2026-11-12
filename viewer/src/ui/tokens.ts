@@ -162,7 +162,6 @@ export const TOKENS_CSS = `
     --ns-ld-glow: rgba(255, 215, 0, 0.55);
     --ns-ld-core-glow: rgba(233, 130, 46, 0.9);
     --ns-ld-name-glow: rgba(233, 130, 46, 0.35);
-    --ns-ld-credit: rgba(217, 203, 184, 0.78);
 
     /* Motion */
     --ns-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
