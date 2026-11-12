@@ -22,13 +22,13 @@ jobs:
       run:
         working-directory: viewer
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: viewer/package-lock.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install numpy==2.5.3
@@ -47,8 +47,8 @@ jobs:
       run:
         working-directory: multiplayer/relay
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -62,11 +62,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
+          cache-dependency-path: requirements-tools.txt
       # The tests stub COLMAP, training and Open3D, so the heavy GPU packages are not needed here
       - run: pip install pytest==9.1.1 jsonschema==4.23.0 numpy==2.5.3 scipy==1.18.1 opencv-python-headless==4.14.0.94
       - run: python -m pytest -q tests/pipeline
