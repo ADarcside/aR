@@ -45,7 +45,12 @@ export class NavUI {
   private readonly _resultsList: HTMLElement;
 
   private readonly _routeCard: HTMLElement;
-  private readonly _routeFrom: HTMLSelectElement;
+  private readonly _routeFrom: HTMLDivElement;
+  private readonly _fromBtn: HTMLButtonElement;
+  private readonly _fromList: HTMLUListElement;
+  private _fromChoices: { id: string | null; label: string }[] = [];
+  private _fromValue: string | null = null;
+  private _fromActive = 0;
   private readonly _routeContent: HTMLElement;
   private readonly _routeWalkBtn: HTMLButtonElement;
   private readonly _routeArBtn: HTMLButtonElement;
@@ -141,11 +146,23 @@ export class NavUI {
     this._routeCard.setAttribute('aria-label', 'Route navigation');
 
     // Start of the route: where you are (default) or any tagged place
-    this._routeFrom = document.createElement('select');
+    // A styled dropdown instead of a native <select>, whose pop-up list ignores the site's colours
+    this._routeFrom = document.createElement('div');
     this._routeFrom.className = 'nav-route-from';
-    this._routeFrom.name = 'route-from';
-    this._routeFrom.setAttribute('aria-label', 'Route starts from');
-    this._routeFrom.title = 'Start the route from you or from another place';
+    this._fromBtn = document.createElement('button');
+    this._fromBtn.type = 'button';
+    this._fromBtn.className = 'nav-from-btn';
+    this._fromBtn.setAttribute('aria-haspopup', 'listbox');
+    this._fromBtn.setAttribute('aria-expanded', 'false');
+    this._fromBtn.setAttribute('aria-label', 'Route starts from');
+    this._fromBtn.title = 'Start the route from you or from another place';
+    this._fromList = document.createElement('ul');
+    this._fromList.className = 'nav-from-list hidden';
+    this._fromList.id = 'nav-from-list';
+    this._fromList.setAttribute('role', 'listbox');
+    this._fromList.setAttribute('aria-label', 'Route starts from');
+    this._fromBtn.setAttribute('aria-controls', this._fromList.id);
+    this._routeFrom.append(this._fromBtn, this._fromList);
 
     this._routeContent = document.createElement('div');
     this._routeContent.className = 'nav-route-content';
@@ -305,21 +322,70 @@ export class NavUI {
 
   /** Fills the start picker: you, then every place except the destination; `selectedId` null = you. */
   setFromChoices(pois: POI[], selectedId: string | null, destinationId: string | null): void {
-    const sel = this._routeFrom;
-    sel.textContent = '';
-    const me = document.createElement('option');
-    me.value = '';
-    me.textContent = 'From you';
-    sel.append(me);
     const others = pois.filter(p => p.poi_id !== destinationId).sort((a, b) => a.name.localeCompare(b.name));
-    for (const p of others) {
-      const o = document.createElement('option');
-      o.value = p.poi_id;
-      o.textContent = `From ${p.name}`;
-      sel.append(o);
-    }
-    sel.value = selectedId && others.some(p => p.poi_id === selectedId) ? selectedId : '';
-    sel.classList.toggle('hidden', others.length === 0);
+    this._fromChoices = [{ id: null, label: 'From you' }, ...others.map(p => ({ id: p.poi_id, label: `From ${p.name}` }))];
+    this._fromValue = selectedId && others.some(p => p.poi_id === selectedId) ? selectedId : null;
+    this._closeFrom(false);
+    this._fromList.textContent = '';
+    this._fromChoices.forEach((c, i) => {
+      const li = document.createElement('li');
+      li.className = 'nav-from-option';
+      li.id = `nav-from-opt-${i}`;
+      li.setAttribute('role', 'option');
+      li.textContent = c.label;
+      li.addEventListener('pointerdown', e => e.preventDefault()); // keep focus on the button
+      li.addEventListener('click', () => this._pickFrom(i));
+      li.addEventListener('pointermove', () => this._setFromActive(i));
+      this._fromList.append(li);
+    });
+    this._renderFrom();
+    this._routeFrom.classList.toggle('hidden', others.length === 0);
+  }
+
+  /** The start the picker shows: a place id, or null for "you" */
+  get fromValue(): string | null {
+    return this._fromValue;
+  }
+
+  private _renderFrom(): void {
+    const i = Math.max(0, this._fromChoices.findIndex(c => c.id === this._fromValue));
+    this._fromBtn.textContent = this._fromChoices[i]?.label ?? 'From you';
+    this._fromList.querySelectorAll('.nav-from-option').forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
+  }
+
+  private _setFromActive(i: number): void {
+    const items = this._fromList.querySelectorAll<HTMLElement>('.nav-from-option');
+    if (!items.length) return;
+    this._fromActive = (i + items.length) % items.length;
+    items.forEach((li, j) => li.classList.toggle('active', j === this._fromActive));
+    const li = items[this._fromActive];
+    this._fromBtn.setAttribute('aria-activedescendant', li.id);
+    li.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  private _openFrom(): void {
+    if (!this._fromChoices.length) return;
+    this._fromList.classList.remove('hidden');
+    this._fromBtn.setAttribute('aria-expanded', 'true');
+    this._routeFrom.classList.add('open');
+    this._setFromActive(Math.max(0, this._fromChoices.findIndex(c => c.id === this._fromValue)));
+  }
+
+  private _closeFrom(blur: boolean): void {
+    this._fromList.classList.add('hidden');
+    this._fromBtn.setAttribute('aria-expanded', 'false');
+    this._fromBtn.removeAttribute('aria-activedescendant');
+    this._routeFrom.classList.remove('open');
+    if (blur) this._fromBtn.blur(); // back to walking keys
+  }
+
+  private _pickFrom(i: number): void {
+    const choice = this._fromChoices[i];
+    this._closeFrom(true);
+    if (!choice || choice.id === this._fromValue) return;
+    this._fromValue = choice.id;
+    this._renderFrom();
+    this._fromCallbacks.forEach(cb => cb(choice.id));
   }
 
   get isAutoWalking(): boolean {
@@ -585,10 +651,30 @@ export class NavUI {
 
     this._routeArBtn.addEventListener('click', () => this._arCallbacks.forEach(cb => cb()));
 
-    this._routeFrom.addEventListener('change', () => {
-      const id = this._routeFrom.value || null;
-      this._routeFrom.blur(); // back to walking keys
-      this._fromCallbacks.forEach(cb => cb(id));
+    this._fromBtn.addEventListener('click', () => {
+      if (this._fromList.classList.contains('hidden')) this._openFrom();
+      else this._closeFrom(false);
+    });
+    this._fromBtn.addEventListener('blur', () => this._closeFrom(false));
+    // Keys on the picker stay in the picker, so arrows and Space don't also move you
+    this._fromBtn.addEventListener('keydown', (e: KeyboardEvent) => {
+      const open = !this._fromList.classList.contains('hidden');
+      const k = e.key;
+      if (k === 'Tab') { this._closeFrom(false); return; }
+      if (!['ArrowUp', 'ArrowDown', 'Enter', ' ', 'Escape', 'Home', 'End'].includes(k)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!open) {
+        if (k !== 'Escape') this._openFrom();
+        else this._fromBtn.blur();
+        return;
+      }
+      if (k === 'ArrowDown') this._setFromActive(this._fromActive + 1);
+      else if (k === 'ArrowUp') this._setFromActive(this._fromActive - 1);
+      else if (k === 'Home') this._setFromActive(0);
+      else if (k === 'End') this._setFromActive(this._fromChoices.length - 1);
+      else if (k === 'Escape') this._closeFrom(false);
+      else this._pickFrom(this._fromActive);
     });
 
     this._poiCardLookBtn.addEventListener('click', () => {
