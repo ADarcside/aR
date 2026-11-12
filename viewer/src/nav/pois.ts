@@ -42,7 +42,7 @@ export function approachFor(
 /** Default label height above the floor for a POI dropped where the walker stands. */
 export const LABEL_HEIGHT_M = 1.2;
 
-export const POI_CATEGORIES = ['room', 'furniture', 'exit', 'facility', 'item', 'other'] as const;
+export const POI_CATEGORIES = ['room', 'exit', 'sleep', 'study', 'storage', 'utility', 'facility', 'furniture', 'decor', 'item', 'other'] as const;
 
 export function makePoi(sceneId: Id, name: string, x: number, z: number, opts: Partial<POI> = {}): POI {
   return {
