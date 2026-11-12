@@ -201,9 +201,9 @@ export class MinimapUI {
     let closestPoi: POI | null = null;
     // 12 px click radius with a mouse, 20 px with a finger
     let minDist = isTouchDevice() ? 20 : 12;
+    const spots = this._dotPixels(this._lastPois);
     for (const poi of this._lastPois) {
-      const at = this._dotWorld(poi);
-      const pt = this.worldToPixel(at.x, at.z);
+      const pt = spots.get(poi.poi_id)!;
       const d = Math.hypot(pt.px - px, pt.py - py);
       if (d < minDist) {
         minDist = d;
@@ -232,6 +232,36 @@ export class MinimapUI {
         console.warn('[minimap] floor plan failed, drawing the walking grid', err);
       }
     }
+  }
+
+  /**
+   * Canvas pixel of each dot. On the plan, dots that would overlap (two tags on one small box) are
+   * pushed apart a little; real spots while adjusting are left exactly where they are.
+   */
+  private _dotPixels(pois: POI[]): Map<string, { px: number; py: number }> {
+    const out = new Map<string, { px: number; py: number }>();
+    for (const poi of pois) {
+      const at = this._dotWorld(poi);
+      out.set(poi.poi_id, this.worldToPixel(at.x, at.z));
+    }
+    if (!this._layout || (this._isTagMode && this._placeMode)) return out;
+    const pts = [...out.values()];
+    const gap = 15; // two 7 px dots plus a hairline
+    for (let iter = 0; iter < 4; iter++) {
+      for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+          const a = pts[i], b = pts[j];
+          let dx = b.px - a.px, dy = b.py - a.py;
+          let d = Math.hypot(dx, dy);
+          if (d >= gap) continue;
+          if (d < 1e-3) { dx = 1; dy = 0; d = 1; }
+          const push = (gap - d) / 2;
+          a.px -= (dx / d) * push; a.py -= (dy / d) * push;
+          b.px += (dx / d) * push; b.py += (dy / d) * push;
+        }
+      }
+    }
+    return out;
   }
 
   /** Where a POI's dot is drawn: on its box, or its real spot while tags are being adjusted */
@@ -468,9 +498,9 @@ export class MinimapUI {
     }
 
     // 3. Draw POIs as dots with their first letter
+    const spots = this._dotPixels(pois);
     for (const poi of pois) {
-      const at = this._dotWorld(poi);
-      const pt = worldToPixel(at.x, at.z, m);
+      const pt = spots.get(poi.poi_id)!;
       const isSelected = poi.poi_id === selectedPoiId;
       const radius = isSelected ? 8 : 7;
 
