@@ -5,7 +5,15 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { buildFloorPlan, type FloorPlan, type PlanBox } from '../../viewer/src/nav/floorplan.js';
+import {
+  buildFloorPlan,
+  buildFloorPlanWithMasks,
+  layoutTags,
+  matchTagsToBoxes,
+  kindOf,
+  type FloorPlan,
+  type PlanBox,
+} from '../../viewer/src/nav/floorplan.js';
 import type { NavGrid, PoiSet } from '../../viewer/src/contracts/types.js';
 
 const CELL = 0.05;
@@ -220,5 +228,109 @@ describe('buildFloorPlan on the real K-720 grid', () => {
 
   it('never puts a box on a walkable cell', () => {
     expectNoBoxOnFree(grid, plan);
+  });
+});
+
+describe('tags on the plan', () => {
+  const tag = (poi_id: string, name: string, x: number, z: number, category = 'sleep') =>
+    ({ poi_id, name, category, position: { x, z } });
+
+  it('matches a tag to the box it is in, else the nearest within 1 m, else none', () => {
+    const boxes: PlanBox[] = [
+      { id: 0, minX: 0, minZ: 0, maxX: 1, maxZ: 2, tall: false },
+      { id: 1, minX: 3, minZ: 0, maxX: 4, maxZ: 2, tall: false },
+    ];
+    const m = matchTagsToBoxes(boxes, [
+      tag('a', 'Bunk 1', 0.5, 1), // inside box 0
+      tag('b', 'Bunk 2', 4.6, 1), // 0.6 m from box 1
+      tag('c', 'Lamp', 2, 5), // far from both
+    ]);
+    expect(m.get('a')).toBe(0);
+    expect(m.get('b')).toBe(1);
+    expect(m.has('c')).toBe(false);
+  });
+
+  it('groups numbered names of one category as one kind', () => {
+    expect(kindOf(tag('a', 'Bunk 1', 0, 0))).toBe(kindOf(tag('b', 'Bunk 12', 0, 0)));
+    expect(kindOf(tag('a', 'Bunk 1', 0, 0))).not.toBe(kindOf(tag('b', 'Table 1', 0, 0, 'study')));
+  });
+
+  it('gives same-kind boxes one size, puts dots on their boxes and opens the door', () => {
+    // Two bunks against the top wall, one a little shorter and wider (the K-720 complaint)
+    const g = makeGrid(120, 80, {
+      objects: [
+        { c0: 20, r0: 5, c1: 39, r1: 44 },
+        { c0: 60, r0: 5, c1: 82, r1: 40 },
+      ],
+    });
+    const fp = buildFloorPlanWithMasks(g)!;
+    expect(fp.plan.boxes).toHaveLength(2);
+    const tags = [
+      tag('b1', 'Bunk 1', 1.5, 2.3),
+      tag('b2', 'Bunk 2', 3.6, 2.1),
+      tag('door', 'Front door', 0.3, 3.0, 'exit'),
+    ];
+    const lay = layoutTags(g, fp.plan, fp.masks, tags);
+    const sizes = lay.boxes.map((b) => [+(b.maxX - b.minX).toFixed(3), +(b.maxZ - b.minZ).toFixed(3)]);
+    expect(sizes[0]).toEqual(sizes[1]);
+    // Wall edge stays on the wall
+    for (const b of lay.boxes) expect(b.minZ).toBeCloseTo(0.25, 6);
+    // Each bunk dot sits at its box centre
+    for (const id of ['b1', 'b2']) {
+      const b = lay.boxes[lay.boxOf.get(id)!];
+      expect(lay.dots.get(id)).toEqual({ x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 });
+    }
+    // The door is a 0.9 m gap on the left wall (x = 0.25), opening into the room
+    const door = lay.openings.find((o) => o.kind === 'door')!;
+    expect(door.a.x).toBeCloseTo(0.25, 6);
+    expect(door.b.x).toBeCloseTo(0.25, 6);
+    expect(Math.abs(door.b.z - door.a.z)).toBeCloseTo(0.9, 6);
+    expect(door.inward.x).toBeCloseTo(1, 6);
+    expectNoBoxOnFree(g, { ...fp.plan, boxes: lay.boxes });
+  });
+
+  it('leaves an unmatched tag on its real spot and skips a window far from any wall', () => {
+    const g = makeGrid(80, 60);
+    const fp = buildFloorPlanWithMasks(g)!;
+    const lay = layoutTags(g, fp.plan, fp.masks, [tag('w', 'Window', 2, 1.5, 'utility')]);
+    expect(lay.dots.get('w')).toEqual({ x: 2, z: 1.5 });
+    expect(lay.openings).toEqual([]);
+  });
+});
+
+describe('K-720 tags on the plan', () => {
+  const read = (f: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`../../sample/test-capture/${f}`, import.meta.url)), 'utf8'));
+  const grid = read('grid.json') as NavGrid;
+  const pois = (read('pois.json') as PoiSet).pois;
+  const fp = buildFloorPlanWithMasks(grid)!;
+  const lay = layoutTags(grid, fp.plan, fp.masks, pois);
+  const byName = (n: string) => pois.find((p) => p.name === n)!;
+
+  it('draws the three bunks at one size', () => {
+    const sizes = ['Bunk 1', 'Bunk 2', 'Bunk 3'].map((n) => {
+      const b = lay.boxes[lay.boxOf.get(byName(n).poi_id)!];
+      const dx = b.maxX - b.minX, dz = b.maxZ - b.minZ;
+      return [Math.max(dx, dz), Math.min(dx, dz)].map((v) => +v.toFixed(3));
+    });
+    expect(new Set(sizes.map((s) => s.join('x'))).size).toBe(1);
+  });
+
+  it('puts every bunk and table dot on a box', () => {
+    for (const p of pois.filter((q) => /^(Bunk|Table)/.test(q.name))) {
+      const id = lay.boxOf.get(p.poi_id);
+      expect(id, `${p.name} has a box`).toBeDefined();
+      const b = lay.boxes[id!];
+      const d = lay.dots.get(p.poi_id)!;
+      expect(d.x > b.minX && d.x < b.maxX && d.z > b.minZ && d.z < b.maxZ, `${p.name} dot on its box`).toBe(true);
+    }
+  });
+
+  it('opens a door at the Front door and a window at the Window', () => {
+    expect(lay.openings.find((o) => o.kind === 'door')?.poi_id).toBe(byName('Front door').poi_id);
+    expect(lay.openings.find((o) => o.kind === 'window')?.poi_id).toBe(byName('Window').poi_id);
+  });
+
+  it('keeps every box off walkable cells after resizing', () => {
+    expectNoBoxOnFree(grid, { ...fp.plan, boxes: lay.boxes });
   });
 });

@@ -544,3 +544,259 @@ export function buildFloorPlanWithMasks(grid: NavGrid): { plan: FloorPlan; masks
 
   return { plan: { outline, boxes, source }, masks: { w, h, free, floor } };
 }
+
+// =============================================================================
+// Tags on the plan: which box each tag belongs to, same-size groups, dots, door and window
+// =============================================================================
+
+/** The fields of a tag the plan uses (a POI fits) */
+export interface PlanTag {
+  poi_id: string;
+  name: string;
+  category?: string;
+  aliases?: string[];
+  position: { x: number; z: number };
+}
+
+export interface PlanOpening {
+  kind: 'door' | 'window';
+  poi_id: string;
+  /** Ends of the opening on the wall line, world metres */
+  a: { x: number; z: number };
+  b: { x: number; z: number };
+  /** Unit normal pointing into the room */
+  inward: { x: number; z: number };
+}
+
+export interface PlanLayout {
+  /** Boxes after same-kind resizing (same ids as plan.boxes) */
+  boxes: PlanBox[];
+  /** Box each tag belongs to (absent when none) */
+  boxOf: Map<string, number>;
+  /** Where each tag's dot is drawn: on its box, or its real spot when it has none */
+  dots: Map<string, { x: number; z: number }>;
+  openings: PlanOpening[];
+}
+
+export const TAG_TUNING = {
+  /** A tag this close to a box may share it with another kind's tags */
+  containSlackM: 0.3,
+  /** Otherwise a tag takes the nearest box within this distance */
+  nearestM: 1.0,
+  /** Same-kind boxes are resized when each side is within this share of the group median */
+  sameSizeShare: 0.35,
+  doorWidthM: 0.9,
+  windowWidthM: 1.2,
+  /** Door and window are skipped when the nearest wall is further than this */
+  wallReachM: 1.0,
+};
+
+const distToBox = (x: number, z: number, b: PlanBox): number =>
+  Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
+
+/** Door and window tags open the wall instead of belonging to a box */
+const isOpeningTag = (t: PlanTag): { door: boolean; window: boolean } => {
+  const door = t.category === 'exit';
+  return { door, window: !door && [t.name, ...(t.aliases ?? [])].some((s) => /window/i.test(s)) };
+};
+
+/**
+ * Box each tag belongs to. A tag inside a box takes it, and that box then belongs to the tag's kind.
+ * Any other tag takes the nearest box within reach, unless that box belongs to another kind and a
+ * free box is only a little further (Table 2 by Bunk 1's corner goes to its own table). A tag that
+ * would share another kind's box does so only within the contain slack (Posters above Bunk 3).
+ */
+export function matchTagsToBoxes(boxes: PlanBox[], tags: PlanTag[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const T = TAG_TUNING;
+  const owner = new Map<number, string>();
+  const ranked = (t: PlanTag) =>
+    boxes
+      .map((b) => ({ b, d: distToBox(t.position.x, t.position.z, b), a: (b.maxX - b.minX) * (b.maxZ - b.minZ) }))
+      .filter((c) => c.d <= Math.max(T.containSlackM, T.nearestM))
+      .sort((p, q) => p.d - q.d || p.a - q.a);
+  const candidates = tags.filter((t) => { const o = isOpeningTag(t); return !o.door && !o.window; });
+  const later: PlanTag[] = [];
+  for (const t of candidates) {
+    const best = ranked(t)[0];
+    if (best && best.d === 0) {
+      out.set(t.poi_id, best.b.id);
+      if (!owner.has(best.b.id)) owner.set(best.b.id, kindOf(t));
+    } else {
+      later.push(t);
+    }
+  }
+  for (const t of later) {
+    const list = ranked(t);
+    if (!list.length) continue;
+    const k = kindOf(t);
+    const ok = (id: number) => !owner.has(id) || owner.get(id) === k;
+    const nearest = list[0];
+    if (ok(nearest.b.id)) { out.set(t.poi_id, nearest.b.id); continue; }
+    const alt = list.find((c) => ok(c.b.id) && c.d <= nearest.d + T.containSlackM);
+    if (alt) out.set(t.poi_id, alt.b.id);
+    else if (nearest.d <= T.containSlackM) out.set(t.poi_id, nearest.b.id);
+  }
+  return out;
+}
+
+/** "Bunk 2" and "Bunk 3" are one kind: category plus the name without its trailing number */
+export const kindOf = (t: PlanTag): string =>
+  `${(t.category ?? '').toLowerCase()}|${t.name.trim().replace(/\s*\d+$/, '').toLowerCase()}`;
+
+const median = (v: number[]): number => {
+  const s = [...v].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
+ * Lays tags onto a plan: same-kind boxes get one common size (wall edges stay put, never over a
+ * walkable cell), each matched dot sits on its box, and exit and window tags open the wall.
+ */
+export function layoutTags(grid: NavGrid, plan: FloorPlan, masks: PlanMasks, tags: PlanTag[]): PlanLayout {
+  const cell = grid.cell_m;
+  const [ox, oz] = grid.origin;
+  const { w, h, free, floor } = masks;
+  const boxes = plan.boxes.map((b) => ({ ...b }));
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const boxOf = matchTagsToBoxes(boxes, tags);
+
+  const toCells = (b: PlanBox): CellBox => ({
+    c0: Math.round((b.minX - ox) / cell), r0: Math.round((b.minZ - oz) / cell),
+    c1: Math.round((b.maxX - ox) / cell) - 1, r1: Math.round((b.maxZ - oz) / cell) - 1, cells: 0, solid: 0,
+  });
+  const setFromCells = (b: PlanBox, c: CellBox) => {
+    b.minX = ox + c.c0 * cell; b.minZ = oz + c.r0 * cell;
+    b.maxX = ox + (c.c1 + 1) * cell; b.maxZ = oz + (c.r1 + 1) * cell;
+  };
+  const wallAt = (c: number, r: number): boolean => c < 0 || r < 0 || c >= w || r >= h || !floor[r * w + c];
+  // Which edges of a box sit against a wall
+  const wallEdges = (c: CellBox) => {
+    const side = (pts: [number, number][]) => pts.filter(([x, y]) => wallAt(x, y)).length * 2 >= pts.length;
+    const cols = Array.from({ length: c.c1 - c.c0 + 1 }, (_, k) => c.c0 + k);
+    const rows = Array.from({ length: c.r1 - c.r0 + 1 }, (_, k) => c.r0 + k);
+    return {
+      left: side(rows.map((r) => [c.c0 - 1, r])), right: side(rows.map((r) => [c.c1 + 1, r])),
+      top: side(cols.map((x) => [x, c.r0 - 1])), bottom: side(cols.map((x) => [x, c.r1 + 1])),
+    };
+  };
+  // Resize a cell box to nx by nz cells, anchored on its wall edges (else its centre)
+  const resize = (c: CellBox, nx: number, nz: number): CellBox => {
+    const e = wallEdges(c);
+    const out = { ...c };
+    const axis = (lo: number, hi: number, n: number, keepLo: boolean, keepHi: boolean): [number, number] => {
+      if (keepLo && !keepHi) return [lo, lo + n - 1];
+      if (keepHi && !keepLo) return [hi - n + 1, hi];
+      const mid = (lo + hi + 1) / 2;
+      const a = Math.round(mid - n / 2);
+      return [a, a + n - 1];
+    };
+    [out.c0, out.c1] = axis(c.c0, c.c1, nx, e.left, e.right);
+    [out.r0, out.r1] = axis(c.r0, c.r1, nz, e.top, e.bottom);
+    out.c0 = Math.max(0, out.c0); out.r0 = Math.max(0, out.r0);
+    out.c1 = Math.min(w - 1, out.c1); out.r1 = Math.min(h - 1, out.r1);
+    return out;
+  };
+
+  // Same-kind groups of two or more distinct boxes
+  const groups = new Map<string, Set<number>>();
+  for (const t of tags) {
+    const id = boxOf.get(t.poi_id);
+    if (id === undefined) continue;
+    const k = kindOf(t);
+    if (!groups.has(k)) groups.set(k, new Set());
+    groups.get(k)!.add(id);
+  }
+  const resized = new Set<number>();
+  for (const ids of groups.values()) {
+    // A box shared with another kind (Table 2 under the Bookshelf) is still sized with its own kind
+    const members = [...ids].filter((id) => !resized.has(id)).map((id) => byId.get(id)!);
+    if (members.length < 2) continue;
+    const cells = members.map(toCells);
+    const dims = cells.map((c) => {
+      const x = c.c1 - c.c0 + 1, z = c.r1 - c.r0 + 1;
+      return { long: Math.max(x, z), short: Math.min(x, z), xLong: x >= z };
+    });
+    const mLong = Math.round(median(dims.map((d) => d.long)));
+    const mShort = Math.round(median(dims.map((d) => d.short)));
+    const within = (v: number, m: number) => Math.abs(v - m) <= TAG_TUNING.sameSizeShare * m;
+    const pick = dims.map((d, i) => (within(d.long, mLong) && within(d.short, mShort) ? i : -1)).filter((i) => i >= 0);
+    if (pick.length < 2) continue;
+    // Pass 1: median size, then trimmed off walkable cells
+    const fitted = pick.map((i) => {
+      const d = dims[i];
+      const r = resize(cells[i], d.xLong ? mLong : mShort, d.xLong ? mShort : mLong);
+      return trimToFree(r, free, w) ?? cells[i];
+    });
+    // Pass 2: everyone shrinks to the smallest trimmed size, so the group really matches
+    const fLong = Math.min(...fitted.map((c) => Math.max(c.c1 - c.c0 + 1, c.r1 - c.r0 + 1)));
+    const fShort = Math.min(...fitted.map((c) => Math.min(c.c1 - c.c0 + 1, c.r1 - c.r0 + 1)));
+    pick.forEach((i, k) => {
+      const xLong = dims[i].xLong;
+      const final = trimToFree(resize(fitted[k], xLong ? fLong : fShort, xLong ? fShort : fLong), free, w) ?? fitted[k];
+      setFromCells(members[i], final);
+      resized.add(members[i].id);
+    });
+  }
+
+  // Dots: on the box's centre; several tags in one box spread along its long side
+  const dots = new Map<string, { x: number; z: number }>();
+  const inBox = new Map<number, PlanTag[]>();
+  for (const t of tags) {
+    const id = boxOf.get(t.poi_id);
+    if (id === undefined) { dots.set(t.poi_id, { x: t.position.x, z: t.position.z }); continue; }
+    if (!inBox.has(id)) inBox.set(id, []);
+    inBox.get(id)!.push(t);
+  }
+  for (const [id, list] of inBox) {
+    const b = byId.get(id)!;
+    const alongX = b.maxX - b.minX >= b.maxZ - b.minZ;
+    // Keep their order along the box as in the real scene
+    list.sort((p, q) => (alongX ? p.position.x - q.position.x : p.position.z - q.position.z));
+    list.forEach((t, k) => {
+      const f = (k + 1) / (list.length + 1);
+      dots.set(t.poi_id, alongX
+        ? { x: b.minX + f * (b.maxX - b.minX), z: (b.minZ + b.maxZ) / 2 }
+        : { x: (b.minX + b.maxX) / 2, z: b.minZ + f * (b.maxZ - b.minZ) });
+    });
+  }
+
+  // Door and window on the nearest wall of the outer ring
+  const openings: PlanOpening[] = [];
+  const ring = plan.outline[0] ?? [];
+  const cx = ring.reduce((s, p) => s + p.x, 0) / Math.max(1, ring.length);
+  const cz = ring.reduce((s, p) => s + p.z, 0) / Math.max(1, ring.length);
+  for (const t of tags) {
+    const { door: isDoor, window: isWindow } = isOpeningTag(t);
+    if (!isDoor && !isWindow) continue;
+    let best: { d: number; a: { x: number; z: number }; b: { x: number; z: number }; s: number; len: number } | null = null;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len < 1e-6) continue;
+      const s = Math.max(0, Math.min(len, ((t.position.x - a.x) * (b.x - a.x) + (t.position.z - a.z) * (b.z - a.z)) / len));
+      const px = a.x + ((b.x - a.x) * s) / len, pz = a.z + ((b.z - a.z) * s) / len;
+      const d = Math.hypot(t.position.x - px, t.position.z - pz);
+      if (!best || d < best.d) best = { d, a, b, s, len };
+    }
+    if (!best || best.d > TAG_TUNING.wallReachM) continue;
+    const width = Math.min(best.len, isDoor ? TAG_TUNING.doorWidthM : TAG_TUNING.windowWidthM);
+    const s0 = Math.max(0, Math.min(best.len - width, best.s - width / 2));
+    const ux = (best.b.x - best.a.x) / best.len, uz = (best.b.z - best.a.z) / best.len;
+    // Inward normal: the side of the wall the room's centre is on
+    let nx = -uz, nz = ux;
+    const mx = best.a.x + ux * (s0 + width / 2), mz = best.a.z + uz * (s0 + width / 2);
+    if ((cx - mx) * nx + (cz - mz) * nz < 0) { nx = -nx; nz = -nz; }
+    openings.push({
+      kind: isDoor ? 'door' : 'window',
+      poi_id: t.poi_id,
+      a: { x: best.a.x + ux * s0, z: best.a.z + uz * s0 },
+      b: { x: best.a.x + ux * (s0 + width), z: best.a.z + uz * (s0 + width) },
+      inward: { x: nx, z: nz },
+    });
+  }
+
+  return { boxes, boxOf, dots, openings };
+}
