@@ -1,0 +1,188 @@
+/**
+ * Namma Space: Rearrange phase 0 proof (dev builds only, ?rearrange=proof)
+ *
+ * Throwaway harness that proves the Spark parts on the real scene before any UI is built:
+ * lift every movable box out of the scan (hide by a box edit attached to the scan only, copy into
+ * a second splat object), slide and turn a copy, and patch the walkable grid. Driven from the
+ * browser console or a Playwright script through window.__rearrange.
+ */
+
+import * as THREE from 'three';
+import { PackedSplats, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode, SplatMesh } from '@sparkjsdev/spark';
+import type { NavGrid } from '../contracts/types.js';
+import { buildFloorPlanWithMasks } from '../nav/floorplan.js';
+import { movableObjects, type MovableObject } from './objects.js';
+import { selectSplats, buildCopy, type PackedSource } from './lift.js';
+import { patchGrid, unpackBits, type Move } from './regrid.js';
+
+export interface ProofDeps {
+  scene: THREE.Scene;
+  getMesh: () => SplatMesh | null;
+  getGrid: () => NavGrid | null;
+  worldFromSplat: ArrayLike<number>;
+}
+
+interface Lifted {
+  obj: MovableObject;
+  pivot: THREE.Group;
+  mesh: SplatMesh;
+  sdf: SplatEditSdf;
+  hidden: number;
+  copied: number;
+}
+
+export function mountRearrangeProof(deps: ProofDeps): void {
+  let lifted: Lifted[] = [];
+  let edit: SplatEdit | null = null;
+  let objects: MovableObject[] = [];
+  const moves = new Map<number, Move>();
+  let outlines: THREE.LineSegments[] = [];
+
+  const clear = (): void => {
+    const mesh = deps.getMesh();
+    if (mesh && edit) mesh.edits = (mesh.edits ?? []).filter(e => e !== edit);
+    for (const l of lifted) {
+      deps.scene.remove(l.pivot);
+      l.mesh.dispose();
+    }
+    lifted = [];
+    edit = null;
+    moves.clear();
+  };
+
+  const placePivot = (l: Lifted, m: Move | undefined): void => {
+    const cx = (l.obj.lift.minX + l.obj.lift.maxX) / 2;
+    const cz = (l.obj.lift.minZ + l.obj.lift.maxZ) / 2;
+    l.pivot.position.set(cx + (m?.dx ?? 0), 0, cz + (m?.dz ?? 0));
+    l.pivot.rotation.set(0, ((m?.turnDeg ?? 0) * Math.PI) / 180, 0);
+    l.pivot.updateMatrixWorld(true);
+  };
+
+  /** Lifts the given objects (default: every movable one). withSh = copy angle-dependent colour too */
+  const lift = (opts: { withSh?: boolean; ids?: number[] } = {}) => {
+    clear();
+    const mesh = deps.getMesh();
+    const grid = deps.getGrid();
+    const packed = mesh?.packedSplats;
+    if (!mesh || !grid || !packed?.packedArray) throw new Error('scene or grid not loaded');
+    const built = buildFloorPlanWithMasks(grid);
+    if (!built) throw new Error('no floor plan');
+    objects = movableObjects(grid, built.plan, built.masks);
+    const chosen = opts.ids ? objects.filter(o => opts.ids!.includes(o.id)) : objects;
+    const t0 = performance.now();
+    const src: PackedSource = {
+      packedArray: packed.packedArray,
+      numSplats: packed.numSplats,
+      extra: packed.extra,
+      splatEncoding: packed.splatEncoding,
+    };
+    const sel = selectSplats(src, deps.worldFromSplat, chosen.map(o => ({ ...o.lift, y0: o.y0, y1: o.y1 })));
+    const t1 = performance.now();
+
+    // Hide: one edit on the scan only (never global, so copies and fill stay visible), hard edge
+    edit = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY, softEdge: 0, sdfSmooth: 0 });
+    const sdfs: SplatEditSdf[] = [];
+    const meshMatrix = mesh.matrixWorld.clone();
+    chosen.forEach((o, b) => {
+      const sdf = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0, color: new THREE.Color(1, 1, 1) });
+      sdf.position.set((o.lift.minX + o.lift.maxX) / 2, (o.y0 + o.y1) / 2, (o.lift.minZ + o.lift.maxZ) / 2);
+      sdf.scale.set((o.lift.maxX - o.lift.minX) / 2, (o.y1 - o.y0) / 2, (o.lift.maxZ - o.lift.minZ) / 2);
+      sdf.updateMatrixWorld();
+      sdfs.push(sdf);
+
+      const data = buildCopy(src, sel.copied[b], opts.withSh ?? false);
+      const copy = new SplatMesh({
+        packedSplats: new PackedSplats({
+          packedArray: data.packedArray,
+          numSplats: data.numSplats,
+          extra: data.extra,
+          splatEncoding: data.splatEncoding,
+        }),
+        editable: false,
+      });
+      // Same splat-to-world transform as the scan, inside a pivot at the box centre on the floor
+      const inner = new THREE.Group();
+      const cx = (o.lift.minX + o.lift.maxX) / 2;
+      const cz = (o.lift.minZ + o.lift.maxZ) / 2;
+      inner.position.set(-cx, 0, -cz);
+      meshMatrix.decompose(copy.position, copy.quaternion, copy.scale);
+      inner.add(copy);
+      const pivot = new THREE.Group();
+      pivot.add(inner);
+      deps.scene.add(pivot);
+      const l: Lifted = { obj: o, pivot, mesh: copy, sdf, hidden: sel.hidden[b], copied: data.numSplats };
+      placePivot(l, undefined);
+      lifted.push(l);
+    });
+    edit.sdfs = sdfs;
+    mesh.edits = [...(mesh.edits ?? []), edit];
+    const t2 = performance.now();
+    return {
+      splats: packed.numSplats,
+      sh: packed.getNumSh(),
+      objects: chosen.length,
+      selectMs: Math.round(t1 - t0),
+      buildMs: Math.round(t2 - t1),
+      totalMs: Math.round(t2 - t0),
+      perObject: lifted.map(l => ({ id: l.obj.id, hidden: l.hidden, copied: l.copied })),
+    };
+  };
+
+  /** Slides and turns one lifted object (from its original spot), and patches the grid */
+  const move = (id: number, dx: number, dz: number, turnDeg = 0) => {
+    const l = lifted.find(x => x.obj.id === id);
+    if (!l) throw new Error(`object ${id} is not lifted`);
+    const m: Move = { id, dx, dz, turnDeg };
+    moves.set(id, m);
+    placePivot(l, m);
+    return gridCheck();
+  };
+
+  /** Patched grid vs published: identical with no moves, else changed cells all near a footprint */
+  const gridCheck = () => {
+    const grid = deps.getGrid();
+    if (!grid) throw new Error('grid not loaded');
+    const t0 = performance.now();
+    const r = patchGrid(grid, objects, [...moves.values()]);
+    const ms = performance.now() - t0;
+    const n = grid.width * grid.height;
+    const a = unpackBits(grid.free_bits_b64, n), b = unpackBits(r.grid.free_bits_b64, n);
+    let changed = 0, outside = 0, freed = 0, blocked = 0;
+    for (let i = 0; i < n; i++) {
+      if (a[i] === b[i]) continue;
+      changed++;
+      if (!r.region[i]) outside++;
+      if (b[i]) freed++; else blocked++;
+    }
+    return {
+      identical: r.grid.free_bits_b64 === grid.free_bits_b64 && r.grid.layers?.occupied_bits_b64 === grid.layers?.occupied_bits_b64,
+      changed, outsidePatch: outside, freed, blocked, ms: Math.round(ms),
+    };
+  };
+
+  /** Wire boxes on the floor around every movable object (green) */
+  const showBoxes = (on: boolean): void => {
+    for (const line of outlines) line.parent?.remove(line);
+    outlines = [];
+    if (!on) return;
+    for (const l of lifted) {
+      const o = l.obj;
+      const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(o.lift.maxX - o.lift.minX, o.y1 - o.y0, o.lift.maxZ - o.lift.minZ));
+      const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x33ff66 }));
+      line.position.set(0, (o.y0 + o.y1) / 2, 0);
+      l.pivot.add(line);
+      outlines.push(line);
+    }
+  };
+
+  (window as unknown as { __rearrange: unknown }).__rearrange = {
+    lift,
+    move,
+    gridCheck,
+    clear,
+    showBoxes,
+    objects: () => objects,
+    hideOnly: (on: boolean) => { for (const l of lifted) l.pivot.visible = !on; },
+  };
+  console.info('[Rearrange proof] ready: window.__rearrange');
+}

@@ -1,0 +1,139 @@
+/**
+ * Namma Space: movable objects for Rearrange (move furniture)
+ *
+ * Turns the floor plan boxes (plan.boxes, never the tidied minimap boxes) into objects that can be
+ * lifted out: the box on the floor, the part of it that is lifted (pulled in from walls), and the
+ * height range. Pure: no DOM, no renderer, so it is unit-tested on the live K-720 grid.
+ */
+
+import type { NavGrid } from '../contracts/types.js';
+import { decodeBase64ToBytes } from '../collision/grid.js';
+import type { FloorPlan, PlanMasks } from '../nav/floorplan.js';
+
+export interface MovableObject {
+  /** plan.boxes id */
+  id: number;
+  /** The box on the floor plan (world metres) */
+  box: { minX: number; minZ: number; maxX: number; maxZ: number };
+  /** The lifted box: the plan box pulled in on sides that touch a wall */
+  lift: { minX: number; minZ: number; maxX: number; maxZ: number };
+  /** Lifted height range in metres (lift starts just above the floor) */
+  y0: number;
+  y1: number;
+  /** Height layers that belong to the object (inclusive), or -1 when the grid has none */
+  l0: number;
+  l1: number;
+}
+
+export const OBJECT_TUNING = {
+  /** Floor area above which a box does not move (m²) */
+  maxAreaM2: 4,
+  /** A side whose outside strip is mostly wall is pulled in by this much (m), 0.05 to 0.10 */
+  wallInsetM: 0.075,
+  /** The lift starts this far above the floor, so the floor stays behind */
+  floorM: 0.05,
+  /** Going up, an empty gap this tall across the whole footprint ends the object */
+  gapM: 0.5,
+  /** Never lift closer than this to the ceiling */
+  ceilingMarginM: 0.2,
+  /** A layer at least this full across the room floor counts as the ceiling */
+  ceilingShare: 0.5,
+  /** Fallback height when the grid has no height layers */
+  noLayersHeightM: 1.0,
+};
+
+const bitAt = (bytes: Uint8Array, i: number): number => (bytes[i >> 3] >> (7 - (i & 7))) & 1;
+
+/** Highest y the lift may reach: just under the ceiling layer, or under the top of the layers */
+export function ceilingY(grid: NavGrid, floor: Uint8Array): number {
+  const L = grid.layers;
+  if (!L) return Infinity;
+  const bytes = decodeBase64ToBytes(L.occupied_bits_b64);
+  const n = grid.width * grid.height;
+  let floorCells = 0;
+  for (let i = 0; i < n; i++) floorCells += floor[i];
+  const top = L.y0_m + L.count * L.dy_m;
+  if (!floorCells) return top;
+  for (let l = 0; l < L.count; l++) {
+    const y = L.y0_m + l * L.dy_m;
+    if (y < 1.8) continue;
+    let k = 0;
+    for (let i = 0; i < n; i++) if (floor[i]) k += bitAt(bytes, l * n + i);
+    if (k >= OBJECT_TUNING.ceilingShare * floorCells) return y;
+  }
+  return top;
+}
+
+/** The movable objects of a plan: not tall (cupboards, pillars) and under maxAreaM2 of floor */
+export function movableObjects(grid: NavGrid, plan: FloorPlan, masks: PlanMasks): MovableObject[] {
+  const T = OBJECT_TUNING;
+  const { w, h, floor } = masks;
+  const cell = grid.cell_m;
+  const [ox, oz] = grid.origin;
+  const L = grid.layers;
+  const bytes = L ? decodeBase64ToBytes(L.occupied_bits_b64) : null;
+  const n = w * h;
+  const cap = ceilingY(grid, floor) - T.ceilingMarginM;
+  const out: MovableObject[] = [];
+
+  for (const b of plan.boxes) {
+    if (b.tall) continue;
+    if ((b.maxX - b.minX) * (b.maxZ - b.minZ) > T.maxAreaM2) continue;
+    const c0 = Math.round((b.minX - ox) / cell);
+    const c1 = Math.round((b.maxX - ox) / cell) - 1;
+    const r0 = Math.round((b.minZ - oz) / cell);
+    const r1 = Math.round((b.maxZ - oz) / cell) - 1;
+
+    // Share of a strip of cells (just outside one side) that is not room floor
+    const wallShare = (cells: [number, number][]): number => {
+      let k = 0, all = 0;
+      for (const [c, r] of cells) {
+        all++;
+        if (c < 0 || r < 0 || c >= w || r >= h || !floor[r * w + c]) k++;
+      }
+      return all ? k / all : 0;
+    };
+    const strip = (side: 'minX' | 'maxX' | 'minZ' | 'maxZ'): [number, number][] => {
+      const cells: [number, number][] = [];
+      for (let d = 1; d <= 2; d++) {
+        if (side === 'minX' || side === 'maxX') {
+          const c = side === 'minX' ? c0 - d : c1 + d;
+          for (let r = r0; r <= r1; r++) cells.push([c, r]);
+        } else {
+          const r = side === 'minZ' ? r0 - d : r1 + d;
+          for (let c = c0; c <= c1; c++) cells.push([c, r]);
+        }
+      }
+      return cells;
+    };
+    const inset = (side: 'minX' | 'maxX' | 'minZ' | 'maxZ') => (wallShare(strip(side)) >= 0.5 ? T.wallInsetM : 0);
+    const lift = {
+      minX: b.minX + inset('minX'),
+      maxX: b.maxX - inset('maxX'),
+      minZ: b.minZ + inset('minZ'),
+      maxZ: b.maxZ - inset('maxZ'),
+    };
+
+    // Height: from the floor up to the first empty gap of gapM across the whole footprint
+    let y1 = T.noLayersHeightM;
+    let l0 = -1, l1 = -1;
+    if (L && bytes) {
+      const gapLayers = Math.max(1, Math.round(T.gapM / L.dy_m));
+      let top = -1, empty = 0;
+      for (let l = 0; l < L.count; l++) {
+        if (L.y0_m + l * L.dy_m >= cap) break;
+        let hit = false;
+        for (let r = r0; r <= r1 && !hit; r++) {
+          for (let c = c0; c <= c1 && !hit; c++) hit = bitAt(bytes, l * n + r * w + c) === 1;
+        }
+        if (hit) { top = l; empty = 0; } else if (top >= 0 && ++empty >= gapLayers) break;
+      }
+      if (top < 0) continue; // nothing in the layers: not an object
+      l0 = 0;
+      l1 = top;
+      y1 = Math.min(cap, L.y0_m + (top + 1) * L.dy_m + 0.05);
+    }
+    out.push({ id: b.id, box: { minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ }, lift, y0: T.floorM, y1, l0, l1 });
+  }
+  return out;
+}
