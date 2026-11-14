@@ -439,6 +439,7 @@ async function bootstrap() {
         });
         rr.start();
         rearrange = rr;
+        if (import.meta.env.DEV) (window as unknown as { __rr?: unknown }).__rr = { rr, ui: rrUI };
         ui.addAction('rearrange-btn', 'rearrange', 'Rearrange', '', 'Move furniture around (only you see it)', () => rrUI?.toggle());
       } catch (err) {
         console.warn('[Viewer] Rearrange unavailable:', err);

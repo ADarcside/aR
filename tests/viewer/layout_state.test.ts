@@ -148,3 +148,30 @@ describe('private storage', () => {
     expect(loadMoves('scn_x', 'abcdef0123456789zz')).toEqual([]);
   });
 });
+
+describe('routes after a move', () => {
+  it('a path never crosses the moved piece, and no moves gives the same path as today', async () => {
+    const { NavPlanner } = await import('../../viewer/src/nav/astar.js');
+    const { patchGrid } = await import('../../viewer/src/layout/regrid.js');
+    const o = objects.find(ob => ob.id === 9)!; // Table 3 by the +z wall
+    const m: Move = { id: 9, dx: -0.1, dz: -0.4, turnDeg: 15 };
+    const patched = patchGrid(grid, objects, [m]);
+    const from = { x: 0.12, z: 0.132 };
+    const to = { x: -2.2, z: 0.5 };
+    const before = new NavPlanner(grid).findPath(from, to)!;
+    expect(new NavPlanner(patchGrid(grid, objects, []).grid).findPath(from, to)).toEqual(before);
+    const after = new NavPlanner(patched.grid).findPath(from, to);
+    expect(after).not.toBeNull();
+    const w = grid.width, cell = grid.cell_m, [ox, oz] = grid.origin;
+    for (let k = 1; k < after!.points.length; k++) {
+      const a = after!.points[k - 1], b = after!.points[k];
+      const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (cell / 2));
+      for (let s = 0; s <= steps; s++) {
+        const x = a.x + ((b.x - a.x) * s) / steps, z = a.z + ((b.z - a.z) * s) / steps;
+        const i = Math.floor((z - oz) / cell) * w + Math.floor((x - ox) / cell);
+        expect(patched.newFootprint[i]).toBe(0);
+      }
+    }
+    expect(o).toBeDefined();
+  });
+});
