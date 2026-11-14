@@ -10,12 +10,12 @@
  */
 
 import * as THREE from 'three';
-import { PackedSplats, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode, SplatMesh } from '@sparkjsdev/spark';
+import { PackedSplats, setPackedSplat, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode, SplatMesh } from '@sparkjsdev/spark';
 import type { MovableObject } from './objects.js';
 import { selectSplats, buildCopy, fitReachToWalls, type FloorBox, type PackedSource } from './lift.js';
 import type { Move } from './regrid.js';
 import type { NavGrid } from '../contracts/types.js';
-import { floorRaster, planFloorFill, scaleColours, splatsInBoxes, FILL_TUNING, type FloorRaster, type FillPlan } from './fill.js';
+import { floorRaster, planFloorFill, synthFloor, FILL_TUNING, type FloorRaster, type FillPlan } from './fill.js';
 
 /** What the floor fill needs to know about the room */
 export interface FillContext {
@@ -31,49 +31,29 @@ export interface BuiltFill {
 }
 
 /**
- * Floor fills for the holes: copies of clean floor from the planned sources, shifted onto the
- * hole piece by piece and colour-matched. Holes with no usable source get no fill (and keep their
+ * Floor fills for the holes: a made floor (regular grid of flat splats) coloured from the planned
+ * clean source, piece by piece, and colour-matched. Holes with no usable source get no fill (and keep their
  * floor, so the floor is never hidden without something in its place).
  */
 export function buildFloorFills(
   src: PackedSource,
-  worldFromSplat: ArrayLike<number>,
-  meshMatrix: THREE.Matrix4,
   ctx: FillContext,
   raster: FloorRaster,
   holes: FloorBox[],
   avoid: FloorBox[]
 ): (BuiltFill | null)[] {
-  const T = FILL_TUNING;
   const plans = planFloorFill(ctx.grid, ctx.floor, raster, holes, avoid);
-  const boxes: FloorBox[] = [];
-  for (const p of plans) for (const t of p?.tiles ?? []) {
-    boxes.push({ minX: t.box.minX - t.dx, maxX: t.box.maxX - t.dx, minZ: t.box.minZ - t.dz, maxZ: t.box.maxZ - t.dz });
-  }
-  const lists = splatsInBoxes(src, worldFromSplat, boxes, T.floorLo, T.floorHi);
-  let k = 0;
   return plans.map(plan => {
     if (!plan) return null;
+    const made = synthFloor(raster, src.packedArray, plan, setPackedSplat);
+    const mesh = new SplatMesh({
+      packedSplats: new PackedSplats({ packedArray: made.packed, numSplats: made.count }),
+      editable: false,
+    });
     const group = new THREE.Group();
-    const meshes: SplatMesh[] = [];
-    for (const t of plan.tiles) {
-      const idx = lists[k++];
-      if (!idx.length) continue;
-      const data = buildCopy(src, idx, true);
-      scaleColours(data.packedArray, data.numSplats, plan.scale);
-      const mesh = new SplatMesh({
-        packedSplats: new PackedSplats({ packedArray: data.packedArray, numSplats: data.numSplats, extra: data.extra, splatEncoding: data.splatEncoding }),
-        editable: false,
-      });
-      meshMatrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
-      const piece = new THREE.Group();
-      piece.position.set(t.dx, 0, t.dz);
-      piece.add(mesh);
-      group.add(piece);
-      meshes.push(mesh);
-    }
+    group.add(mesh);
     group.updateMatrixWorld(true);
-    return meshes.length ? { plan, group, meshes } : null;
+    return { plan, group, meshes: [mesh] };
   });
 }
 
@@ -183,7 +163,7 @@ export class LiftedFurniture {
     if (this._fillCtx) {
       this._raster ??= floorRaster(src, this._worldFromSplat, this._fillCtx.grid);
       const avoid = this._objects.map(o => this._fit.get(o.id) ?? o.reach);
-      fills = buildFloorFills(src, this._worldFromSplat, meshMatrix, this._fillCtx, this._raster, reach, avoid);
+      fills = buildFloorFills(src, this._fillCtx, this._raster, reach, avoid);
       for (const f of fills) if (f) {
         this._scene.add(f.group);
         this._fills.push(f);

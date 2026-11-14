@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildFloorPlanWithMasks } from '../../viewer/src/nav/floorplan.js';
 import { movableObjects } from '../../viewer/src/layout/objects.js';
-import { planFloorFill, scaleColours, type FloorRaster } from '../../viewer/src/layout/fill.js';
+import { planFloorFill, scaleColours, synthFloor, type FloorRaster } from '../../viewer/src/layout/fill.js';
 import type { NavGrid } from '../../viewer/src/contracts/types.js';
 
 const read = (p: string) => JSON.parse(readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8'));
@@ -24,7 +24,7 @@ function raster(lum: (x: number, z: number) => number): FloorRaster {
     const k = r * w + c, v = lum(x0 + (c + 0.5) * res, z0 + (r + 0.5) * res);
     R[k] = G[k] = B[k] = v; N[k] = 1;
   }
-  return { x0, z0, res, w, h, low: new Uint32Array(w * h), r: R, g: G, b: B, n: N };
+  return { x0, z0, res, w, h, low: new Uint32Array(w * h), best: new Int32Array(w * h).fill(-1), r: R, g: G, b: B, n: N };
 }
 
 describe('floor fill plan', () => {
@@ -73,5 +73,30 @@ describe('scaleColours', () => {
     expect(a[0] & 0xff).toBe(255);
     expect((a[0] >>> 8) & 0xff).toBe(100);
     expect((a[0] >>> 16) & 0xff).toBe(100);
+  });
+});
+
+describe('made floor', () => {
+  it('covers the hole with a regular grid of solid splats coloured like the floor around it', () => {
+    // Every raster cell's most solid splat is splat 0 (colour 200, 150, 100), except the hole itself
+    const R = raster(() => 0);
+    const hole = { minX: 0.0, maxX: 0.3, minZ: 0.3, maxZ: 0.6 };
+    for (let k = 0; k < R.best.length; k++) {
+      const c = k % R.w, r = Math.floor(k / R.w);
+      const x = R.x0 + (c + 0.5) * R.res, z = R.z0 + (r + 0.5) * R.res;
+      R.best[k] = x >= hole.minX && x < hole.maxX && z >= hole.minZ && z < hole.maxZ ? -1 : 0;
+    }
+    const src = Uint32Array.from([0xff_64_96_c8, 0, 0, 0]);
+    const calls: number[][] = [];
+    const plan = { hole, tiles: [{ box: hole, dx: 1, dz: 0 }], scale: [1, 1, 1] as [number, number, number], clean: 1 };
+    const out = synthFloor(R, src, plan, (_p, _i, x, y, z, _sx, _sy, _sz, _qx, _qy, _qz, _qw, o, r, g, b) => calls.push([x, y, z, o, r, g, b]));
+    expect(out.count).toBe(15 * 15);
+    expect(calls.length).toBe(out.count);
+    for (const [x, , z, o, r, g, b] of calls) {
+      expect(x).toBeGreaterThan(hole.minX); expect(x).toBeLessThan(hole.maxX);
+      expect(z).toBeGreaterThan(hole.minZ); expect(z).toBeLessThan(hole.maxZ);
+      expect(o).toBe(1);
+      expect(r).toBeCloseTo(200 / 255, 3); expect(g).toBeCloseTo(150 / 255, 3); expect(b).toBeCloseTo(100 / 255, 3);
+    }
   });
 });

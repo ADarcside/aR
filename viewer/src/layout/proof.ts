@@ -67,7 +67,7 @@ export function mountRearrangeProof(deps: ProofDeps): void {
   };
 
   /** Lifts the given objects (default: every movable one). withSh = copy angle-dependent colour too */
-  const lift = (opts: { withSh?: boolean; ids?: number[]; fill?: boolean } = {}) => {
+  const lift = (opts: { withSh?: boolean; ids?: number[]; fill?: boolean; pad?: number; yLo?: number; yHi?: number } = {}) => {
     clear();
     const mesh = deps.getMesh();
     const grid = deps.getGrid();
@@ -88,7 +88,7 @@ export function mountRearrangeProof(deps: ProofDeps): void {
     const sel = selectSplats(src, deps.worldFromSplat, chosen.map((o, b) => ({ ...reach[b], y0: o.y0, y1: o.y1 })));
     mesh.updateMatrixWorld();
     const built2 = opts.fill
-      ? buildFloorFills(src, deps.worldFromSplat, mesh.matrixWorld.clone(), { grid, floor: built.masks.floor }, floorRaster(src, deps.worldFromSplat, grid), reach, objects.map(o => o.reach))
+      ? buildFloorFills(src, { grid, floor: built.masks.floor }, floorRaster(src, deps.worldFromSplat, grid), reach, objects.map(o => o.reach))
       : chosen.map(() => null);
     for (const f of built2) if (f) {
       deps.scene.add(f.group);
@@ -104,9 +104,12 @@ export function mountRearrangeProof(deps: ProofDeps): void {
     chosen.forEach((o, b) => {
       const sdf = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0, color: new THREE.Color(1, 1, 1) });
       const R = reach[b];
-      const y0 = built2[b] ? FILL_TUNING.hideLo : o.y0;
-      sdf.position.set((R.minX + R.maxX) / 2, (y0 + o.y1) / 2, (R.minZ + R.maxZ) / 2);
-      sdf.scale.set((R.maxX - R.minX) / 2, (o.y1 - y0) / 2, (R.maxZ - R.minZ) / 2);
+      // Dev probes: pad / yLo / yHi widen the hide only (to find what is left at the old spot)
+      const y0 = opts.yLo ?? (built2[b] ? FILL_TUNING.hideLo : o.y0);
+      const y1 = opts.yHi ?? o.y1;
+      const pad = opts.pad ?? 0;
+      sdf.position.set((R.minX + R.maxX) / 2, (y0 + y1) / 2, (R.minZ + R.maxZ) / 2);
+      sdf.scale.set((R.maxX - R.minX) / 2 + pad, (y1 - y0) / 2, (R.maxZ - R.minZ) / 2 + pad);
       sdf.updateMatrixWorld();
       sdfs.push(sdf);
 

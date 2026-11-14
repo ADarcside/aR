@@ -2,12 +2,11 @@
  * Namma Space: fill the floor where a moved object stood (Rearrange, phase 2)
  *
  * The floor under furniture was barely seen by the camera, so the old spot shows a dark smear.
- * The fill copies a patch of clean floor from nearby over it: the source is the hole shifted by an
- * offset, chosen so the source is clean floor (no furniture or clutter), and the floor just around
- * the source looks most like the floor just around the hole (same brightness, and the tile lines
- * line up when the scan shows them). The copy's colour is then scaled to the floor around the hole.
- * A strip of the hole in the band along a wall takes its floor from the same band, so the wall
- * base stays a wall base. Pure: no renderer, unit-tested with hand-made arrays.
+ * The fill hides the old spot down through the floor and lays a made floor there (synthFloor): a
+ * regular grid of flat splats coloured by blending the real floor just outside the hole's sides.
+ * planFloorFill first checks that the room has clean floor near the hole to take from (no furniture,
+ * no low clutter, even brightness), and picks a source patch for a later textured fill; with none,
+ * the hole is left as scanned rather than hidden. Pure: no renderer, unit-tested with hand-made arrays.
  */
 
 import type { NavGrid } from '../contracts/types.js';
@@ -17,15 +16,9 @@ import { halfTable, type FloorBox, type PackedSource } from './lift.js';
 export const FILL_TUNING = {
   /** The hide reaches down to here under a filled hole (m), taking the noisy under-floor splats */
   hideLo: -0.15,
-  /** Floor splats copied into the fill: centre height range (m) */
-  floorLo: -0.04,
-  floorHi: 0.04,
-  /** A copied splat is flat (smallest axis at most this share of the largest) or small (m, 1 sigma) */
-  flatShare: 0.35,
-  smallM: 0.06,
   /** Low clutter: opaque splats from lowFromM to lowTopM above the floor; a grid cell with at least
    *  lowSplats of them is not clean */
-  lowFromM: 0.05,
+  lowFromM: 0.08,
   lowTopM: 0.35,
   lowSplats: 3,
   /** Each step of patch brightness spread (0 to 1) costs this much (keeps clutter out of the source) */
@@ -62,6 +55,8 @@ export interface FloorRaster {
   h: number;
   /** Opaque splats just above the floor per cell: low clutter (shoes, bags) the grid can't see */
   low: Uint32Array;
+  /** Per cell: the most solid floor splat (opacity x footprint), or -1 */
+  best: Int32Array;
   /** Sum of r, g, b and count per cell */
   r: Float32Array;
   g: Float32Array;
@@ -76,6 +71,8 @@ export function floorRaster(src: PackedSource, m: ArrayLike<number>, grid: NavGr
   const w = Math.ceil((grid.width * grid.cell_m) / res), h = Math.ceil((grid.height * grid.cell_m) / res);
   const R = new Float32Array(w * h), G = new Float32Array(w * h), B = new Float32Array(w * h), N = new Uint32Array(w * h);
   const low = new Uint32Array(w * h);
+  const best = new Int32Array(w * h).fill(-1);
+  const bestW = new Float32Array(w * h);
   const half = halfTable();
   const P = src.packedArray;
   const aMin = Math.round(T.minAlpha * 255);
@@ -93,12 +90,15 @@ export function floorRaster(src: PackedSource, m: ArrayLike<number>, grid: NavGr
     const k = r * w + c;
     if (y >= T.lowFromM) { low[k]++; continue; }
     if (y >= 0.04) continue;
+    const w3 = P[i * 4 + 3];
+    const foot = (w0 >>> 24) * Math.exp(((w3 & 0xff) + ((w3 >>> 16) & 0xff)) * 0.05);
+    if (foot > bestW[k]) { bestW[k] = foot; best[k] = i; }
     R[k] += w0 & 0xff;
     G[k] += (w0 >>> 8) & 0xff;
     B[k] += (w0 >>> 16) & 0xff;
     N[k]++;
   }
-  return { x0, z0, res, w, h, low, r: R, g: G, b: B, n: N };
+  return { x0, z0, res, w, h, low, best, r: R, g: G, b: B, n: N };
 }
 
 /** One piece of the fill: the dest box takes the floor from dest minus (dx, dz) */
@@ -336,41 +336,87 @@ export function scaleColours(packed: Uint32Array, count: number, scale: [number,
   }
 }
 
-/** Flat floor splats whose centre is in each box (a splat may be in several), in one pass */
-export function splatsInBoxes(src: PackedSource, m: ArrayLike<number>, boxes: FloorBox[], y0: number, y1: number): Uint32Array[] {
-  const half = halfTable();
-  const P = src.packedArray;
-  const lists: number[][] = boxes.map(() => []);
-  if (!boxes.length) return [];
-  const T = FILL_TUNING;
-  const lnMin = src.splatEncoding.lnScaleMin ?? -12;
-  const lnStep = ((src.splatEncoding.lnScaleMax ?? 9) - lnMin) / 254;
-  const worldScale = Math.cbrt(Math.abs(
-    m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2])
-  ));
-  const sizeOf = (u: number) => (u === 0 ? 0 : Math.exp(lnMin + (u - 1) * lnStep) * worldScale);
-  let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
-  for (const b of boxes) {
-    bx0 = Math.min(bx0, b.minX); bx1 = Math.max(bx1, b.maxX);
-    bz0 = Math.min(bz0, b.minZ); bz1 = Math.max(bz1, b.maxZ);
-  }
-  for (let i = 0; i < src.numSplats; i++) {
-    const w1 = P[i * 4 + 1], w2 = P[i * 4 + 2];
-    const lx = half[w1 & 0xffff], ly = half[w1 >>> 16], lz = half[w2 & 0xffff];
-    const x = m[0] * lx + m[4] * ly + m[8] * lz + m[12];
-    const z = m[2] * lx + m[6] * ly + m[10] * lz + m[14];
-    if (x < bx0 || x >= bx1 || z < bz0 || z >= bz1) continue;
-    const y = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
-    if (y < y0 || y >= y1) continue;
-    // Floor splats are flat; big round blobs near the floor are haze or clutter
-    const w3 = P[i * 4 + 3];
-    const a = sizeOf(w3 & 0xff), b2 = sizeOf((w3 >>> 8) & 0xff), c = sizeOf((w3 >>> 16) & 0xff);
-    const big = Math.max(a, b2, c);
-    if (big > T.smallM && Math.min(a, b2, c) > T.flatShare * big) continue;
-    for (let b = 0; b < boxes.length; b++) {
-      const B = boxes[b];
-      if (x >= B.minX && x < B.maxX && z >= B.minZ && z < B.maxZ) lists[b].push(i);
+/** Spark's setPackedSplat (passed in, so this file stays free of the renderer) */
+export type SetSplat = (
+  packed: Uint32Array, index: number, x: number, y: number, z: number,
+  sx: number, sy: number, sz: number, qx: number, qy: number, qz: number, qw: number,
+  opacity: number, r: number, g: number, b: number
+) => void;
+
+export const SYNTH_TUNING = {
+  /** Spacing of the made floor splats (m); each is a flat disc a little wider than the spacing */
+  stepM: 0.02,
+  sizeM: 0.016,
+  thickM: 0.002,
+  /** Height of the made floor (m), just above the scanned floor plane */
+  y: 0.004,
+  /** Colour smoothing radius, in raster cells (wide: the copied pattern's blotches repeated badly) */
+  blur: 5,
+};
+
+/**
+ * Makes a clean floor for a hole: a regular grid of flat, opaque splats coloured by blending the
+ * real floor just outside its four sides (the most solid floor splats there), so it meets the
+ * floor around it with no seam. Copying the planned source patch repeated its shading and
+ * blotches tile by tile; the plan still decides that the hole is clear to fill. The
+ * scanned floor near furniture is a mix of noisy splats; copying them looked like grey speckle.
+ * Returns packed splats in world space (rows of 2048).
+ */
+export function synthFloor(raster: FloorRaster, srcPacked: Uint32Array, plan: FillPlan, set: SetSplat): { packed: Uint32Array; count: number } {
+  const T = SYNTH_TUNING;
+  const hole = plan.hole;
+  const nx = Math.max(1, Math.round((hole.maxX - hole.minX) / T.stepM));
+  const nz = Math.max(1, Math.round((hole.maxZ - hole.minZ) / T.stepM));
+  const sx = (hole.maxX - hole.minX) / nx, sz = (hole.maxZ - hole.minZ) / nz;
+  const count = nx * nz;
+  const packed = new Uint32Array(Math.max(2048, Math.ceil(count / 2048) * 2048) * 4);
+  const ring = ringCells(raster, hole, FILL_TUNING.ringM);
+  const fallback = meanColour(raster, ring, 0, 0) ?? [180, 180, 180];
+  const R = raster;
+  // Mean colour of the most solid floor splats around a raster cell (blur), or null with no data.
+  // The solid splats are the ones you see; the mean of all floor splats came out too dark.
+  const P = srcPacked;
+  const around = (c: number, r: number): [number, number, number] | null => {
+    let a = 0, g = 0, b = 0, k = 0;
+    for (let rr = r - T.blur; rr <= r + T.blur; rr++) {
+      for (let cc = c - T.blur; cc <= c + T.blur; cc++) {
+        if (cc < 0 || rr < 0 || cc >= R.w || rr >= R.h) continue;
+        const i = R.best[rr * R.w + cc];
+        if (i < 0) continue;
+        const w0 = P[i * 4];
+        a += w0 & 0xff; g += (w0 >>> 8) & 0xff; b += (w0 >>> 16) & 0xff; k++;
+      }
+    }
+    return k ? [a / k, g / k, b / k] : null;
+  };
+  // The floor just outside each side of the hole, along that side (null where nothing was seen)
+  const side = (x: number, z: number): [number, number, number] | null =>
+    around(Math.floor((x - R.x0) / R.res), Math.floor((z - R.z0) / R.res));
+  const d = (T.blur + 1) * R.res;
+  const lumOf = (c: [number, number, number]) => c[0] + c[1] + c[2];
+  let j = 0;
+  for (let iz = 0; iz < nz; iz++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const x = hole.minX + (ix + 0.5) * sx, z = hole.minZ + (iz + 0.5) * sz;
+      // Blend the four sides by closeness, so the made floor meets the real floor on every side
+      // without a seam. A side much darker than the others (a wall base, a shadowed corner) is left out.
+      const cand: [[number, number, number] | null, number][] = [
+        [side(hole.minX - d, z), x - hole.minX],
+        [side(hole.maxX + d, z), hole.maxX - x],
+        [side(x, hole.minZ - d), z - hole.minZ],
+        [side(x, hole.maxZ + d), hole.maxZ - z],
+      ];
+      const seen = cand.filter((q): q is [[number, number, number], number] => q[0] !== null);
+      const top = seen.length ? Math.max(...seen.map(q => lumOf(q[0]))) : 0;
+      let a = 0, g = 0, b = 0, wsum = 0;
+      for (const [col, dist] of seen) {
+        if (lumOf(col) < 0.88 * top) continue;
+        const wgt = 1 / (dist + 0.05) ** 2;
+        a += col[0] * wgt; g += col[1] * wgt; b += col[2] * wgt; wsum += wgt;
+      }
+      const col: [number, number, number] = wsum ? [a / wsum, g / wsum, b / wsum] : fallback;
+      set(packed, j++, x, T.y, z, T.sizeM, T.thickM, T.sizeM, 0, 0, 0, 1, 1, Math.min(1, col[0] / 255), Math.min(1, col[1] / 255), Math.min(1, col[2] / 255));
     }
   }
-  return lists.map(l => Uint32Array.from(l));
+  return { packed, count };
 }
