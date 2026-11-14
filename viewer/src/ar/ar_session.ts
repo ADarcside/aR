@@ -14,6 +14,7 @@
 import type { ArScene } from './ar_scene.js';
 import { classifySupport, type SupportResult } from './ar_state.js';
 import { isFloorFacing, upDot } from './floor.js';
+import type { Vec3 } from './align.js';
 
 /** What the session reports each camera frame */
 export interface ArFrameInfo {
@@ -30,6 +31,31 @@ export interface ArFrameInfo {
   /** Debug: hit test results this frame, and the tilt of the nearest one from facing up (degrees) */
   hitCount: number;
   firstTiltDeg: number | null;
+  /** The floor point at the screen centre (AR space, m), or null; same point as floorMatrix */
+  floorPoint: Vec3 | null;
+  /** Phone position in AR space (m), or null while tracking is lost */
+  camera: Vec3 | null;
+}
+
+/** A WebXR anchor whose position is refreshed every camera frame */
+export interface TrackedAnchor {
+  /** Latest position in AR space (m) */
+  readonly pos: Vec3;
+  /** False in frames where the phone cannot place the anchor */
+  readonly valid: boolean;
+}
+
+interface AnchorSlot {
+  anchor: XRAnchor;
+  pos: Vec3;
+  valid: boolean;
+}
+
+export interface ArSessionHandlers {
+  onFrame(info: ArFrameInfo): void;
+  onEnd(): void;
+  /** A tap on the camera view (not on an overlay button) */
+  onSelect(): void;
 }
 
 export async function checkArSupport(): Promise<SupportResult> {
@@ -58,14 +84,20 @@ export class ArSession {
     anyMatrix: null,
     hitCount: 0,
     firstTiltDeg: null,
+    floorPoint: null,
+    camera: null,
   };
   private readonly floorMatrix = new Float32Array(16);
   private readonly anyMatrix = new Float32Array(16);
+  private readonly floorPoint: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly cameraPos: Vec3 = { x: 0, y: 0, z: 0 };
+  /** Anchor requests waiting for the next frame with a floor hit (hit results only work in their frame) */
+  private anchorWaiters: Array<(a: XRAnchor | null) => void> = [];
+  private anchors: AnchorSlot[] = [];
 
   constructor(
     private readonly view: ArScene,
-    private readonly onFrame: (info: ArFrameInfo) => void,
-    private readonly onEnd: () => void
+    private readonly handlers: ArSessionHandlers
   ) {}
 
   get running(): boolean {
@@ -92,6 +124,7 @@ export class ArSession {
     });
     this.session = session;
     session.addEventListener('end', this.handleEnd);
+    session.addEventListener('select', this.handleSelect);
     try {
       const renderer = this.view.renderer;
       renderer.xr.setReferenceSpaceType('local');
@@ -121,6 +154,36 @@ export class ArSession {
     }
   }
 
+  /**
+   * Creates a WebXR anchor at the floor point under the ring in the next camera frame. Resolves
+   * null when the phone has no anchors feature, no floor is under the ring, or creation fails;
+   * alignment then stays fixed from the taps.
+   */
+  anchorAtRing(): Promise<TrackedAnchor | null> {
+    if (!this.hasAnchors) return Promise.resolve(null);
+    return new Promise<XRAnchor | null>(resolve => this.anchorWaiters.push(resolve)).then(anchor => {
+      if (!anchor || !this.session) {
+        anchor?.delete();
+        return null;
+      }
+      const slot: AnchorSlot = { anchor, pos: { x: 0, y: 0, z: 0 }, valid: false };
+      this.anchors.push(slot);
+      return slot;
+    });
+  }
+
+  /** Forgets every anchor (Redo, Re-align, session end). */
+  clearAnchors(): void {
+    for (const a of this.anchors) {
+      try {
+        a.anchor.delete();
+      } catch {
+        // Already gone with the session
+      }
+    }
+    this.anchors = [];
+  }
+
   private readonly frame = (time: number, frame?: XRFrame): void => {
     // Only camera frames count; a page-rate call (no XRFrame) would report "no tracking"
     if (!frame) return;
@@ -132,9 +195,19 @@ export class ArSession {
     info.anyMatrix = null;
     info.hitCount = 0;
     info.firstTiltDeg = null;
+    info.floorPoint = null;
+    info.camera = null;
+    let floorHit: XRHitTestResult | null = null;
     if (this.refSpace) {
       const viewerPose = frame.getViewerPose(this.refSpace);
       info.tracking = Boolean(viewerPose);
+      if (viewerPose) {
+        const c = viewerPose.transform.position;
+        this.cameraPos.x = c.x;
+        this.cameraPos.y = c.y;
+        this.cameraPos.z = c.z;
+        info.camera = this.cameraPos;
+      }
       const hits = this.hitSource ? frame.getHitTestResults(this.hitSource) : [];
       info.hitCount = hits.length;
       for (const hit of hits) {
@@ -150,18 +223,47 @@ export class ArSession {
         if (!isFloorFacing(o.x, o.y, o.z, o.w)) continue;
         this.floorMatrix.set(pose.transform.matrix);
         info.floorMatrix = this.floorMatrix;
+        const fp = pose.transform.position;
+        this.floorPoint.x = fp.x;
+        this.floorPoint.y = fp.y;
+        this.floorPoint.z = fp.z;
+        info.floorPoint = this.floorPoint;
+        floorHit = hit;
         if (viewerPose) info.heightAboveFloorM = viewerPose.transform.position.y - pose.transform.position.y;
         break;
       }
+      for (const a of this.anchors) {
+        const pose = frame.getPose(a.anchor.anchorSpace, this.refSpace);
+        a.valid = Boolean(pose);
+        if (pose) {
+          a.pos.x = pose.transform.position.x;
+          a.pos.y = pose.transform.position.y;
+          a.pos.z = pose.transform.position.z;
+        }
+      }
     }
-    this.onFrame(info);
+    if (this.anchorWaiters.length > 0) {
+      const waiters = this.anchorWaiters;
+      this.anchorWaiters = [];
+      const create = floorHit?.createAnchor?.bind(floorHit);
+      const pending = create ? create() : undefined;
+      for (const w of waiters) {
+        if (!pending) w(null);
+        else pending.then(w, () => w(null));
+      }
+    }
+    this.handlers.onFrame(info);
     this.view.render();
   };
 
   private readonly handleEnd = (): void => {
     const s = this.session;
     s?.removeEventListener('end', this.handleEnd);
+    s?.removeEventListener('select', this.handleSelect);
     this.view.renderer.setAnimationLoop(null);
+    for (const w of this.anchorWaiters) w(null);
+    this.anchorWaiters = [];
+    this.anchors = [];
     try {
       this.hitSource?.cancel();
     } catch {
@@ -170,6 +272,10 @@ export class ArSession {
     this.hitSource = null;
     this.refSpace = null;
     this.session = null;
-    this.onEnd();
+    this.handlers.onEnd();
+  };
+
+  private readonly handleSelect = (): void => {
+    this.handlers.onSelect();
   };
 }

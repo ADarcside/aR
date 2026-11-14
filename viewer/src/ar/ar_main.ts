@@ -3,16 +3,23 @@
  * (manifest and places; never the 3D room model), and wires the state machine, the overlay and
  * the WebXR session together.
  *
- * Phase 1 (skeleton): support check, Start AR, floor ring, Exit. After the floor is found the page
- * stops at "align A" and says that two-tap alignment comes in the next update.
+ * Phase 1: support check, Start AR, floor ring, Exit.
+ * Phase 2: two taps on the floor marks (tape crosses), distance and height checks, preview pins,
+ * Flip, Redo, and WebXR anchors to keep the alignment locked. After "Yes" the page shows the pins
+ * and says route guidance comes in the next update.
+ *
+ * Link switches: ?scene=<id>  ?to=<place>  ?marks=ax,az,bx,bz (test marks)  ?pois=<url> (test
+ * tags, no hash check)  ?debug=1 (tracking line).
  */
 
 import { ArMachine, IN_SESSION, type ArState, type SupportResult } from './ar_state.js';
-import { ArHud, type HudView } from './ar_hud.js';
-import { ArScene } from './ar_scene.js';
-import { ArSession, checkArSupport, type ArFrameInfo } from './ar_session.js';
+import { ArHud, type HudAction, type HudView } from './ar_hud.js';
+import { ArScene, type PinSpec } from './ar_scene.js';
+import { ArSession, checkArSupport, type ArFrameInfo, type TrackedAnchor } from './ar_session.js';
 import { FloorWatch } from './floor.js';
 import { arTarget, viewerUrlFromAr } from './links.js';
+import { findMarkPairs, marksFromParam, visiblePlaces, type MarkPair } from './marks.js';
+import { TapSampler, checkTaps, solveAlignment, type Alignment, type Vec3 } from './align.js';
 import { loadLang, phrase, saveLang, type Lang, type PhraseKey } from './phrases.js';
 import { fetchAndValidateManifest, fetchAssetWithVerification, parseSceneParam } from '../loader/manifest.js';
 import { validatePoiSet } from '../nav/pois.js';
@@ -23,10 +30,17 @@ import type { POI } from '../contracts/types.js';
 type SceneInfo =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'ok'; name: string; pois: POI[]; target: POI | null };
+  | { status: 'ok'; name: string; pois: POI[]; places: POI[]; target: POI | null };
 
-/** How often the live height line is refreshed in the camera view (ms) */
+type Phrase = { key: PhraseKey; vars?: Record<string, string | number> };
+
+/** How often the live line in the camera view is refreshed (ms) */
 const DETAIL_EVERY_MS = 250;
+/** How long a tap message ("hold still") stays before the live line returns (ms) */
+const TAP_MESSAGE_MS = 2500;
+/** Preview pins: places within this distance of the marks, nearest first, at most PIN_MAX */
+const PIN_RADIUS_M = 12;
+const PIN_MAX = 12;
 
 const UNSUPPORTED_DETAIL: Record<Exclude<SupportResult, 'ok'>, PhraseKey> = {
   insecure: 'unsupportedInsecure',
@@ -34,29 +48,62 @@ const UNSUPPORTED_DETAIL: Record<Exclude<SupportResult, 'ok'>, PhraseKey> = {
   'no-ar': 'unsupportedNoAr',
 };
 
+/** One tapped mark: the averaged tap point, and (when granted) an anchor that follows ARCore's map */
+interface TapRecord {
+  point: Vec3;
+  anchor: TrackedAnchor | null;
+  /** tap point minus anchor position, fixed on the first frame the anchor is placed */
+  offset: Vec3 | null;
+}
+
+function copy(p: Vec3): Vec3 {
+  return { x: p.x, y: p.y, z: p.z };
+}
+
 function bootstrap(): void {
   const host = document.getElementById('ar-hud');
   if (!host) throw new Error('#ar-hud not found');
 
+  const params = new URLSearchParams(window.location.search);
   const sceneId = parseSceneParam() || (import.meta.env.VITE_DEFAULT_SCENE as string) || 'dev';
   const baseUrl = (import.meta.env.VITE_PUBLIC_BASE_URL as string) || '';
   const targetRef = arTarget(window.location.href);
   const backUrl = viewerUrlFromAr(window.location.href);
+  const testMarks = marksFromParam(params.get('marks'));
+  const devPoisUrl = params.get('pois');
+  const debug = params.get('debug') === '1';
 
   let lang: Lang = loadLang();
   let support: SupportResult = 'ok';
   let scene: SceneInfo = { status: 'loading' };
   /** Why Start AR failed, kept as a phrase so it follows the language switch */
-  let startError: { key: PhraseKey; vars?: Record<string, string | number> } | null = null;
+  let startError: Phrase | null = null;
   let closedNote = false;
   let busy = false;
   let view: ArScene | null = null;
   let session: ArSession | null = null;
   const floor = new FloorWatch();
+  const sampler = new TapSampler();
   let lastDetailAt = -Infinity;
+  let lastFrameTime = 0;
+  let lastFloor: Vec3 | null = null;
+  const steady: Vec3 = { x: 0, y: 0, z: 0 };
+
+  // Alignment
+  let pair: MarkPair | null = null;
+  let tapA: TapRecord | null = null;
+  let tapB: TapRecord | null = null;
+  let flipped = false;
+  const alignment: Alignment = { theta: 0, t: { x: 0, y: 0, z: 0 } };
+  /** Why the last B tap was rejected, shown on the next "align A" screen */
+  let alignError: Phrase | null = null;
+  let tapMessage: { text: Phrase; until: number } | null = null;
+  const pa: Vec3 = { x: 0, y: 0, z: 0 };
+  const pb: Vec3 = { x: 0, y: 0, z: 0 };
 
   const machine = new ArMachine();
   const t = (key: PhraseKey, vars?: Record<string, string | number>) => phrase(lang, key, vars);
+  const tp = (p: Phrase) => t(p.key, p.vars);
   const langLabel = () => t('langSwitch');
 
   const hud = new ArHud(host, {
@@ -68,26 +115,66 @@ function bootstrap(): void {
       saveLang(lang);
       render();
     },
+    onAction: id => onAction(id),
   });
+
+  /** The mark pair to align on, or the phrase that says why there is none */
+  function markStatus(): { pair: MarkPair } | { problem: Phrase } {
+    if (testMarks) return { pair: testMarks };
+    if (scene.status === 'loading') return { problem: { key: 'checking' } };
+    if (scene.status === 'failed') return { problem: { key: 'noRoomData' } };
+    const found = findMarkPairs(scene.pois);
+    if (found.pairs.length > 0) return { pair: found.pairs[0] };
+    if (found.problems.length > 0) return { problem: { key: 'marksProblem', vars: { problem: found.problems[0] } } };
+    return { problem: { key: 'noMarks' } };
+  }
+
+  /** Puts the marks and nearby place pins into the scene (shown once aligned). */
+  function preparePair(): void {
+    const status = markStatus();
+    pair = 'pair' in status ? status.pair : null;
+    if (!pair || !view) return;
+    view.setMarks(pair.a, pair.b, pair.labelA, pair.labelB);
+    const mx = (pair.a.x + pair.b.x) / 2;
+    const mz = (pair.a.z + pair.b.z) / 2;
+    const places = scene.status === 'ok' ? scene.places : [];
+    const pins: PinSpec[] = places
+      .map(p => ({ name: p.name, x: p.position.x, z: p.position.z, d: Math.hypot(p.position.x - mx, p.position.z - mz) }))
+      .filter(p => p.d <= PIN_RADIUS_M)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, PIN_MAX);
+    view.setPins(pins);
+  }
+
+  function resetAlignment(): void {
+    tapA = null;
+    tapB = null;
+    flipped = false;
+    sampler.reset();
+    session?.clearAnchors();
+    view?.clearTapDots();
+    view?.setAlignment(null);
+  }
 
   function readyView(): HudView {
     const lines: string[] = [];
     let title = t('readyTitleNone');
     if (scene.status === 'ok') {
-      lines.push(t('sceneLoaded', { scene: scene.name, n: scene.pois.length }));
+      lines.push(t('sceneLoaded', { scene: scene.name, n: scene.places.length }));
       if (scene.target) title = t('readyTitleTo', { place: scene.target.name });
       else if (targetRef) lines.push(t('placeNotFound'));
       else lines.push(t('readyNoPlace'));
     } else if (scene.status === 'failed') {
       lines.push(t('sceneMissing'));
     }
+    if (testMarks) lines.push(t('usingTestMarks'));
     if (closedNote && !startError) lines.push(t('arClosed'));
     return {
       kind: 'ready',
       kicker: 'Namma Space AR',
       title,
       lines,
-      error: startError ? t(startError.key, startError.vars) : null,
+      error: startError ? tp(startError) : null,
       start: busy ? t('starting') : t('startAr'),
       busy,
       safety: t('safety'),
@@ -97,15 +184,36 @@ function bootstrap(): void {
   }
 
   function sessionView(state: ArState): HudView {
-    const found = state !== 'find-floor';
-    return {
-      kind: 'session',
-      message: found ? t('floorFound') : t('findFloor'),
-      detail: '',
-      note: found ? t('phase1Note') : '',
-      exit: t('exit'),
-      lang: langLabel(),
-    };
+    let message = '';
+    let note = '';
+    let actions: HudAction[] = [];
+    if (state === 'find-floor') {
+      message = t('findFloor');
+    } else if (state === 'align-a') {
+      const status = markStatus();
+      if ('problem' in status) {
+        message = tp(status.problem);
+      } else {
+        message = t('alignA', { mark: status.pair.labelA });
+        note = alignError ? tp(alignError) : testMarks ? t('usingTestMarks') : t('alignHint');
+      }
+    } else if (state === 'align-b') {
+      message = t('alignB', { mark: pair?.labelB ?? '' });
+      note = t('alignHint');
+    } else if (state === 'confirm') {
+      message = t('confirmQ');
+      note = t('confirmHint');
+      actions = [
+        { id: 'yes', label: t('yes') },
+        { id: 'flip', label: t('flip') },
+        { id: 'redo', label: t('redo') },
+      ];
+    } else {
+      message = t('aligned');
+      note = t('phase2Note');
+      actions = [{ id: 'redo', label: t('redo') }];
+    }
+    return { kind: 'session', message, detail: '', note, actions, exit: t('exit'), lang: langLabel() };
   }
 
   function render(): void {
@@ -126,30 +234,146 @@ function bootstrap(): void {
     else hud.render(sessionView(state));
   }
 
-  machine.onChange(() => render());
+  machine.onChange((state, prev) => {
+    if (state === 'align-a' && prev === 'find-floor') preparePair();
+    if (state === 'align-a') sampler.reset();
+    render();
+  });
+
+  /** Where a tapped mark is now: the anchor's position plus the tap offset, else the tap itself. */
+  function currentPoint(rec: TapRecord, out: Vec3): Vec3 {
+    const a = rec.anchor;
+    if (a && a.valid) {
+      if (!rec.offset) rec.offset = { x: rec.point.x - a.pos.x, y: rec.point.y - a.pos.y, z: rec.point.z - a.pos.z };
+      out.x = a.pos.x + rec.offset.x;
+      out.y = a.pos.y + rec.offset.y;
+      out.z = a.pos.z + rec.offset.z;
+      return out;
+    }
+    out.x = rec.point.x;
+    out.y = rec.point.y;
+    out.z = rec.point.z;
+    return out;
+  }
+
+  /** Recomputes the alignment from the two marks (anchored when possible) and applies it. */
+  function applyAlignment(): void {
+    if (!pair || !tapA || !tapB || !view) return;
+    currentPoint(tapA, pa);
+    currentPoint(tapB, pb);
+    if (flipped) solveAlignment(pair.a, pair.b, pb, pa, alignment);
+    else solveAlignment(pair.a, pair.b, pa, pb, alignment);
+    view.setAlignment(alignment);
+  }
+
+  function recordTap(point: Vec3): TapRecord {
+    const rec: TapRecord = { point: copy(point), anchor: null, offset: null };
+    view?.addTapDot(point);
+    void session?.anchorAtRing().then(anchor => {
+      // Still the same tap (no Redo meanwhile)?
+      if (anchor && (tapA === rec || tapB === rec)) rec.anchor = anchor;
+    });
+    return rec;
+  }
+
+  const onSelect = (): void => {
+    const state = machine.state;
+    if (state !== 'align-a' && state !== 'align-b') return;
+    if (!pair) return;
+    const point = sampler.steadyPoint(lastFrameTime, steady);
+    if (!point) {
+      tapMessage = { text: { key: lastFloor ? 'holdStill' : 'noFloorUnderRing' }, until: lastFrameTime + TAP_MESSAGE_MS };
+      lastDetailAt = -Infinity;
+      return;
+    }
+    tapMessage = null;
+    if (state === 'align-a') {
+      alignError = null;
+      session?.clearAnchors();
+      view?.clearTapDots();
+      tapB = null;
+      tapA = recordTap(point);
+      machine.send('tap-a');
+      return;
+    }
+    if (!tapA) return;
+    const check = checkTaps(pair.a, pair.b, tapA.point, point);
+    if (!check.ok) {
+      alignError =
+        check.reason === 'distance'
+          ? {
+              key: 'badDistance',
+              vars: { got: check.tappedM.toFixed(2), want: check.expectedM.toFixed(2), mark: pair.labelA },
+            }
+          : { key: 'badHeight', vars: { cm: Math.round(check.heightDiffM * 100), mark: pair.labelA } };
+      resetAlignment();
+      machine.send('tap-b-bad');
+      return;
+    }
+    tapB = recordTap(point);
+    flipped = false;
+    applyAlignment();
+    machine.send('tap-b-ok');
+  };
+
+  function onAction(id: string): void {
+    const state = machine.state;
+    if (id === 'yes' && state === 'confirm') {
+      machine.send('confirm-yes');
+    } else if (id === 'flip' && state === 'confirm') {
+      flipped = !flipped;
+      applyAlignment();
+    } else if (id === 'redo' && (state === 'confirm' || state === 'navigate')) {
+      alignError = null;
+      resetAlignment();
+      machine.send(state === 'confirm' ? 'redo' : 'realign');
+    }
+  }
+
+  function liveLine(info: ArFrameInfo): string {
+    const state = machine.state;
+    const parts: string[] = [];
+    if (tapMessage && info.time < tapMessage.until) parts.push(tp(tapMessage.text));
+    else if (state === 'align-b' && pair && tapA && info.floorPoint) {
+      const d = Math.hypot(info.floorPoint.x - tapA.point.x, info.floorPoint.z - tapA.point.z);
+      parts.push(t('liveDistance', { d: d.toFixed(2), mark: pair.labelA, e: pair.distanceM.toFixed(2) }));
+    } else if (state === 'navigate') {
+      parts.push(t(session?.hasAnchors ? 'anchorsOn' : 'anchorsOff'));
+    }
+    if (debug) {
+      const h = info.heightAboveFloorM;
+      const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
+      parts.push(`track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}${h !== null ? ` · h ${h.toFixed(2)} m` : ''}`);
+    }
+    return parts.join('\n');
+  }
 
   const onFrame = (info: ArFrameInfo): void => {
     const state = machine.state;
+    lastFrameTime = info.time;
+    lastFloor = info.floorPoint;
     if (state === 'find-floor') {
       // White ring on any surface while searching, so aiming shows something; only floor counts
       view?.setRing(info.floorMatrix ?? info.anyMatrix, false);
       if (floor.update(info.time, info.floorMatrix !== null)) machine.send('floor-steady');
+    } else if (state === 'align-a' || state === 'align-b') {
+      sampler.push(info.time, info.floorPoint);
+      // Gold once the ring has been still long enough for a tap to count
+      view?.setRing(info.floorMatrix, sampler.steadyPoint(info.time, steady) !== null);
     } else if (IN_SESSION.has(state)) {
-      view?.setRing(info.floorMatrix, true);
+      view?.setRing(null, false);
+      // Anchors follow ARCore's improving map, so the alignment is refreshed every frame
+      applyAlignment();
     }
     if (info.time - lastDetailAt >= DETAIL_EVERY_MS) {
       lastDetailAt = info.time;
-      const h = info.heightAboveFloorM;
-      const height = h !== null && h > 0 ? t('heightAbove', { m: h.toFixed(2) }) : '';
-      // Phase 1 test line: tracking, surfaces found, tilt of the nearest one (0 = flat floor)
-      const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
-      const debug = `track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}`;
-      hud.setDetail(height ? `${height}\n${debug}` : debug);
+      hud.setDetail(liveLine(info));
     }
   };
 
   const onEnd = (): void => {
     floor.reset();
+    resetAlignment();
     view?.setRing(null, false);
     if (IN_SESSION.has(machine.state)) {
       closedNote = true;
@@ -161,10 +385,11 @@ function bootstrap(): void {
   async function startAr(): Promise<void> {
     if (busy || machine.state !== 'ready') return;
     view ??= new ArScene();
-    session ??= new ArSession(view, onFrame, onEnd);
+    session ??= new ArSession(view, { onFrame, onEnd, onSelect });
     busy = true;
     startError = null;
     closedNote = false;
+    alignError = null;
     // No render before start(): the session request must run inside the tap, before any await
     const pending = session.start(hud.root);
     render();
@@ -189,25 +414,41 @@ function bootstrap(): void {
     window.location.assign(backUrl);
   }
 
+  async function loadPoiSet(): Promise<POI[]> {
+    let data: unknown;
+    if (devPoisUrl) {
+      // Test switch, like the viewer's ?pois=: tags straight from a URL, no hash check
+      const res = await fetch(devPoisUrl, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${devPoisUrl}`);
+      data = (await res.json()) as unknown;
+    } else {
+      const manifest = await fetchAndValidateManifest(sceneId, baseUrl);
+      const poisId = manifest.assets.pois;
+      if (!poisId || !manifest.asset_table[poisId]) return [];
+      const buf = await fetchAssetWithVerification(manifest.asset_table[poisId]);
+      data = JSON.parse(new TextDecoder().decode(buf)) as unknown;
+    }
+    const errs = validatePoiSet(data);
+    if (errs.length > 0) throw new Error(`Invalid pois.json: ${errs.join('; ')}`);
+    return (data as { pois: POI[] }).pois;
+  }
+
   // Scene files and the support check run side by side; neither blocks the other
   void (async () => {
     try {
-      const manifest = await fetchAndValidateManifest(sceneId, baseUrl);
-      let pois: POI[] = [];
-      const poisId = manifest.assets.pois;
-      if (poisId && manifest.asset_table[poisId]) {
-        const buf = await fetchAssetWithVerification(manifest.asset_table[poisId]);
-        const data = JSON.parse(new TextDecoder().decode(buf)) as unknown;
-        const errs = validatePoiSet(data);
-        if (errs.length > 0) throw new Error(`Invalid pois.json: ${errs.join('; ')}`);
-        pois = (data as { pois: POI[] }).pois;
-      }
-      scene = { status: 'ok', name: manifest.scene_id, pois, target: resolvePoiRef(pois, targetRef) };
+      const pois = await loadPoiSet();
+      const places = visiblePlaces(pois);
+      scene = { status: 'ok', name: sceneId, pois, places, target: resolvePoiRef(places, targetRef) };
     } catch (err) {
       console.warn('[AR] Room data could not be loaded:', err);
       scene = { status: 'failed' };
     }
     if (machine.state === 'ready') render();
+    // Data arrived while already aligning: set up the marks now
+    if (machine.state === 'align-a' && !pair) {
+      preparePair();
+      render();
+    }
   })();
 
   render();

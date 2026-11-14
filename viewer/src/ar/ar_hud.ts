@@ -25,13 +25,28 @@ export type HudView =
       back: string;
       lang: string;
     }
-  | { kind: 'session'; message: string; detail: string; note: string; exit: string; lang: string };
+  | {
+      kind: 'session';
+      message: string;
+      detail: string;
+      note: string;
+      /** Extra buttons above the bar (Yes / Flip / Redo); the first one is the main action */
+      actions: HudAction[];
+      exit: string;
+      lang: string;
+    };
+
+export interface HudAction {
+  id: string;
+  label: string;
+}
 
 export interface HudHandlers {
   onStart(): void;
   onExit(): void;
   onBack(): void;
   onLang(): void;
+  onAction(id: string): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -107,10 +122,21 @@ export class ArHud {
         detail.hidden = !view.detail;
         top.append(detail);
         if (view.note) top.append(el('div', 'ar-note', view.note));
-        const bottom = el('div', 'ar-bottom');
+        const bottom = el('div', 'ar-bottom-wrap');
+        if (view.actions.length > 0) {
+          const acts = el('div', 'ar-actions');
+          view.actions.forEach((a, i) => {
+            const b = this.button(i === 0 ? 'ar-primary' : 'ar-secondary', a.label, () => this.handlers.onAction(a.id));
+            b.dataset.action = a.id;
+            acts.append(b);
+          });
+          bottom.append(acts);
+        }
+        const bar = el('div', 'ar-bottom');
         const exit = this.button('ar-exit', view.exit, this.handlers.onExit);
         exit.dataset.action = 'exit';
-        bottom.append(this.langButton(view.lang), exit);
+        bar.append(this.langButton(view.lang), exit);
+        bottom.append(bar);
         r.append(top, bottom);
         break;
       }

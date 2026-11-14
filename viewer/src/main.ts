@@ -28,6 +28,7 @@ import { validatePoiSet, PoiDraftStore, poiGoal } from './nav/pois.js';
 import { saveConfigFromEnv } from './nav/publish.js';
 import { shareUrl, resolvePoiRef } from './nav/share.js';
 import { activeRoute, arGuideLoader } from './nav/active_route.js';
+import { visiblePlaces } from './ar/marks.js';
 import type { TagUI } from './ui/tag_ui.js';
 import { loadFeelSettings, mountFeelSettings } from './ui/walk_feel_settings.js';
 import {
@@ -635,7 +636,8 @@ async function bootstrap() {
         else tagUI.setManifestPois(manifestPois, updatedAt);
       }
       if (!isTagMode || initialDraft === null) {
-        activePois = poiList;
+        // AR floor marks ("Mark 1A"...) are for the AR page only; tag mode still shows them to edit
+        activePois = isTagMode ? poiList : visiblePlaces(poiList);
         navUI.setPois(activePois);
         routeView.setPois(activePois);
         if (tagUI) {
