@@ -95,12 +95,14 @@ export class ArSession {
     try {
       const renderer = this.view.renderer;
       renderer.xr.setReferenceSpaceType('local');
+      // Set the loop before the session: three.js stops its page-rate loop on 'sessionstart', but
+      // setAnimationLoop() after it would start a second loop that runs without an XR frame
+      renderer.setAnimationLoop(this.frame);
       await renderer.xr.setSession(session);
       this.refSpace = renderer.xr.getReferenceSpace();
       const viewerSpace = await session.requestReferenceSpace('viewer');
       this.hitSource = (await session.requestHitTestSource?.({ space: viewerSpace })) ?? null;
       if (!this.hitSource) throw new Error('This phone did not give a floor hit test');
-      renderer.setAnimationLoop(this.frame);
     } catch (err) {
       // Half-started: close it so the page goes back to Ready cleanly
       void session.end().catch(() => undefined);
@@ -120,6 +122,8 @@ export class ArSession {
   }
 
   private readonly frame = (time: number, frame?: XRFrame): void => {
+    // Only camera frames count; a page-rate call (no XRFrame) would report "no tracking"
+    if (!frame) return;
     const info = this.info;
     info.time = time;
     info.floorMatrix = null;
@@ -128,7 +132,7 @@ export class ArSession {
     info.anyMatrix = null;
     info.hitCount = 0;
     info.firstTiltDeg = null;
-    if (frame && this.refSpace) {
+    if (this.refSpace) {
       const viewerPose = frame.getViewerPose(this.refSpace);
       info.tracking = Boolean(viewerPose);
       const hits = this.hitSource ? frame.getHitTestResults(this.hitSource) : [];
