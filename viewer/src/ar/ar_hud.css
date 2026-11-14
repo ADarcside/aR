@@ -119,6 +119,7 @@
   line-height: 1.35;
 }
 .ar-detail {
+  white-space: pre-line;
   margin-top: var(--ns-space-1);
   color: var(--ns-text-muted);
   font-size: var(--ns-fs-lg);

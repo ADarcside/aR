@@ -131,7 +131,8 @@ function bootstrap(): void {
   const onFrame = (info: ArFrameInfo): void => {
     const state = machine.state;
     if (state === 'find-floor') {
-      view?.setRing(info.floorMatrix, false);
+      // White ring on any surface while searching, so aiming shows something; only floor counts
+      view?.setRing(info.floorMatrix ?? info.anyMatrix, false);
       if (floor.update(info.time, info.floorMatrix !== null)) machine.send('floor-steady');
     } else if (IN_SESSION.has(state)) {
       view?.setRing(info.floorMatrix, true);
@@ -139,7 +140,11 @@ function bootstrap(): void {
     if (info.time - lastDetailAt >= DETAIL_EVERY_MS) {
       lastDetailAt = info.time;
       const h = info.heightAboveFloorM;
-      hud.setDetail(h !== null && h > 0 ? t('heightAbove', { m: h.toFixed(2) }) : '');
+      const height = h !== null && h > 0 ? t('heightAbove', { m: h.toFixed(2) }) : '';
+      // Phase 1 test line: tracking, surfaces found, tilt of the nearest one (0 = flat floor)
+      const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
+      const debug = `track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}`;
+      hud.setDetail(height ? `${height}\n${debug}` : debug);
     }
   };
 

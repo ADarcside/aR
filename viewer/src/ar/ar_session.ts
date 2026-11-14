@@ -13,7 +13,7 @@
 
 import type { ArScene } from './ar_scene.js';
 import { classifySupport, type SupportResult } from './ar_state.js';
-import { isFloorFacing } from './floor.js';
+import { isFloorFacing, upDot } from './floor.js';
 
 /** What the session reports each camera frame */
 export interface ArFrameInfo {
@@ -25,6 +25,11 @@ export interface ArFrameInfo {
   floorMatrix: Float32Array | null;
   /** Height of the phone above that floor point (m), or null */
   heightAboveFloorM: number | null;
+  /** Pose of the nearest surface of any kind at the screen centre, or null (aiming feedback) */
+  anyMatrix: Float32Array | null;
+  /** Debug: hit test results this frame, and the tilt of the nearest one from facing up (degrees) */
+  hitCount: number;
+  firstTiltDeg: number | null;
 }
 
 export async function checkArSupport(): Promise<SupportResult> {
@@ -45,8 +50,17 @@ export class ArSession {
   private session: XRSession | null = null;
   private hitSource: XRHitTestSource | null = null;
   private refSpace: XRReferenceSpace | null = null;
-  private readonly info: ArFrameInfo = { time: 0, tracking: false, floorMatrix: null, heightAboveFloorM: null };
+  private readonly info: ArFrameInfo = {
+    time: 0,
+    tracking: false,
+    floorMatrix: null,
+    heightAboveFloorM: null,
+    anyMatrix: null,
+    hitCount: 0,
+    firstTiltDeg: null,
+  };
   private readonly floorMatrix = new Float32Array(16);
+  private readonly anyMatrix = new Float32Array(16);
 
   constructor(
     private readonly view: ArScene,
@@ -111,14 +125,23 @@ export class ArSession {
     info.floorMatrix = null;
     info.heightAboveFloorM = null;
     info.tracking = false;
+    info.anyMatrix = null;
+    info.hitCount = 0;
+    info.firstTiltDeg = null;
     if (frame && this.refSpace) {
       const viewerPose = frame.getViewerPose(this.refSpace);
       info.tracking = Boolean(viewerPose);
       const hits = this.hitSource ? frame.getHitTestResults(this.hitSource) : [];
+      info.hitCount = hits.length;
       for (const hit of hits) {
         const pose = hit.getPose(this.refSpace);
         if (!pose) continue;
         const o = pose.transform.orientation;
+        if (!info.anyMatrix) {
+          this.anyMatrix.set(pose.transform.matrix);
+          info.anyMatrix = this.anyMatrix;
+          info.firstTiltDeg = (Math.acos(Math.max(-1, Math.min(1, upDot(o.x, o.y, o.z, o.w)))) * 180) / Math.PI;
+        }
         // Only surfaces facing up count (floor, not walls); the first such hit is the nearest
         if (!isFloorFacing(o.x, o.y, o.z, o.w)) continue;
         this.floorMatrix.set(pose.transform.matrix);
