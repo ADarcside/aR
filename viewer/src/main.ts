@@ -214,6 +214,8 @@ async function bootstrap() {
 
     let planner: NavPlanner | null = null;
     let loadedGrid: NavGrid | null = null;
+    // Rearrange (move furniture, visitor mode behind ?rearrange=1): loaded on demand once the grid is in
+    let rearrange: { update: () => void; refreshPois: () => void; setPaused: (on: boolean) => void } | null = null;
     let targetPoi: POI | null = null;
     /** Start of the route when it is another place ("From" picker or ?from=); null = from the walker */
     let routeFrom: POI | null = null;
@@ -393,6 +395,56 @@ async function bootstrap() {
         .catch(err => console.warn('[Viewer] AR guidance unavailable:', err));
     }
 
+    /** Rearrange: the private layout is applied to the grid, the tags, the minimap and the scene */
+    const startRearrange = async (gridData: NavGrid, gridHash: string) => {
+      try {
+        const [{ RearrangeController }, { RearrangeUI }, { movedCorners }] = await Promise.all([
+          import('./layout/rearrange.js'),
+          import('./ui/rearrange_ui.js'),
+          import('./layout/layout.js'),
+        ]);
+        let rrUI: InstanceType<typeof RearrangeUI> | null = null;
+        const rr = new RearrangeController({
+          sceneId: manifest.scene_id,
+          gridHash,
+          grid: gridData,
+          start: { x: manifest.start_pose.x, z: manifest.start_pose.z },
+          scene: renderer.scene,
+          getMesh: () => renderer.splatMesh,
+          worldFromSplat: manifest.transform.world_from_splat,
+          getPose: () => movementController?.pose ?? { x: manifest.start_pose.x, z: manifest.start_pose.z },
+          getPois: () => manifestPois,
+          applyGrid: g => {
+            gridProvider = new GridCollisionProvider(g);
+            planner = new NavPlanner(g);
+            if (activeMode === 'Grid') movementController?.setCollision(gridProvider);
+            if (targetPoi) planRoute(targetPoi, false);
+          },
+          applyPois: list => {
+            activePois = list;
+            navUI.setPois(activePois);
+            routeView.setPois(activePois);
+            if (targetPoi) targetPoi = activePois.find(p => p.poi_id === targetPoi!.poi_id) ?? targetPoi;
+          },
+          applyPlanMoves: (objects, moves, movedPois) => {
+            const byId = new Map(objects.map(o => [o.id, o]));
+            minimap?.setPlanMoves(new Map(moves.filter(m => byId.has(m.id)).map(m => [m.id, movedCorners(byId.get(m.id)!, m)])), movedPois);
+          },
+          toast: msg => rrUI?.toast(msg),
+          layoutOff: searchParams.get('layout') === 'off',
+        });
+        rrUI = new RearrangeUI(rr, {
+          getPose: () => movementController?.pose ?? { x: 0, z: 0, yaw: 0 },
+          onOpenChange: () => movementController?.clearKeys(),
+        });
+        rr.start();
+        rearrange = rr;
+        ui.addAction('rearrange-btn', 'rearrange', 'Rearrange', '', 'Move furniture around (only you see it)', () => rrUI?.toggle());
+      } catch (err) {
+        console.warn('[Viewer] Rearrange unavailable:', err);
+      }
+    };
+
     // If grid asset is defined in manifest, attempt to load it in background
     if (manifest.assets.grid && manifest.asset_table[manifest.assets.grid]) {
       const gridAsset = manifest.asset_table[manifest.assets.grid];
@@ -411,6 +463,7 @@ async function bootstrap() {
           activeMode = 'Grid';
           movementController?.setCollision(gridProvider);
           ui.setMode(activeMode);
+          if (searchParams.get('rearrange') === '1' && !isTagMode) void startRearrange(gridData, gridAsset.sha256);
         })
         .catch(err => {
           console.warn('[Viewer] Optional NavGrid could not be loaded:', err);
@@ -653,6 +706,7 @@ async function bootstrap() {
           tagUI.setPois(activePois);
         }
       }
+      rearrange?.refreshPois();
       openDeepLink();
     };
 
@@ -706,6 +760,7 @@ async function bootstrap() {
       import('./net/multiplayer.js')
         .then(mp => {
           const { STANCE_SLIDE, STANCE_CROUCH, FLAG_AIR, FLAG_CLIMB } = mp;
+          if (!embedded) rearrange?.setPaused(true);
           multiplayer = mp.startMultiplayer(
             {
               scene: renderer.scene,
@@ -726,7 +781,7 @@ async function bootstrap() {
               getRouteTargetId: () => targetPoi?.poi_id ?? null,
             },
             undefined,
-            embedded ? { embedded: true, onActiveChange: active => ui.setFriendsButtonVisible(!active) } : {}
+            embedded ? { embedded: true, onActiveChange: active => { ui.setFriendsButtonVisible(!active); rearrange?.setPaused(active); } } : {}
           );
           if (!multiplayer && embedded) {
             mpStarting = false;
@@ -1011,6 +1066,7 @@ async function bootstrap() {
       }
 
       multiplayer?.update(dt);
+      rearrange?.update();
 
       // Update route ribbon animation and POI label overlays
       routeView.update(camera, dt);

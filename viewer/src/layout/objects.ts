@@ -28,8 +28,12 @@ export interface MovableObject {
 export const OBJECT_TUNING = {
   /** Floor area above which a box does not move (m²) */
   maxAreaM2: 4,
-  /** A side whose outside strip is mostly wall is pulled in by this much (m), 0.05 to 0.10 */
-  wallInsetM: 0.075,
+  /**
+   * A side whose outside strip is mostly wall is pulled in by this much (m). The plan box already
+   * ends at the wall face (K-720: solid wall starts in the very next cell), so this only keeps wall
+   * splats out. 7.5 cm left a bunk's wall-side legs behind; 2 cm takes the whole bunk.
+   */
+  wallInsetM: 0.02,
   /** The lift starts this far above the floor, so the floor stays behind */
   floorM: 0.05,
   /** Going up, an empty gap this tall across the whole footprint ends the object */
