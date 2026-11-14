@@ -4,15 +4,78 @@
  * Keeps the scan's hide edit and the lifted copies in step with a layout. Only moved objects (and
  * the one being dragged) are lifted; one pass over the scan lifts all of them. The hide is a
  * hard-edged box edit attached to the scan only (mesh.edits), so it never touches the copies or a
- * fill. Copies carry the angle-dependent colour (the user's pick, method B). When the scan is
+ * fill. On sides against the outer wall it reaches to just in front of the wall surface, so a
+ * bunk's wall end goes too. Copies carry the angle-dependent colour (the user's pick, method B). When the scan is
  * swapped (Lite and HD), sync() notices and lifts again from the new scan.
  */
 
 import * as THREE from 'three';
 import { PackedSplats, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode, SplatMesh } from '@sparkjsdev/spark';
 import type { MovableObject } from './objects.js';
-import { selectSplats, buildCopy, type PackedSource } from './lift.js';
+import { selectSplats, buildCopy, fitReachToWalls, type FloorBox, type PackedSource } from './lift.js';
 import type { Move } from './regrid.js';
+import type { NavGrid } from '../contracts/types.js';
+import { floorRaster, planFloorFill, scaleColours, splatsInBoxes, FILL_TUNING, type FloorRaster, type FillPlan } from './fill.js';
+
+/** What the floor fill needs to know about the room */
+export interface FillContext {
+  grid: NavGrid;
+  /** 1 = inside the room (floor plan masks.floor) */
+  floor: Uint8Array;
+}
+
+export interface BuiltFill {
+  plan: FillPlan;
+  group: THREE.Group;
+  meshes: SplatMesh[];
+}
+
+/**
+ * Floor fills for the holes: copies of clean floor from the planned sources, shifted onto the
+ * hole piece by piece and colour-matched. Holes with no usable source get no fill (and keep their
+ * floor, so the floor is never hidden without something in its place).
+ */
+export function buildFloorFills(
+  src: PackedSource,
+  worldFromSplat: ArrayLike<number>,
+  meshMatrix: THREE.Matrix4,
+  ctx: FillContext,
+  raster: FloorRaster,
+  holes: FloorBox[],
+  avoid: FloorBox[]
+): (BuiltFill | null)[] {
+  const T = FILL_TUNING;
+  const plans = planFloorFill(ctx.grid, ctx.floor, raster, holes, avoid);
+  const boxes: FloorBox[] = [];
+  for (const p of plans) for (const t of p?.tiles ?? []) {
+    boxes.push({ minX: t.box.minX - t.dx, maxX: t.box.maxX - t.dx, minZ: t.box.minZ - t.dz, maxZ: t.box.maxZ - t.dz });
+  }
+  const lists = splatsInBoxes(src, worldFromSplat, boxes, T.floorLo, T.floorHi);
+  let k = 0;
+  return plans.map(plan => {
+    if (!plan) return null;
+    const group = new THREE.Group();
+    const meshes: SplatMesh[] = [];
+    for (const t of plan.tiles) {
+      const idx = lists[k++];
+      if (!idx.length) continue;
+      const data = buildCopy(src, idx, true);
+      scaleColours(data.packedArray, data.numSplats, plan.scale);
+      const mesh = new SplatMesh({
+        packedSplats: new PackedSplats({ packedArray: data.packedArray, numSplats: data.numSplats, extra: data.extra, splatEncoding: data.splatEncoding }),
+        editable: false,
+      });
+      meshMatrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
+      const piece = new THREE.Group();
+      piece.position.set(t.dx, 0, t.dz);
+      piece.add(mesh);
+      group.add(piece);
+      meshes.push(mesh);
+    }
+    group.updateMatrixWorld(true);
+    return meshes.length ? { plan, group, meshes } : null;
+  });
+}
 
 interface Lifted {
   obj: MovableObject;
@@ -25,12 +88,18 @@ export class LiftedFurniture {
   private _edit: SplatEdit | null = null;
   private _from: SplatMesh | null = null;
   private _key = '';
+  /** Reach boxes fitted to the walls of one scan (a Lite / HD swap fits again) */
+  private _fit = new Map<number, FloorBox>();
+  private _fitFrom: SplatMesh | null = null;
+  private _raster: FloorRaster | null = null;
+  private _fills: BuiltFill[] = [];
 
   constructor(
     private readonly _scene: THREE.Scene,
     private readonly _getMesh: () => SplatMesh | null,
     private readonly _worldFromSplat: ArrayLike<number>,
-    private readonly _objects: MovableObject[]
+    private readonly _objects: MovableObject[],
+    private readonly _fillCtx: FillContext | null = null
   ) {}
 
   /**
@@ -64,6 +133,11 @@ export class LiftedFurniture {
       l.mesh.dispose();
     }
     this._lifted.clear();
+    for (const f of this._fills) {
+      this._scene.remove(f.group);
+      for (const m of f.meshes) m.dispose();
+    }
+    this._fills = [];
     this._edit = null;
     this._from = null;
     this._key = '';
@@ -88,15 +162,39 @@ export class LiftedFurniture {
       extra: packed.extra,
       splatEncoding: packed.splatEncoding,
     };
-    const sel = selectSplats(src, this._worldFromSplat, chosen.map(o => ({ ...o.lift, y0: o.y0, y1: o.y1 })));
+    if (this._fitFrom !== mesh) {
+      this._fit.clear();
+      this._raster = null;
+      this._fitFrom = mesh;
+    }
+    const unfitted = chosen.filter(o => !this._fit.has(o.id));
+    if (unfitted.length) {
+      const boxes = fitReachToWalls(src, this._worldFromSplat, unfitted);
+      unfitted.forEach((o, k) => this._fit.set(o.id, boxes[k]));
+    }
+    const reach = chosen.map(o => this._fit.get(o.id)!);
+    const sel = selectSplats(src, this._worldFromSplat, chosen.map((o, b) => ({ ...reach[b], y0: o.y0, y1: o.y1 })));
     const edit = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY, softEdge: 0, sdfSmooth: 0 });
     const sdfs: SplatEditSdf[] = [];
     mesh.updateMatrixWorld();
     const meshMatrix = mesh.matrixWorld.clone();
+    // Floor fills first: where one exists, the hide reaches down through the floor as well
+    let fills: (BuiltFill | null)[] = chosen.map(() => null);
+    if (this._fillCtx) {
+      this._raster ??= floorRaster(src, this._worldFromSplat, this._fillCtx.grid);
+      const avoid = this._objects.map(o => this._fit.get(o.id) ?? o.reach);
+      fills = buildFloorFills(src, this._worldFromSplat, meshMatrix, this._fillCtx, this._raster, reach, avoid);
+      for (const f of fills) if (f) {
+        this._scene.add(f.group);
+        this._fills.push(f);
+      }
+    }
     chosen.forEach((o, b) => {
       const sdf = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0, color: new THREE.Color(1, 1, 1) });
-      sdf.position.set((o.lift.minX + o.lift.maxX) / 2, (o.y0 + o.y1) / 2, (o.lift.minZ + o.lift.maxZ) / 2);
-      sdf.scale.set((o.lift.maxX - o.lift.minX) / 2, (o.y1 - o.y0) / 2, (o.lift.maxZ - o.lift.minZ) / 2);
+      const R = reach[b];
+      const y0 = fills[b] ? FILL_TUNING.hideLo : o.y0;
+      sdf.position.set((R.minX + R.maxX) / 2, (y0 + o.y1) / 2, (R.minZ + R.maxZ) / 2);
+      sdf.scale.set((R.maxX - R.minX) / 2, (o.y1 - y0) / 2, (R.maxZ - R.minZ) / 2);
       sdf.updateMatrixWorld();
       sdfs.push(sdf);
 

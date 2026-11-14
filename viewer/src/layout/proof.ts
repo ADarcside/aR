@@ -12,8 +12,10 @@ import { PackedSplats, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaB
 import type { NavGrid } from '../contracts/types.js';
 import { buildFloorPlanWithMasks } from '../nav/floorplan.js';
 import { movableObjects, type MovableObject } from './objects.js';
-import { selectSplats, buildCopy, type PackedSource } from './lift.js';
+import { selectSplats, buildCopy, fitReachToWalls, type PackedSource } from './lift.js';
 import { patchGrid, unpackBits, type Move } from './regrid.js';
+import { buildFloorFills, type BuiltFill } from './lift_scene.js';
+import { floorRaster, FILL_TUNING } from './fill.js';
 
 export interface ProofDeps {
   scene: THREE.Scene;
@@ -37,6 +39,7 @@ export function mountRearrangeProof(deps: ProofDeps): void {
   let objects: MovableObject[] = [];
   const moves = new Map<number, Move>();
   let outlines: THREE.LineSegments[] = [];
+  let fills: BuiltFill[] = [];
 
   const clear = (): void => {
     const mesh = deps.getMesh();
@@ -46,6 +49,11 @@ export function mountRearrangeProof(deps: ProofDeps): void {
       l.mesh.dispose();
     }
     lifted = [];
+    for (const f of fills) {
+      deps.scene.remove(f.group);
+      for (const m of f.meshes) m.dispose();
+    }
+    fills = [];
     edit = null;
     moves.clear();
   };
@@ -59,7 +67,7 @@ export function mountRearrangeProof(deps: ProofDeps): void {
   };
 
   /** Lifts the given objects (default: every movable one). withSh = copy angle-dependent colour too */
-  const lift = (opts: { withSh?: boolean; ids?: number[] } = {}) => {
+  const lift = (opts: { withSh?: boolean; ids?: number[]; fill?: boolean } = {}) => {
     clear();
     const mesh = deps.getMesh();
     const grid = deps.getGrid();
@@ -76,7 +84,17 @@ export function mountRearrangeProof(deps: ProofDeps): void {
       extra: packed.extra,
       splatEncoding: packed.splatEncoding,
     };
-    const sel = selectSplats(src, deps.worldFromSplat, chosen.map(o => ({ ...o.lift, y0: o.y0, y1: o.y1 })));
+    const reach = fitReachToWalls(src, deps.worldFromSplat, chosen);
+    const sel = selectSplats(src, deps.worldFromSplat, chosen.map((o, b) => ({ ...reach[b], y0: o.y0, y1: o.y1 })));
+    mesh.updateMatrixWorld();
+    const built2 = opts.fill
+      ? buildFloorFills(src, deps.worldFromSplat, mesh.matrixWorld.clone(), { grid, floor: built.masks.floor }, floorRaster(src, deps.worldFromSplat, grid), reach, objects.map(o => o.reach))
+      : chosen.map(() => null);
+    for (const f of built2) if (f) {
+      deps.scene.add(f.group);
+      fills.push(f);
+      console.log('[Rearrange] fill', JSON.stringify({ tiles: f.plan.tiles, scale: f.plan.scale, clean: f.plan.clean }));
+    }
     const t1 = performance.now();
 
     // Hide: one edit on the scan only (never global, so copies and fill stay visible), hard edge
@@ -85,8 +103,10 @@ export function mountRearrangeProof(deps: ProofDeps): void {
     const meshMatrix = mesh.matrixWorld.clone();
     chosen.forEach((o, b) => {
       const sdf = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0, color: new THREE.Color(1, 1, 1) });
-      sdf.position.set((o.lift.minX + o.lift.maxX) / 2, (o.y0 + o.y1) / 2, (o.lift.minZ + o.lift.maxZ) / 2);
-      sdf.scale.set((o.lift.maxX - o.lift.minX) / 2, (o.y1 - o.y0) / 2, (o.lift.maxZ - o.lift.minZ) / 2);
+      const R = reach[b];
+      const y0 = built2[b] ? FILL_TUNING.hideLo : o.y0;
+      sdf.position.set((R.minX + R.maxX) / 2, (y0 + o.y1) / 2, (R.minZ + R.maxZ) / 2);
+      sdf.scale.set((R.maxX - R.minX) / 2, (o.y1 - y0) / 2, (R.maxZ - R.minZ) / 2);
       sdf.updateMatrixWorld();
       sdfs.push(sdf);
 
@@ -124,6 +144,7 @@ export function mountRearrangeProof(deps: ProofDeps): void {
       selectMs: Math.round(t1 - t0),
       buildMs: Math.round(t2 - t1),
       totalMs: Math.round(t2 - t0),
+      reach: chosen.map((o, b) => ({ id: o.id, ...reach[b] })),
       perObject: lifted.map(l => ({ id: l.obj.id, hidden: l.hidden, copied: l.copied })),
     };
   };

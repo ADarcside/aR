@@ -29,7 +29,28 @@ describe('movable objects on K-720', () => {
       expect(o.lift.minX).toBeGreaterThanOrEqual(o.box.minX);
       expect(o.lift.maxX).toBeLessThanOrEqual(o.box.maxX);
       expect(o.lift.maxX).toBeGreaterThan(o.lift.minX);
+      // The reach only grows past the lift, and never past the grid
+      expect(o.reach.minZ).toBeLessThanOrEqual(o.lift.minZ);
+      expect(o.reach.maxZ).toBeGreaterThanOrEqual(o.lift.maxZ);
+      expect(o.reach.minZ).toBeGreaterThan(grid.origin[1]);
     }
+  });
+
+  it("Bunk 1 reaches past the grid's wall band to the back wall; its open sides stay as lifted", () => {
+    const bunk = objects.find(o => o.id === 0)!;
+    expect(bunk.reach.minZ).toBeLessThan(bunk.lift.minZ - 0.15);
+    expect(bunk.reach.maxZ).toBe(bunk.lift.maxZ);
+    expect(bunk.reach.minX).toBe(bunk.lift.minX);
+  });
+
+  it('a moved bunk blocks the walk where its wall end now stands', () => {
+    const bunk = objects.find(o => o.id === 0)!;
+    const r = patchGrid(grid, objects, [{ id: 0, dx: 0, dz: 0.6, turnDeg: 0 }]);
+    const cell = grid.cell_m, [ox, oz] = grid.origin;
+    // A point of the wall end (between the reach and the lift), after the move
+    const x = (bunk.lift.minX + bunk.lift.maxX) / 2, z = (bunk.reach.minZ + bunk.lift.minZ) / 2 + 0.6;
+    const i = Math.floor((z - oz) / cell) * grid.width + Math.floor((x - ox) / cell);
+    expect(r.newFootprint[i]).toBe(1);
   });
 });
 

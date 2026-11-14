@@ -72,7 +72,7 @@ export class RearrangeController {
     this._ctx = { grid: _host.grid, floor: built.masks.floor, objects: this.objects };
     const saved = _host.layoutOff ? [] : normalizeMoves(loadMoves(_host.sceneId, _host.gridHash), this.objects);
     this._history = new LayoutHistory(saved);
-    this._lift = new LiftedFurniture(_host.scene, _host.getMesh, _host.worldFromSplat, this.objects);
+    this._lift = new LiftedFurniture(_host.scene, _host.getMesh, _host.worldFromSplat, this.objects, { grid: _host.grid, floor: built.masks.floor });
     this._follow = followers(this.objects, _host.getPois());
   }
 

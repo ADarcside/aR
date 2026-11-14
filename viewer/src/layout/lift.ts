@@ -36,7 +36,7 @@ export const LIFT_TUNING = {
 
 let HALF: Float32Array | null = null;
 /** float16 bits to float, as a table (65536 entries) */
-function halfTable(): Float32Array {
+export function halfTable(): Float32Array {
   if (HALF) return HALF;
   const t = new Float32Array(65536);
   for (let u = 0; u < 65536; u++) {
@@ -148,4 +148,100 @@ export function buildCopy(src: PackedSource, indices: Uint32Array, withSh: boole
     }
   }
   return { packedArray: packed, numSplats: k, extra, splatEncoding: { ...src.splatEncoding } };
+}
+
+/** A box on the floor (world metres) */
+export interface FloorBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export const WALL_FIT = {
+  /** Histogram step along the side's axis (m) */
+  binM: 0.01,
+  /** Look this far past the grid's reach for the wall surface (m) */
+  beyondM: 0.15,
+  /** The wall strip is this much wider than the box on both ends, so the wall shows plainly (m) */
+  sideM: 0.3,
+  /** Heights looked at (m): above floor clutter, below the ceiling */
+  yLo: 0.3,
+  yHi: 2.4,
+  /** A splat counts when its opacity is at least this */
+  minAlpha: 0.25,
+  /** The wall bin must hold at least this many times the median bin, and this many splats */
+  peakOverMedian: 3,
+  minPeak: 30,
+  /** The wall's front is where the count falls under this share of the peak */
+  frontShare: 0.5,
+  /** Stop this far in front of the wall's front (m) */
+  gapM: 0.02,
+};
+
+/**
+ * Narrows each object's reach on its outer-wall sides to just in front of the wall surface, found
+ * as the densest thin layer of splats past the box face. A side where no clear wall shows keeps
+ * the grid's guess. Returns new boxes; the inputs are not changed.
+ */
+export function fitReachToWalls(
+  src: PackedSource,
+  m: ArrayLike<number>,
+  items: { lift: FloorBox; reach: FloorBox; y0: number; y1: number }[]
+): FloorBox[] {
+  const T = WALL_FIT;
+  type Side = 'minX' | 'maxX' | 'minZ' | 'maxZ';
+  interface Job { k: number; side: Side; face: number; dir: number; alongX: boolean; lat0: number; lat1: number; y0: number; y1: number; bins: Uint32Array }
+  const jobs: Job[] = [];
+  items.forEach((it, k) => {
+    for (const side of ['minX', 'maxX', 'minZ', 'maxZ'] as Side[]) {
+      if (it.reach[side] === it.lift[side]) continue;
+      const dir = side.startsWith('min') ? -1 : 1;
+      const alongX = side.endsWith('X');
+      const face = it.lift[side];
+      const far = Math.abs(it.reach[side] - face) + T.beyondM;
+      jobs.push({
+        k, side, face, dir, alongX,
+        lat0: (alongX ? it.reach.minZ : it.reach.minX) - T.sideM,
+        lat1: (alongX ? it.reach.maxZ : it.reach.maxX) + T.sideM,
+        y0: Math.max(T.yLo, it.y0), y1: Math.min(T.yHi, it.y1),
+        bins: new Uint32Array(Math.ceil(far / T.binM)),
+      });
+    }
+  });
+  const out = items.map(it => ({ ...it.reach }));
+  if (!jobs.length) return out;
+  const half = halfTable();
+  const P = src.packedArray;
+  const aMin = Math.round(T.minAlpha * 255);
+  for (let i = 0; i < src.numSplats; i++) {
+    if (P[i * 4] >>> 24 < aMin) continue;
+    const w1 = P[i * 4 + 1], w2 = P[i * 4 + 2];
+    const lx = half[w1 & 0xffff], ly = half[w1 >>> 16], lz = half[w2 & 0xffff];
+    const y = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
+    if (y < T.yLo || y >= T.yHi) continue;
+    const x = m[0] * lx + m[4] * ly + m[8] * lz + m[12];
+    const z = m[2] * lx + m[6] * ly + m[10] * lz + m[14];
+    for (const j of jobs) {
+      if (y < j.y0 || y >= j.y1) continue;
+      const lat = j.alongX ? z : x;
+      if (lat < j.lat0 || lat >= j.lat1) continue;
+      const d = ((j.alongX ? x : z) - j.face) * j.dir;
+      if (d < 0) continue;
+      const b = Math.floor(d / T.binM);
+      if (b < j.bins.length) j.bins[b]++;
+    }
+  }
+  for (const j of jobs) {
+    const h = j.bins;
+    let p = 0;
+    for (let b = 1; b < h.length; b++) if (h[b] > h[p]) p = b;
+    const median = Array.from(h).sort((a, b) => a - b)[h.length >> 1];
+    if (h[p] < T.minPeak || h[p] < T.peakOverMedian * median) continue;
+    let f = p;
+    while (f > 0 && h[f - 1] >= T.frontShare * h[p]) f--;
+    const d = Math.max(0, f * T.binM - T.gapM);
+    out[j.k][j.side] = j.face + j.dir * d;
+  }
+  return out;
 }

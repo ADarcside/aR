@@ -15,8 +15,15 @@ export interface MovableObject {
   id: number;
   /** The box on the floor plan (world metres) */
   box: { minX: number; minZ: number; maxX: number; maxZ: number };
-  /** The lifted box: the plan box pulled in on sides that touch a wall */
+  /** The lifted box: the plan box pulled in on sides that touch a wall. Grid footprint and pivot. */
   lift: { minX: number; minZ: number; maxX: number; maxZ: number };
+  /**
+   * How far the splats reach: the lift, except that a side against the room's outer wall goes on
+   * to the wall itself. The grid marks a body radius along every outer wall as solid, so the plan
+   * box stops 25 cm short of it and a bunk's wall end (pillow, end frame) was left behind. Splat
+   * lifting narrows this to just in front of the wall surface (lift.ts fitReachToWalls).
+   */
+  reach: { minX: number; minZ: number; maxX: number; maxZ: number };
   /** Lifted height range in metres (lift starts just above the floor) */
   y0: number;
   y1: number;
@@ -34,6 +41,8 @@ export const OBJECT_TUNING = {
    * splats out. 7.5 cm left a bunk's wall-side legs behind; 2 cm takes the whole bunk.
    */
   wallInsetM: 0.02,
+  /** Without splats to find the wall, a side at the outer wall reaches this close to the grid edge */
+  edgeGapM: 0.05,
   /** The lift starts this far above the floor, so the floor stays behind */
   floorM: 0.05,
   /** Going up, an empty gap this tall across the whole footprint ends the object */
@@ -110,12 +119,24 @@ export function movableObjects(grid: NavGrid, plan: FloorPlan, masks: PlanMasks)
       }
       return cells;
     };
-    const inset = (side: 'minX' | 'maxX' | 'minZ' | 'maxZ') => (wallShare(strip(side)) >= 0.5 ? T.wallInsetM : 0);
+    type Side = 'minX' | 'maxX' | 'minZ' | 'maxZ';
+    const walled = (side: Side) => wallShare(strip(side)) >= 0.5;
+    const inset = (side: Side) => (walled(side) ? T.wallInsetM : 0);
     const lift = {
       minX: b.minX + inset('minX'),
       maxX: b.maxX - inset('maxX'),
       minZ: b.minZ + inset('minZ'),
       maxZ: b.maxZ - inset('maxZ'),
+    };
+    // Sides against the outer wall: only the body-radius band lies between the box and the grid edge
+    const pad = Math.round(grid.agent_radius_m / cell) + 2;
+    const atEdge = (side: Side) =>
+      walled(side) && (side === 'minX' ? c0 <= pad : side === 'maxX' ? c1 >= w - 1 - pad : side === 'minZ' ? r0 <= pad : r1 >= h - 1 - pad);
+    const reach = {
+      minX: atEdge('minX') ? ox + T.edgeGapM : lift.minX,
+      maxX: atEdge('maxX') ? ox + w * cell - T.edgeGapM : lift.maxX,
+      minZ: atEdge('minZ') ? oz + T.edgeGapM : lift.minZ,
+      maxZ: atEdge('maxZ') ? oz + h * cell - T.edgeGapM : lift.maxZ,
     };
 
     // Height: from the floor up to the first empty gap of gapM across the whole footprint
@@ -137,7 +158,7 @@ export function movableObjects(grid: NavGrid, plan: FloorPlan, masks: PlanMasks)
       l1 = top;
       y1 = Math.min(cap, L.y0_m + (top + 1) * L.dy_m + 0.05);
     }
-    out.push({ id: b.id, box: { minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ }, lift, y0: T.floorM, y1, l0, l1 });
+    out.push({ id: b.id, box: { minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ }, lift, reach, y0: T.floorM, y1, l0, l1 });
   }
   return out;
 }

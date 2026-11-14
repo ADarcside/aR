@@ -98,6 +98,9 @@ export function patchGrid(grid: NavGrid, objects: MovableObject[], moves: Move[]
   };
   const inLift = (o: MovableObject, x: number, z: number) =>
     x >= o.lift.minX && x < o.lift.maxX && z >= o.lift.minZ && z < o.lift.maxZ;
+  // The reach adds the wall end that the grid had hidden in the wall band: it blocks at the new spot
+  const inReach = (o: MovableObject, x: number, z: number) =>
+    x >= o.reach.minX && x < o.reach.maxX && z >= o.reach.minZ && z < o.reach.maxZ;
 
   // 1. Take every moved object's layer bits out (all first, so two objects can swap places)
   const saved = new Map<number, Uint8Array>();
@@ -128,11 +131,11 @@ export function patchGrid(grid: NavGrid, objects: MovableObject[], moves: Move[]
     for (let r = 0; r < h; r++) {
       for (let c = 0; c < w; c++) {
         const [sx, sz] = back(cx(c), cz(r));
-        if (!inLift(o, sx, sz)) continue;
+        if (!inReach(o, sx, sz)) continue;
         const i = r * w + c;
         newFp[i] = 1;
         const src = cellOf(sx, sz);
-        if (layers && o.l0 >= 0 && src >= 0) {
+        if (layers && o.l0 >= 0 && src >= 0 && inLift(o, sx, sz)) {
           for (let l = o.l0; l <= o.l1; l++) if (bits[l * n + src]) layers[l * n + i] = 1;
         }
       }

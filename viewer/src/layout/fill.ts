@@ -1,0 +1,376 @@
+/**
+ * Namma Space: fill the floor where a moved object stood (Rearrange, phase 2)
+ *
+ * The floor under furniture was barely seen by the camera, so the old spot shows a dark smear.
+ * The fill copies a patch of clean floor from nearby over it: the source is the hole shifted by an
+ * offset, chosen so the source is clean floor (no furniture or clutter), and the floor just around
+ * the source looks most like the floor just around the hole (same brightness, and the tile lines
+ * line up when the scan shows them). The copy's colour is then scaled to the floor around the hole.
+ * A strip of the hole in the band along a wall takes its floor from the same band, so the wall
+ * base stays a wall base. Pure: no renderer, unit-tested with hand-made arrays.
+ */
+
+import type { NavGrid } from '../contracts/types.js';
+import { decodeBase64ToBytes } from '../collision/grid.js';
+import { halfTable, type FloorBox, type PackedSource } from './lift.js';
+
+export const FILL_TUNING = {
+  /** The hide reaches down to here under a filled hole (m), taking the noisy under-floor splats */
+  hideLo: -0.15,
+  /** Floor splats copied into the fill: centre height range (m) */
+  floorLo: -0.04,
+  floorHi: 0.04,
+  /** A copied splat is flat (smallest axis at most this share of the largest) or small (m, 1 sigma) */
+  flatShare: 0.35,
+  smallM: 0.06,
+  /** Low clutter: opaque splats from lowFromM to lowTopM above the floor; a grid cell with at least
+   *  lowSplats of them is not clean */
+  lowFromM: 0.05,
+  lowTopM: 0.35,
+  lowSplats: 3,
+  /** Each step of patch brightness spread (0 to 1) costs this much (keeps clutter out of the source) */
+  spreadCost: 2,
+  /** Heights used to call a floor cell clean (m): nothing in the layers from 0.1 m up to this */
+  clutterTopM: 1.6,
+  /** The source keeps this far from other furniture (m) */
+  avoidMarginM: 0.05,
+  /** Offsets tried, up to this far (m), on the grid's cells */
+  searchM: 3.0,
+  /** At most this share of the source may be unclean */
+  maxDirty: 0.02,
+  /** Floor ring around the hole compared for the look (m) */
+  ringM: 0.1,
+  /** Colour raster cell (m) */
+  rasterM: 0.02,
+  /** Square patch sizes tried when no source as big as the hole is clean (m), largest first */
+  patchesM: [0.9, 0.6, 0.45, 0.3],
+  /** Each metre of offset costs this much look difference (keeps the source near) */
+  distCost: 1.5,
+  /** Colour scale limits */
+  scaleMin: 0.75,
+  scaleMax: 1.35,
+  /** A splat counts for the colour raster when its opacity is at least this */
+  minAlpha: 0.25,
+};
+
+/** Mean floor colour per raster cell, from the scan's floor splats */
+export interface FloorRaster {
+  x0: number;
+  z0: number;
+  res: number;
+  w: number;
+  h: number;
+  /** Opaque splats just above the floor per cell: low clutter (shoes, bags) the grid can't see */
+  low: Uint32Array;
+  /** Sum of r, g, b and count per cell */
+  r: Float32Array;
+  g: Float32Array;
+  b: Float32Array;
+  n: Uint32Array;
+}
+
+export function floorRaster(src: PackedSource, m: ArrayLike<number>, grid: NavGrid): FloorRaster {
+  const T = FILL_TUNING;
+  const res = T.rasterM;
+  const [x0, z0] = grid.origin;
+  const w = Math.ceil((grid.width * grid.cell_m) / res), h = Math.ceil((grid.height * grid.cell_m) / res);
+  const R = new Float32Array(w * h), G = new Float32Array(w * h), B = new Float32Array(w * h), N = new Uint32Array(w * h);
+  const low = new Uint32Array(w * h);
+  const half = halfTable();
+  const P = src.packedArray;
+  const aMin = Math.round(T.minAlpha * 255);
+  for (let i = 0; i < src.numSplats; i++) {
+    const w0 = P[i * 4];
+    if (w0 >>> 24 < aMin) continue;
+    const w1 = P[i * 4 + 1], w2 = P[i * 4 + 2];
+    const lx = half[w1 & 0xffff], ly = half[w1 >>> 16], lz = half[w2 & 0xffff];
+    const y = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
+    if (y < -0.04 || y >= T.lowTopM) continue;
+    const x = m[0] * lx + m[4] * ly + m[8] * lz + m[12];
+    const z = m[2] * lx + m[6] * ly + m[10] * lz + m[14];
+    const c = Math.floor((x - x0) / res), r = Math.floor((z - z0) / res);
+    if (c < 0 || r < 0 || c >= w || r >= h) continue;
+    const k = r * w + c;
+    if (y >= T.lowFromM) { low[k]++; continue; }
+    if (y >= 0.04) continue;
+    R[k] += w0 & 0xff;
+    G[k] += (w0 >>> 8) & 0xff;
+    B[k] += (w0 >>> 16) & 0xff;
+    N[k]++;
+  }
+  return { x0, z0, res, w, h, low, r: R, g: G, b: B, n: N };
+}
+
+/** One piece of the fill: the dest box takes the floor from dest minus (dx, dz) */
+export interface FillTile {
+  box: FloorBox;
+  dx: number;
+  dz: number;
+}
+
+export interface FillPlan {
+  /** The hole (world box on the floor) */
+  hole: FloorBox;
+  /**
+   * The pieces covering the hole. One piece when a clean source as big as the hole is near;
+   * otherwise the hole is tiled with copies of one clean patch (a regular pattern).
+   */
+  tiles: FillTile[];
+  /** Colour scale for the copy (r, g, b) */
+  scale: [number, number, number];
+  /** Share of the source that is clean (1 = all) */
+  clean: number;
+}
+
+const bitAt = (bytes: Uint8Array, i: number): number => (bytes[i >> 3] >> (7 - (i & 7))) & 1;
+
+/**
+ * Picks the source for each hole. floor = 1 inside the room (floor plan masks); avoid = boxes the
+ * source must stay clear of (every object, moved or not, at its original spot). Tries the whole
+ * hole first, then smaller square patches (FILL_TUNING.patchesM) tiled across it. Null for a hole
+ * with no usable source.
+ */
+export function planFloorFill(
+  grid: NavGrid,
+  floor: Uint8Array,
+  raster: FloorRaster,
+  holes: FloorBox[],
+  avoid: FloorBox[]
+): (FillPlan | null)[] {
+  const T = FILL_TUNING;
+  const w = grid.width, h = grid.height, n = w * h, cell = grid.cell_m;
+  const [ox, oz] = grid.origin;
+  // Clean cells: nothing standing on them (floor) or the band along a wall, clear of every object
+  const L = grid.layers;
+  const bytes = L ? decodeBase64ToBytes(L.occupied_bits_b64) : null;
+  const top = L ? Math.min(L.count - 1, Math.floor((T.clutterTopM - L.y0_m) / L.dy_m)) : -1;
+  const clean = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!floor[i]) continue;
+    let busy = false;
+    if (bytes) for (let l = 0; l <= top && !busy; l++) busy = bitAt(bytes, l * n + i) === 1;
+    if (!busy) clean[i] = 1;
+  }
+  {
+    const per = Math.max(1, Math.round(cell / raster.res));
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      let k = 0;
+      for (let rr = r * per; rr < (r + 1) * per && rr < raster.h; rr++) {
+        for (let cc = c * per; cc < (c + 1) * per && cc < raster.w; cc++) k += raster.low[rr * raster.w + cc];
+      }
+      if (k >= T.lowSplats) clean[r * w + c] = 0;
+    }
+  }
+  for (const a of avoid) {
+    const c0 = Math.max(0, Math.floor((a.minX - T.avoidMarginM - ox) / cell)), c1 = Math.min(w - 1, Math.floor((a.maxX + T.avoidMarginM - ox) / cell));
+    const r0 = Math.max(0, Math.floor((a.minZ - T.avoidMarginM - oz) / cell)), r1 = Math.min(h - 1, Math.floor((a.maxZ + T.avoidMarginM - oz) / cell));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) clean[r * w + c] = 0;
+  }
+  const S = Math.round(T.searchM / cell);
+  // Brightness per grid cell (from the raster), as running sums, for the spread of a patch
+  const I1 = new Float64Array((w + 1) * (h + 1)), I2 = new Float64Array((w + 1) * (h + 1)), IN = new Float64Array((w + 1) * (h + 1));
+  {
+    const per = Math.max(1, Math.round(cell / raster.res));
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w; c++) {
+        let sum = 0, k = 0;
+        for (let rr = r * per; rr < (r + 1) * per && rr < raster.h; rr++) {
+          for (let cc = c * per; cc < (c + 1) * per && cc < raster.w; cc++) {
+            const q = rr * raster.w + cc;
+            if (raster.n[q]) { sum += (raster.r[q] + raster.g[q] + raster.b[q]) / (3 * raster.n[q]); k++; }
+          }
+        }
+        const v = k ? sum / k / 255 : 0;
+        const at = (r + 1) * (w + 1) + c + 1;
+        I1[at] = v + I1[at - 1] + I1[at - w - 1] - I1[at - w - 2];
+        I2[at] = v * v + I2[at - 1] + I2[at - w - 1] - I2[at - w - 2];
+        IN[at] = (k ? 1 : 0) + IN[at - 1] + IN[at - w - 1] - IN[at - w - 2];
+      }
+    }
+  }
+  const rect = (I: Float64Array, c0: number, r0: number, cw: number, rh: number) => {
+    const a = r0 * (w + 1) + c0, b = (r0 + rh) * (w + 1) + c0;
+    return I[b + cw] - I[b] - I[a + cw] + I[a];
+  };
+  const spread = (c0: number, r0: number, cw: number, rh: number): number => {
+    const k = rect(IN, c0, r0, cw, rh);
+    if (k < 2) return 0;
+    const m1 = rect(I1, c0, r0, cw, rh) / k;
+    return Math.sqrt(Math.max(0, rect(I2, c0, r0, cw, rh) / k - m1 * m1));
+  };
+
+  return holes.map(hole => {
+    const c0 = Math.max(0, Math.floor((hole.minX - ox) / cell)), c1 = Math.min(w - 1, Math.ceil((hole.maxX - ox) / cell) - 1);
+    const r0 = Math.max(0, Math.floor((hole.minZ - oz) / cell)), r1 = Math.min(h - 1, Math.ceil((hole.maxZ - oz) / cell) - 1);
+    if (c1 < c0 || r1 < r0) return null;
+    const ring = ringCells(raster, hole, T.ringM);
+    const ringMean = meanColour(raster, ring, 0, 0);
+    const holeW = c1 - c0 + 1, holeH = r1 - r0 + 1;
+    const sizes = [Math.max(holeW, holeH), ...T.patchesM.map(m => Math.round(m / cell))];
+    for (const size of sizes) {
+      const pw = Math.min(size, holeW), ph = Math.min(size, holeH);
+      const whole = pw === holeW && ph === holeH;
+      const allow = Math.floor(pw * ph * T.maxDirty);
+      // Patch = the hole's first pw x ph cells shifted back by (dc, dr)
+      let best: { score: number; dc: number; dr: number; dirty: number } | null = null;
+      for (let dr = -S; dr <= S; dr++) {
+        for (let dc = -S; dc <= S; dc++) {
+          if (!dr && !dc) continue;
+          const pr0 = r0 - dr, pc0 = c0 - dc;
+          if (pr0 < 0 || pc0 < 0 || pr0 + ph > h || pc0 + pw > w) continue;
+          let dirty = 0;
+          for (let r = 0; r < ph && dirty <= allow; r++) {
+            for (let c = 0; c < pw; c++) {
+              if (!clean[(pr0 + r) * w + pc0 + c] && ++dirty > allow) break;
+            }
+          }
+          if (dirty > allow) continue;
+          let look: number | null;
+          if (whole) look = ringDiff(raster, ring, dc * cell, dr * cell);
+          else {
+            const m = meanColour(raster, rasterCells(raster, { minX: ox + pc0 * cell, maxX: ox + (pc0 + pw) * cell, minZ: oz + pr0 * cell, maxZ: oz + (pr0 + ph) * cell }), 0, 0);
+            look = m && ringMean ? Math.abs(lum(m) - lum(ringMean)) / 255 : null;
+          }
+          if (look === null) continue;
+          const score = look + T.distCost * Math.hypot(dc, dr) * cell + T.spreadCost * spread(pc0, pr0, pw, ph);
+          if (!best || score < best.score) best = { score, dc, dr, dirty };
+        }
+      }
+      if (!best) continue;
+      const pdx = best.dc * cell, pdz = best.dr * cell;
+      const patch = { minX: ox + c0 * cell - pdx, minZ: oz + r0 * cell - pdz };
+      const tiles: FillTile[] = [];
+      const tw = pw * cell, th = ph * cell;
+      for (let z = hole.minZ; z < hole.maxZ - 1e-6; z += th) {
+        for (let x = hole.minX; x < hole.maxX - 1e-6; x += tw) {
+          // Tiles start on the hole's corner; each one takes the patch from its own corner
+          const box = { minX: x, maxX: Math.min(hole.maxX, x + tw), minZ: z, maxZ: Math.min(hole.maxZ, z + th) };
+          const ax = x === hole.minX ? hole.minX - (ox + c0 * cell) : 0;
+          const az = z === hole.minZ ? hole.minZ - (oz + r0 * cell) : 0;
+          tiles.push({ box, dx: x - (patch.minX + ax), dz: z - (patch.minZ + az) });
+        }
+      }
+      const srcMean = whole ? meanColour(raster, ring, pdx, pdz) : meanColour(raster, rasterCells(raster, { minX: patch.minX, maxX: patch.minX + tw, minZ: patch.minZ, maxZ: patch.minZ + th }), 0, 0);
+      return { hole, tiles, scale: scaleOf(ringMean, srcMean), clean: 1 - best.dirty / (pw * ph) };
+    }
+    return null;
+  });
+}
+
+const lum = (c: [number, number, number]): number => (c[0] + c[1] + c[2]) / 3;
+
+function scaleOf(want: [number, number, number] | null, have: [number, number, number] | null): [number, number, number] {
+  const T = FILL_TUNING;
+  if (!want || !have) return [1, 1, 1];
+  const s = (k: number) => (have[k] > 0 ? Math.min(T.scaleMax, Math.max(T.scaleMin, want[k] / have[k])) : 1);
+  return [s(0), s(1), s(2)];
+}
+
+/** Raster cells inside a box */
+function rasterCells(R: FloorRaster, b: FloorBox): number[] {
+  const out: number[] = [];
+  const c0 = Math.max(0, Math.floor((b.minX - R.x0) / R.res)), c1 = Math.min(R.w - 1, Math.ceil((b.maxX - R.x0) / R.res) - 1);
+  const r0 = Math.max(0, Math.floor((b.minZ - R.z0) / R.res)), r1 = Math.min(R.h - 1, Math.ceil((b.maxZ - R.z0) / R.res) - 1);
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) out.push(r * R.w + c);
+  return out;
+}
+
+/** Mean colour of the cells (shifted back by the offset), or null with no data */
+function meanColour(R: FloorRaster, cells: number[], dx: number, dz: number): [number, number, number] | null {
+  const sc = Math.round(dx / R.res), sr = Math.round(dz / R.res);
+  const a = [0, 0, 0];
+  let k = 0;
+  for (const i of cells) {
+    const c = (i % R.w) - sc, r = Math.floor(i / R.w) - sr;
+    if (c < 0 || r < 0 || c >= R.w || r >= R.h) continue;
+    const j = r * R.w + c;
+    if (!R.n[j]) continue;
+    a[0] += R.r[j] / R.n[j]; a[1] += R.g[j] / R.n[j]; a[2] += R.b[j] / R.n[j];
+    k++;
+  }
+  return k ? [a[0] / k, a[1] / k, a[2] / k] : null;
+}
+
+/** Raster cells in a ring just outside the box */
+function ringCells(R: FloorRaster, b: FloorBox, width: number): number[] {
+  const out: number[] = [];
+  const c0 = Math.max(0, Math.floor((b.minX - width - R.x0) / R.res)), c1 = Math.min(R.w - 1, Math.floor((b.maxX + width - R.x0) / R.res));
+  const r0 = Math.max(0, Math.floor((b.minZ - width - R.z0) / R.res)), r1 = Math.min(R.h - 1, Math.floor((b.maxZ + width - R.z0) / R.res));
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const x = R.x0 + (c + 0.5) * R.res, z = R.z0 + (r + 0.5) * R.res;
+      if (x >= b.minX && x < b.maxX && z >= b.minZ && z < b.maxZ) continue;
+      out.push(r * R.w + c);
+    }
+  }
+  return out;
+}
+
+const lumAt = (R: FloorRaster, k: number): number => (R.r[k] + R.g[k] + R.b[k]) / (3 * R.n[k]);
+
+/** Mean brightness difference between the ring and the same ring shifted back by the offset */
+function ringDiff(R: FloorRaster, ring: number[], dx: number, dz: number): number | null {
+  const sc = Math.round(dx / R.res), sr = Math.round(dz / R.res);
+  let sum = 0, k = 0;
+  for (const i of ring) {
+    if (!R.n[i]) continue;
+    const c = (i % R.w) - sc, r = Math.floor(i / R.w) - sr;
+    if (c < 0 || r < 0 || c >= R.w || r >= R.h) continue;
+    const j = r * R.w + c;
+    if (!R.n[j]) continue;
+    sum += Math.abs(lumAt(R, i) - lumAt(R, j));
+    k++;
+  }
+  return k >= Math.max(8, ring.length * 0.1) ? sum / k / 255 : null;
+}
+
+/** Scales the base colour of packed splats in place (opacity and angle-dependent colour unchanged) */
+export function scaleColours(packed: Uint32Array, count: number, scale: [number, number, number]): void {
+  const [sr, sg, sb] = scale;
+  for (let j = 0; j < count; j++) {
+    const w0 = packed[j * 4];
+    const r = Math.min(255, Math.round((w0 & 0xff) * sr));
+    const g = Math.min(255, Math.round(((w0 >>> 8) & 0xff) * sg));
+    const b = Math.min(255, Math.round(((w0 >>> 16) & 0xff) * sb));
+    packed[j * 4] = ((w0 & 0xff000000) | (b << 16) | (g << 8) | r) >>> 0;
+  }
+}
+
+/** Flat floor splats whose centre is in each box (a splat may be in several), in one pass */
+export function splatsInBoxes(src: PackedSource, m: ArrayLike<number>, boxes: FloorBox[], y0: number, y1: number): Uint32Array[] {
+  const half = halfTable();
+  const P = src.packedArray;
+  const lists: number[][] = boxes.map(() => []);
+  if (!boxes.length) return [];
+  const T = FILL_TUNING;
+  const lnMin = src.splatEncoding.lnScaleMin ?? -12;
+  const lnStep = ((src.splatEncoding.lnScaleMax ?? 9) - lnMin) / 254;
+  const worldScale = Math.cbrt(Math.abs(
+    m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2])
+  ));
+  const sizeOf = (u: number) => (u === 0 ? 0 : Math.exp(lnMin + (u - 1) * lnStep) * worldScale);
+  let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+  for (const b of boxes) {
+    bx0 = Math.min(bx0, b.minX); bx1 = Math.max(bx1, b.maxX);
+    bz0 = Math.min(bz0, b.minZ); bz1 = Math.max(bz1, b.maxZ);
+  }
+  for (let i = 0; i < src.numSplats; i++) {
+    const w1 = P[i * 4 + 1], w2 = P[i * 4 + 2];
+    const lx = half[w1 & 0xffff], ly = half[w1 >>> 16], lz = half[w2 & 0xffff];
+    const x = m[0] * lx + m[4] * ly + m[8] * lz + m[12];
+    const z = m[2] * lx + m[6] * ly + m[10] * lz + m[14];
+    if (x < bx0 || x >= bx1 || z < bz0 || z >= bz1) continue;
+    const y = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
+    if (y < y0 || y >= y1) continue;
+    // Floor splats are flat; big round blobs near the floor are haze or clutter
+    const w3 = P[i * 4 + 3];
+    const a = sizeOf(w3 & 0xff), b2 = sizeOf((w3 >>> 8) & 0xff), c = sizeOf((w3 >>> 16) & 0xff);
+    const big = Math.max(a, b2, c);
+    if (big > T.smallM && Math.min(a, b2, c) > T.flatShare * big) continue;
+    for (let b = 0; b < boxes.length; b++) {
+      const B = boxes[b];
+      if (x >= B.minX && x < B.maxX && z >= B.minZ && z < B.maxZ) lists[b].push(i);
+    }
+  }
+  return lists.map(l => Uint32Array.from(l));
+}

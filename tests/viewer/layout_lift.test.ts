@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { selectSplats, buildCopy, type PackedSource } from '../../viewer/src/layout/lift.js';
+import { selectSplats, buildCopy, fitReachToWalls, type PackedSource } from '../../viewer/src/layout/lift.js';
 
 const toHalf = (f: number): number => {
   const b = new DataView(new ArrayBuffer(4));
@@ -84,5 +84,33 @@ describe('buildCopy', () => {
     expect(Array.from(c.extra.sh1.subarray(0, 4))).toEqual([1004, 1005, 1000, 1001]);
     expect(Array.from(c.extra.sh2.subarray(0, 8))).toEqual([2008, 2009, 2010, 2011, 2000, 2001, 2002, 2003]);
     expect(Array.from(c.extra.sh3.subarray(0, 4))).toEqual([3008, 3009, 3010, 3011]);
+  });
+});
+
+describe('fitReachToWalls', () => {
+  // A box whose -z side faces a wall at z = -0.5; the grid guessed the reach out to z = -0.45
+  const item = { lift: { minX: 0, maxX: 1, minZ: 0, maxZ: 1 }, reach: { minX: 0, maxX: 1, minZ: -0.45, maxZ: 1 }, y0: 0.05, y1: 1.5 };
+  const points = (withWall: boolean): [number, number, number][] => {
+    const pts: [number, number, number][] = [];
+    // The object's own end, spread from the face to 18 cm past it
+    for (let k = 0; k < 400; k++) pts.push([(k % 20) / 20, 0.5 + (k % 7) / 10, -((k * 7) % 180) / 1000]);
+    // The wall surface: a thin, dense layer at z = -0.5 behind and beside the box
+    if (withWall) for (let k = 0; k < 1500; k++) pts.push([-0.3 + (k % 160) / 100, 0.4 + (k % 9) / 10, -0.5 + ((k % 3) - 1) / 1000]);
+    return pts;
+  };
+
+  it('stops just in front of the wall surface', () => {
+    const [r] = fitReachToWalls(makeSource(points(true)), IDENTITY, [item]);
+    expect(r.minZ).toBeGreaterThan(-0.5);
+    expect(r.minZ).toBeLessThan(-0.45);
+    expect(r.maxZ).toBe(1);
+    expect(r.minX).toBe(0);
+  });
+
+  it("keeps the grid's guess when no wall shows, and leaves sides without a wall alone", () => {
+    const [r] = fitReachToWalls(makeSource(points(false)), IDENTITY, [item]);
+    expect(r).toEqual(item.reach);
+    const [same] = fitReachToWalls(makeSource(points(true)), IDENTITY, [{ ...item, reach: item.lift }]);
+    expect(same).toEqual(item.lift);
   });
 });

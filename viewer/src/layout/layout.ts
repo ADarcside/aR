@@ -154,9 +154,9 @@ export function movePoint(o: MovableObject, m: Move, x: number, z: number): { x:
   return { x: cx + m.dx + px * cos + pz * sin, z: cz + m.dz - px * sin + pz * cos };
 }
 
-/** The four corners of the lifted box after the move (for drawing a turned box) */
+/** The four corners of the object's reach after the move (for drawing a turned box) */
 export function movedCorners(o: MovableObject, m: Move | undefined): { x: number; z: number }[] {
-  const L = o.lift;
+  const L = o.reach;
   const pts = [[L.minX, L.minZ], [L.maxX, L.minZ], [L.maxX, L.maxZ], [L.minX, L.maxZ]];
   return pts.map(([x, z]) => (m ? movePoint(o, m, x, z) : { x, z }));
 }
@@ -280,9 +280,12 @@ export function checkDrop(
     for (let c = c0; c <= c1; c++) {
       const x = ox + (c + 0.5) * cell, z = oz + (r + 0.5) * cell;
       const [sx, sz] = back(x, z);
-      if (sx < o.lift.minX || sx >= o.lift.maxX || sz < o.lift.minZ || sz >= o.lift.maxZ) continue;
-      cells++;
+      if (sx < o.reach.minX || sx >= o.reach.maxX || sz < o.reach.minZ || sz >= o.reach.maxZ) continue;
       const i = r * w + c;
+      const inLift = sx >= o.lift.minX && sx < o.lift.maxX && sz >= o.lift.minZ && sz < o.lift.maxZ;
+      // The wall end (reach outside the lift) may sit in the band along a wall, never on furniture
+      if (!inLift && !ctx.floor[i]) continue;
+      cells++;
       if (!ctx.floor[i]) outside++;
       else if (blocked[i]) hits++;
       for (const k of keepClear) {
