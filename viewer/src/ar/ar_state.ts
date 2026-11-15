@@ -35,6 +35,8 @@ export type ArEvent =
   | 'tap-b-ok'
   /** Tap on cross B and the distance check failed (back to A with the reason) */
   | 'tap-b-bad'
+  /** After a distance miss, keep the two taps anyway (the marks' tags are slightly off) */
+  | 'use-anyway'
   /** "Do the pins sit in the right spots?" Yes */
   | 'confirm-yes'
   /** Redo the two taps */
@@ -65,7 +67,7 @@ export const TRANSITIONS: Readonly<Record<ArState, Partial<Record<ArEvent, ArSta
   unsupported: {},
   ready: { 'session-started': 'find-floor' },
   'find-floor': { 'floor-steady': 'align-a', 'session-ended': 'ready' },
-  'align-a': { 'tap-a': 'align-b', 'session-ended': 'ready' },
+  'align-a': { 'tap-a': 'align-b', 'use-anyway': 'confirm', 'session-ended': 'ready' },
   'align-b': { 'tap-b-ok': 'confirm', 'tap-b-bad': 'align-a', 'session-ended': 'ready' },
   confirm: { 'confirm-yes': 'navigate', redo: 'align-a', 'session-ended': 'ready' },
   navigate: { arrive: 'arrived', 'tracking-lost': 'tracking-lost', realign: 'align-a', 'session-ended': 'ready' },

@@ -97,6 +97,8 @@ function bootstrap(): void {
   const alignment: Alignment = { theta: 0, t: { x: 0, y: 0, z: 0 } };
   /** Why the last B tap was rejected, shown on the next "align A" screen */
   let alignError: Phrase | null = null;
+  /** The two taps of the last distance miss, kept so "Use anyway" can still align with them */
+  let missedTaps: { a: Vec3; b: Vec3 } | null = null;
   let tapMessage: { text: Phrase; until: number } | null = null;
   const pa: Vec3 = { x: 0, y: 0, z: 0 };
   const pb: Vec3 = { x: 0, y: 0, z: 0 };
@@ -196,6 +198,7 @@ function bootstrap(): void {
       } else {
         message = t('alignA', { mark: status.pair.labelA });
         note = alignError ? tp(alignError) : testMarks ? t('usingTestMarks') : t('alignHint');
+        if (missedTaps) actions = [{ id: 'use-anyway', label: t('useAnyway') }];
       }
     } else if (state === 'align-b') {
       message = t('alignB', { mark: pair?.labelB ?? '' });
@@ -289,6 +292,7 @@ function bootstrap(): void {
     tapMessage = null;
     if (state === 'align-a') {
       alignError = null;
+      missedTaps = null;
       session?.clearAnchors();
       view?.clearTapDots();
       tapB = null;
@@ -306,7 +310,9 @@ function bootstrap(): void {
               vars: { got: check.tappedM.toFixed(2), want: check.expectedM.toFixed(2), mark: pair.labelA },
             }
           : { key: 'badHeight', vars: { cm: Math.round(check.heightDiffM * 100), mark: pair.labelA } };
+      const missedA = copy(tapA.point);
       resetAlignment();
+      missedTaps = check.reason === 'distance' ? { a: missedA, b: copy(point) } : null;
       machine.send('tap-b-bad');
       return;
     }
@@ -323,8 +329,20 @@ function bootstrap(): void {
     } else if (id === 'flip' && state === 'confirm') {
       flipped = !flipped;
       applyAlignment();
+    } else if (id === 'use-anyway' && state === 'align-a' && missedTaps) {
+      // No anchors here: the ring has moved since, so an anchor made now would sit in the wrong spot
+      tapA = { point: missedTaps.a, anchor: null, offset: null };
+      tapB = { point: missedTaps.b, anchor: null, offset: null };
+      view?.addTapDot(tapA.point);
+      view?.addTapDot(tapB.point);
+      missedTaps = null;
+      alignError = null;
+      flipped = false;
+      applyAlignment();
+      machine.send('use-anyway');
     } else if (id === 'redo' && (state === 'confirm' || state === 'navigate')) {
       alignError = null;
+      missedTaps = null;
       resetAlignment();
       machine.send(state === 'confirm' ? 'redo' : 'realign');
     }
@@ -374,6 +392,7 @@ function bootstrap(): void {
   const onEnd = (): void => {
     floor.reset();
     resetAlignment();
+    missedTaps = null;
     view?.setRing(null, false);
     if (IN_SESSION.has(machine.state)) {
       closedNote = true;
