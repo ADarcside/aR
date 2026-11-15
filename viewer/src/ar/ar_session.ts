@@ -92,7 +92,7 @@ export class ArSession {
   private readonly floorPoint: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly cameraPos: Vec3 = { x: 0, y: 0, z: 0 };
   /** Anchor requests waiting for the next frame with a floor hit (hit results only work in their frame) */
-  private anchorWaiters: Array<(a: XRAnchor | null) => void> = [];
+  private anchorWaiters: Array<{ at: Vec3 | null; resolve: (a: XRAnchor | null) => void }> = [];
   private anchors: AnchorSlot[] = [];
 
   constructor(
@@ -160,8 +160,20 @@ export class ArSession {
    * alignment then stays fixed from the taps.
    */
   anchorAtRing(): Promise<TrackedAnchor | null> {
+    return this.requestAnchor(null);
+  }
+
+  /**
+   * Creates a WebXR anchor at an exact AR-space point in the next camera frame (the averaged tap
+   * point, so no offset is needed). Resolves null when the phone cannot make free anchors.
+   */
+  anchorAt(p: Vec3): Promise<TrackedAnchor | null> {
+    return this.requestAnchor({ x: p.x, y: p.y, z: p.z });
+  }
+
+  private requestAnchor(at: Vec3 | null): Promise<TrackedAnchor | null> {
     if (!this.hasAnchors) return Promise.resolve(null);
-    return new Promise<XRAnchor | null>(resolve => this.anchorWaiters.push(resolve)).then(anchor => {
+    return new Promise<XRAnchor | null>(resolve => this.anchorWaiters.push({ at, resolve })).then(anchor => {
       if (!anchor || !this.session) {
         anchor?.delete();
         return null;
@@ -245,11 +257,18 @@ export class ArSession {
     if (this.anchorWaiters.length > 0) {
       const waiters = this.anchorWaiters;
       this.anchorWaiters = [];
-      const create = floorHit?.createAnchor?.bind(floorHit);
-      const pending = create ? create() : undefined;
+      const refSpace = this.refSpace;
       for (const w of waiters) {
-        if (!pending) w(null);
-        else pending.then(w, () => w(null));
+        let pending: Promise<XRAnchor> | undefined;
+        try {
+          if (w.at && refSpace && frame.createAnchor && typeof XRRigidTransform !== 'undefined')
+            pending = frame.createAnchor(new XRRigidTransform({ x: w.at.x, y: w.at.y, z: w.at.z }), refSpace);
+          else if (!w.at && floorHit?.createAnchor) pending = floorHit.createAnchor();
+        } catch {
+          pending = undefined;
+        }
+        if (!pending) w.resolve(null);
+        else pending.then(w.resolve, () => w.resolve(null));
       }
     }
     this.handlers.onFrame(info);
@@ -261,7 +280,7 @@ export class ArSession {
     s?.removeEventListener('end', this.handleEnd);
     s?.removeEventListener('select', this.handleSelect);
     this.view.renderer.setAnimationLoop(null);
-    for (const w of this.anchorWaiters) w(null);
+    for (const w of this.anchorWaiters) w.resolve(null);
     this.anchorWaiters = [];
     this.anchors = [];
     try {

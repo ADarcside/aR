@@ -52,7 +52,7 @@ const UNSUPPORTED_DETAIL: Record<Exclude<SupportResult, 'ok'>, PhraseKey> = {
 interface TapRecord {
   point: Vec3;
   anchor: TrackedAnchor | null;
-  /** tap point minus anchor position, fixed on the first frame the anchor is placed */
+  /** tap point minus anchor position, fixed on the first frame the anchor is placed (about 0 for a free anchor) */
   offset: Vec3 | null;
 }
 
@@ -272,11 +272,23 @@ function bootstrap(): void {
   function recordTap(point: Vec3): TapRecord {
     const rec: TapRecord = { point: copy(point), anchor: null, offset: null };
     view?.addTapDot(point);
-    void session?.anchorAtRing().then(anchor => {
-      // Still the same tap (no Redo meanwhile)?
-      if (anchor && (tapA === rec || tapB === rec)) rec.anchor = anchor;
-    });
+    attachAnchor(rec, true);
     return rec;
+  }
+
+  /**
+   * Pins a tap to ARCore's map so the alignment follows its corrections instead of sliding:
+   * a free anchor at the exact tap point, else (when `ringFallback`) one on the floor under the ring.
+   */
+  function attachAnchor(rec: TapRecord, ringFallback: boolean): void {
+    void session?.anchorAt(rec.point).then(async anchor => {
+      if (!anchor && ringFallback) anchor = (await session?.anchorAtRing()) ?? null;
+      // Still the same tap (no Redo meanwhile)?
+      if (anchor && (tapA === rec || tapB === rec)) {
+        rec.anchor = anchor;
+        lastDetailAt = -Infinity;
+      }
+    });
   }
 
   const onSelect = (): void => {
@@ -335,6 +347,9 @@ function bootstrap(): void {
       tapB = { point: missedTaps.b, anchor: null, offset: null };
       view?.addTapDot(tapA.point);
       view?.addTapDot(tapB.point);
+      // The ring has moved on, so only anchors at the exact tap points will do
+      attachAnchor(tapA, false);
+      attachAnchor(tapB, false);
       missedTaps = null;
       alignError = null;
       flipped = false;
@@ -356,12 +371,18 @@ function bootstrap(): void {
       const d = Math.hypot(info.floorPoint.x - tapA.point.x, info.floorPoint.z - tapA.point.z);
       parts.push(t('liveDistance', { d: d.toFixed(2), mark: pair.labelA, e: pair.distanceM.toFixed(2) }));
     } else if (state === 'navigate') {
-      parts.push(t(session?.hasAnchors ? 'anchorsOn' : 'anchorsOff'));
+      parts.push(t(tapA?.anchor && tapB?.anchor ? 'anchorsOn' : 'anchorsOff'));
     }
     if (debug) {
       const h = info.heightAboveFloorM;
       const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
       parts.push(`track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}${h !== null ? ` · h ${h.toFixed(2)} m` : ''}`);
+      // How far ARCore has moved each anchored mark since its tap (cm): the drift anchors correct
+      const moved = (r: TapRecord | null) =>
+        r?.anchor?.valid && r.offset
+          ? `${Math.round(Math.hypot(r.anchor.pos.x + r.offset.x - r.point.x, r.anchor.pos.z + r.offset.z - r.point.z) * 100)}`
+          : '-';
+      if (tapA || tapB) parts.push(`anchor A ${moved(tapA)} cm · B ${moved(tapB)} cm`);
     }
     return parts.join('\n');
   }
