@@ -161,6 +161,18 @@
   white-space: nowrap;
 }
 .nav-route-content strong { color: var(--ns-route); font-weight: 700; }
+.nav-route-main, .nav-route-guide { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Voice guide's live line ("In 5 m, turn left"), under the destination; text stays when muted */
+.nav-route-guide {
+  margin-top: 1px;
+  color: var(--ns-text-strong);
+  font-size: var(--ns-fs-sm);
+  font-weight: 700;
+}
+.nav-route-guide.hidden { display: none; }
+.nav-route-voice-btn { color: var(--ns-route); }
+.nav-route-voice-btn.muted { color: var(--ns-text-muted); }
+.nav-route-voice-btn.hidden { display: none; }
 .nav-route-time {
   margin-left: 6px;
   color: var(--ns-text-muted);

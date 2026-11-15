@@ -1,5 +1,5 @@
 /**
- * AR route guidance (viewer/src/ar/guidance.ts): turn sides, the turn table, progress along the
+ * AR route guidance (viewer/src/nav/route_follower.ts): turn sides, the turn table, progress along the
  * route, re-route when off it, arrival once, and routes on the real K-720 grid staying on floor.
  */
 
@@ -14,7 +14,7 @@ import {
   projectOnRoute,
   signedTurnDeg,
   turnFor,
-} from '../../viewer/src/ar/guidance.js';
+} from '../../viewer/src/nav/route_follower.js';
 import { NavPlanner, type Point2 } from '../../viewer/src/nav/astar.js';
 import type { NavGrid, PoiSet } from '../../viewer/src/contracts/types.js';
 
