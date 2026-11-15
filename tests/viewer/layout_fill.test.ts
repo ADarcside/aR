@@ -96,8 +96,8 @@ describe('made floor', () => {
       expect(x).toBeGreaterThan(hole.minX); expect(x).toBeLessThan(hole.maxX);
       expect(z).toBeGreaterThan(hole.minZ); expect(z).toBeLessThan(hole.maxZ);
       expect(o).toBe(1);
-      // The floor colour, a little dimmer, with grain (within 10 %), hue kept
-      expect(r / (200 / 255)).toBeGreaterThan(0.85); expect(r / (200 / 255)).toBeLessThan(1.05);
+      // The floor colour with grain (within 10 %), hue kept
+      expect(r / (200 / 255)).toBeGreaterThan(0.88); expect(r / (200 / 255)).toBeLessThan(1.1);
       expect(g / r).toBeCloseTo(150 / 200, 2); expect(b / r).toBeCloseTo(100 / 200, 2);
     }
   });
