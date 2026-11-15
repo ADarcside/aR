@@ -4,11 +4,26 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// AR guide page (ar.html, src/ar/): built only when VITE_AR=1, so a normal build is unchanged
+const AR_ON = process.env.VITE_AR === '1';
+
 export default defineConfig({
   // Relative asset paths: the built site works from any sub-path (GitHub Pages project site)
   base: './',
   // scripts/build_site.sh leaves out public/ (local test scenes) and adds one scene itself
   publicDir: process.env.NS_SITE_BUILD ? false : 'public',
+  ...(AR_ON
+    ? {
+        build: {
+          rolldownOptions: {
+            input: {
+              main: path.resolve(__dirname, 'index.html'),
+              ar: path.resolve(__dirname, 'ar.html'),
+            },
+          },
+        },
+      }
+    : {}),
   resolve: {
     alias: {
       '@sparkjsdev/spark': path.resolve(__dirname, 'node_modules/@sparkjsdev/spark'),
