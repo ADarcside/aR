@@ -189,6 +189,21 @@ export function fitReachToWalls(
   m: ArrayLike<number>,
   items: { lift: FloorBox; reach: FloorBox; y0: number; y1: number }[]
 ): FloorBox[] {
+  return fitWalls(src, m, items).map(f => f.reach);
+}
+
+/** An outer wall found behind one side of an object: where its surface starts (world m) */
+export interface WallFront {
+  side: 'minX' | 'maxX' | 'minZ' | 'maxZ';
+  front: number;
+}
+
+/** fitReachToWalls, plus the wall surfaces it found (for the wall fill) */
+export function fitWalls(
+  src: PackedSource,
+  m: ArrayLike<number>,
+  items: { lift: FloorBox; reach: FloorBox; y0: number; y1: number }[]
+): { reach: FloorBox; walls: WallFront[] }[] {
   const T = WALL_FIT;
   type Side = 'minX' | 'maxX' | 'minZ' | 'maxZ';
   interface Job { k: number; side: Side; face: number; dir: number; alongX: boolean; lat0: number; lat1: number; y0: number; y1: number; bins: Uint32Array }
@@ -209,7 +224,7 @@ export function fitReachToWalls(
       });
     }
   });
-  const out = items.map(it => ({ ...it.reach }));
+  const out = items.map(it => ({ reach: { ...it.reach }, walls: [] as WallFront[] }));
   if (!jobs.length) return out;
   const half = halfTable();
   const P = src.packedArray;
@@ -241,7 +256,8 @@ export function fitReachToWalls(
     let f = p;
     while (f > 0 && h[f - 1] >= T.frontShare * h[p]) f--;
     const d = Math.max(0, f * T.binM - T.gapM);
-    out[j.k][j.side] = j.face + j.dir * d;
+    out[j.k].reach[j.side] = j.face + j.dir * d;
+    out[j.k].walls.push({ side: j.side, front: j.face + j.dir * f * T.binM });
   }
   return out;
 }

@@ -420,3 +420,195 @@ export function synthFloor(raster: FloorRaster, srcPacked: Uint32Array, plan: Fi
   }
   return { packed, count };
 }
+
+// -----------------------------------------------------------------------------
+// Wall behind an object that stood against an outer wall
+// -----------------------------------------------------------------------------
+
+/** The wall strip an object hid: on the plane of the wall's front, along the object's side */
+export interface WallStrip {
+  /** The wall's normal is along x (a minX / maxX side), else along z */
+  normalX: boolean;
+  /** -1 for a min side, +1 for a max side (outwards, into the wall) */
+  dir: number;
+  /** Where the wall surface starts (world m, on the normal axis) */
+  front: number;
+  /** Extent along the wall (world m, on the other axis) and height */
+  a0: number;
+  a1: number;
+  y0: number;
+  y1: number;
+}
+
+export const WALL_TUNING = {
+  /** Wall splats: from this far in front of the wall front to this far behind it (m) */
+  inM: 0.02,
+  outM: 0.06,
+  /** The made wall sits this far behind the front (m): just in front, so its faded edge lies over the real wall */
+  atM: -0.005,
+  /** The real wall this far on each side of the strip gives the paint colour (m) */
+  sideM: 0.6,
+  /** The paint brightness: this quantile of the wall's splat colours beside the strip */
+  paintQuantile: 0.85,
+  /** A colour counts as paint within this share of the paint brightness */
+  paintBand: 0.1,
+  /** Row colours are smoothed over this many 5 cm rows each way */
+  blurRows: 3,
+  /** The made wall fades out over this band past the strip's sides and top (m) */
+  fadeM: 0.08,
+  /** Splat spacing and size (m) */
+  stepM: 0.02,
+  sizeM: 0.016,
+  thickM: 0.002,
+  minAlpha: 0.6,
+  /** The object's splats this close in front of the wall (m) decide how high it hid the wall */
+  nearM: 0.25,
+  /** The made wall reaches this far above them (m) */
+  topMarginM: 0.05,
+};
+
+/** The wall strip behind an object's side: the object's reach along the wall, floor to its top */
+export function wallStripFor(reach: FloorBox, side: 'minX' | 'maxX' | 'minZ' | 'maxZ', front: number, y1: number): WallStrip {
+  const normalX = side.endsWith('X');
+  return {
+    normalX,
+    dir: side.startsWith('min') ? -1 : 1,
+    front,
+    a0: normalX ? reach.minZ : reach.minX,
+    a1: normalX ? reach.maxZ : reach.maxX,
+    y0: 0,
+    y1,
+  };
+}
+
+/** The slab the wall fill hides: from the object's reach to behind the wall front */
+export function wallHideBox(strip: WallStrip, reachFace: number): { minX: number; maxX: number; minZ: number; maxZ: number; y0: number; y1: number } {
+  const far = strip.front + strip.dir * WALL_TUNING.outM;
+  const n0 = Math.min(reachFace, far), n1 = Math.max(reachFace, far);
+  return strip.normalX
+    ? { minX: n0, maxX: n1, minZ: strip.a0, maxZ: strip.a1, y0: strip.y0, y1: strip.y1 }
+    : { minX: strip.a0, maxX: strip.a1, minZ: n0, maxZ: n1, y0: strip.y0, y1: strip.y1 };
+}
+
+/**
+ * Makes a clean wall over the strip: a regular grid of thin splats on the wall plane. Each height
+ * takes the paint colour of the real wall on both sides of the strip at that height (posters,
+ * shelves and shadows dropped as outliers), so the light falls off the way it does on the wall
+ * around it. The outer band fades out over the real wall, so there is no hard edge. Behind
+ * furniture the scan saw the wall poorly, so it shows blur and glare.
+ */
+export function synthWall(src: PackedSource, m: ArrayLike<number>, stripIn: WallStrip, set: SetSplat): { packed: Uint32Array; count: number; strip: WallStrip } {
+  const T = WALL_TUNING;
+  const strip = { ...stripIn, y1: wallCoveredTop(src, m, stripIn) };
+  const rowM = 0.05;
+  const yTop = strip.y1 + T.fadeM;
+  const rows = Math.ceil((yTop - strip.y0) / rowM);
+  const seen: number[][][] = Array.from({ length: rows }, () => []);
+  const best = new Map<number, number[]>();
+  const half = halfTable();
+  const P = src.packedArray;
+  const aMin = Math.round(T.minAlpha * 255);
+  for (let i = 0; i < src.numSplats; i++) {
+    const w0 = P[i * 4];
+    if (w0 >>> 24 < aMin) continue;
+    const w1 = P[i * 4 + 1], w2 = P[i * 4 + 2];
+    const lx = half[w1 & 0xffff], ly = half[w1 >>> 16], lz = half[w2 & 0xffff];
+    const y = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
+    if (y < strip.y0 || y >= yTop) continue;
+    const x = m[0] * lx + m[4] * ly + m[8] * lz + m[12];
+    const z = m[2] * lx + m[6] * ly + m[10] * lz + m[14];
+    const n = ((strip.normalX ? x : z) - strip.front) * strip.dir;
+    if (n < -T.inM || n >= T.outM) continue;
+    const a = strip.normalX ? z : x;
+    // The wall on both sides of the strip (not the strip: that is the poorly seen part)
+    const out = a < strip.a0 ? strip.a0 - a : a >= strip.a1 ? a - strip.a1 : -1;
+    if (out < 0 || out > T.sideM) continue;
+    // Per 2 cm cell, the splat with the largest footprint (two largest log scales): the big flat
+    // splats are the ones you see; the many small ones are darker detail and made the wall dull
+    const w3 = P[i * 4 + 3];
+    const s3 = [w3 & 0xff, (w3 >>> 8) & 0xff, (w3 >>> 16) & 0xff].sort((p, q) => q - p);
+    const foot = s3[0] + s3[1];
+    const key = Math.floor((y - strip.y0) / T.stepM) * 100000 + Math.floor((a - strip.a0 + T.sideM + 1) / T.stepM);
+    const had = best.get(key);
+    if (!had || foot > had[3]) best.set(key, [w0 & 0xff, (w0 >>> 8) & 0xff, (w0 >>> 16) & 0xff, foot, y]);
+  }
+  for (const c of best.values()) seen[Math.floor((c[4] - strip.y0) / rowM)].push(c);
+  const lum = (c: number[]) => c[0] + c[1] + c[2];
+  const all = seen.flat();
+  const sorted = all.map(lum).sort((p, q) => p - q);
+  // The lit paint: the wall reads brighter than the middle of its splats' base colours (their
+  // angle-dependent colour adds light), so aim high in the range
+  const paint = sorted.length ? sorted[Math.floor(sorted.length * T.paintQuantile)] : 0;
+  // Per row: the colours near the wall's paint brightness (posters, shelves, shadows left out)
+  const rowCol: ([number, number, number] | null)[] = seen.map(list => {
+    const keep = list.filter(c => Math.abs(lum(c) - paint) <= T.paintBand * paint);
+    if (keep.length < 3) return null;
+    const sum = keep.reduce((acc, c) => [acc[0] + c[0], acc[1] + c[1], acc[2] + c[2]], [0, 0, 0]);
+    const mean: [number, number, number] = [sum[0] / keep.length, sum[1] / keep.length, sum[2] / keep.length];
+    return mean;
+  });
+  const keepAll = all.filter(c => Math.abs(lum(c) - paint) <= T.paintBand * paint);
+  const base: [number, number, number] = keepAll.length
+    ? (keepAll.reduce((acc, c) => [acc[0] + c[0], acc[1] + c[1], acc[2] + c[2]], [0, 0, 0]).map(v => v / keepAll.length) as [number, number, number])
+    : [200, 195, 180];
+  const colAt = (y: number): [number, number, number] => {
+    const r0 = Math.floor((y - strip.y0) / rowM);
+    let r = 0, g = 0, b = 0, k = 0;
+    for (let q = Math.max(0, r0 - T.blurRows); q <= Math.min(rows - 1, r0 + T.blurRows); q++) {
+      const c = rowCol[q];
+      if (!c) continue;
+      r += c[0]; g += c[1]; b += c[2]; k++;
+    }
+    return k ? [r / k, g / k, b / k] : base;
+  };
+  // The made wall covers the strip and fades out over a band around it (sides and top)
+  const a0 = strip.a0 - T.fadeM, a1 = strip.a1 + T.fadeM;
+  const na = Math.max(1, Math.round((a1 - a0) / T.stepM));
+  const ny = Math.max(1, Math.round((yTop - strip.y0) / T.stepM));
+  const sa = (a1 - a0) / na, sy = (yTop - strip.y0) / ny;
+  const count = na * ny;
+  const packed = new Uint32Array(Math.max(2048, Math.ceil(count / 2048) * 2048) * 4);
+  const at = strip.front + strip.dir * T.atM;
+  let j = 0;
+  for (let iy = 0; iy < ny; iy++) {
+    const y = strip.y0 + (iy + 0.5) * sy;
+    const c = colAt(y);
+    for (let ia = 0; ia < na; ia++) {
+      const a = a0 + (ia + 0.5) * sa;
+      const outside = Math.max(strip.a0 - a, a - strip.a1, y - strip.y1, 0);
+      const opacity = Math.max(0, 1 - outside / T.fadeM);
+      const [x, z] = strip.normalX ? [at, a] : [a, at];
+      const [sx, sz] = strip.normalX ? [T.thickM, T.sizeM] : [T.sizeM, T.thickM];
+      set(packed, j++, x, y, z, sx, T.sizeM, sz, 0, 0, 0, 1, opacity, Math.min(1, c[0] / 255), Math.min(1, c[1] / 255), Math.min(1, c[2] / 255));
+    }
+  }
+  return { packed, count, strip };
+}
+
+/**
+ * How high the object hid the wall: the top of its splats close in front of the strip (a pillow,
+ * a headboard), capped at the strip's top. Above that the wall was seen and is kept (a poster).
+ */
+function wallCoveredTop(src: PackedSource, m: ArrayLike<number>, strip: WallStrip): number {
+  const T = WALL_TUNING;
+  const half = halfTable();
+  const P = src.packedArray;
+  const ys: number[] = [];
+  for (let i = 0; i < src.numSplats; i++) {
+    if (P[i * 4] >>> 24 < 128) continue;
+    const w1 = P[i * 4 + 1], w2 = P[i * 4 + 2];
+    const lx = half[w1 & 0xffff], ly = half[w1 >>> 16], lz = half[w2 & 0xffff];
+    const y = m[1] * lx + m[5] * ly + m[9] * lz + m[13];
+    if (y < strip.y0 + 0.3 || y >= strip.y1) continue;
+    const x = m[0] * lx + m[4] * ly + m[8] * lz + m[12];
+    const z = m[2] * lx + m[6] * ly + m[10] * lz + m[14];
+    const n = ((strip.normalX ? x : z) - strip.front) * strip.dir;
+    if (n < -T.nearM || n >= -T.inM) continue;
+    const a = strip.normalX ? z : x;
+    if (a < strip.a0 || a >= strip.a1) continue;
+    ys.push(y);
+  }
+  if (ys.length < 20) return strip.y1;
+  ys.sort((p, q) => p - q);
+  return Math.min(strip.y1, ys[Math.floor(ys.length * 0.97)] + T.topMarginM);
+}

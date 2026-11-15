@@ -12,9 +12,9 @@ import { PackedSplats, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaB
 import type { NavGrid } from '../contracts/types.js';
 import { buildFloorPlanWithMasks } from '../nav/floorplan.js';
 import { movableObjects, type MovableObject } from './objects.js';
-import { selectSplats, buildCopy, fitReachToWalls, type PackedSource } from './lift.js';
+import { selectSplats, buildCopy, fitWalls, type PackedSource } from './lift.js';
 import { patchGrid, unpackBits, type Move } from './regrid.js';
-import { buildFloorFills, type BuiltFill } from './lift_scene.js';
+import { buildFloorFills, buildWallFills, type BuiltFill } from './lift_scene.js';
 import { floorRaster, FILL_TUNING } from './fill.js';
 
 export interface ProofDeps {
@@ -84,7 +84,8 @@ export function mountRearrangeProof(deps: ProofDeps): void {
       extra: packed.extra,
       splatEncoding: packed.splatEncoding,
     };
-    const reach = fitReachToWalls(src, deps.worldFromSplat, chosen);
+    const fits = fitWalls(src, deps.worldFromSplat, chosen);
+    const reach = fits.map(f => f.reach);
     const sel = selectSplats(src, deps.worldFromSplat, chosen.map((o, b) => ({ ...reach[b], y0: o.y0, y1: o.y1 })));
     mesh.updateMatrixWorld();
     const built2 = opts.fill
@@ -93,7 +94,13 @@ export function mountRearrangeProof(deps: ProofDeps): void {
     for (const f of built2) if (f) {
       deps.scene.add(f.group);
       fills.push(f);
-      console.log('[Rearrange] fill', JSON.stringify({ tiles: f.plan.tiles, scale: f.plan.scale, clean: f.plan.clean }));
+      console.log('[Rearrange] fill', JSON.stringify({ tiles: f.plan?.tiles, scale: f.plan?.scale, clean: f.plan?.clean }));
+    }
+    const walls = opts.fill ? buildWallFills(src, deps.worldFromSplat, chosen.map((o, b) => ({ obj: o, ...fits[b] }))) : null;
+    if (walls?.meshes.length) {
+      deps.scene.add(walls.group);
+      fills.push({ plan: null, group: walls.group, meshes: walls.meshes });
+      console.log('[Rearrange] walls', JSON.stringify(fits.map(f => f.walls)));
     }
     const t1 = performance.now();
 
@@ -101,6 +108,13 @@ export function mountRearrangeProof(deps: ProofDeps): void {
     edit = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY, softEdge: 0, sdfSmooth: 0 });
     const sdfs: SplatEditSdf[] = [];
     const meshMatrix = mesh.matrixWorld.clone();
+    for (const h of walls?.hide ?? []) {
+      const sdf = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0, color: new THREE.Color(1, 1, 1) });
+      sdf.position.set((h.minX + h.maxX) / 2, (h.y0 + h.y1) / 2, (h.minZ + h.maxZ) / 2);
+      sdf.scale.set((h.maxX - h.minX) / 2, (h.y1 - h.y0) / 2, (h.maxZ - h.minZ) / 2);
+      sdf.updateMatrixWorld();
+      sdfs.push(sdf);
+    }
     chosen.forEach((o, b) => {
       const sdf = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0, color: new THREE.Color(1, 1, 1) });
       const R = reach[b];
@@ -148,6 +162,7 @@ export function mountRearrangeProof(deps: ProofDeps): void {
       buildMs: Math.round(t2 - t1),
       totalMs: Math.round(t2 - t0),
       reach: chosen.map((o, b) => ({ id: o.id, ...reach[b] })),
+      encoding: packed.splatEncoding,
       perObject: lifted.map(l => ({ id: l.obj.id, hidden: l.hidden, copied: l.copied })),
     };
   };

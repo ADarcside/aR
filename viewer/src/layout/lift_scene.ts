@@ -12,10 +12,10 @@
 import * as THREE from 'three';
 import { PackedSplats, setPackedSplat, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode, SplatMesh } from '@sparkjsdev/spark';
 import type { MovableObject } from './objects.js';
-import { selectSplats, buildCopy, fitReachToWalls, type FloorBox, type PackedSource } from './lift.js';
+import { selectSplats, buildCopy, fitWalls, type FloorBox, type PackedSource, type WallFront } from './lift.js';
 import type { Move } from './regrid.js';
 import type { NavGrid } from '../contracts/types.js';
-import { floorRaster, planFloorFill, synthFloor, FILL_TUNING, type FloorRaster, type FillPlan } from './fill.js';
+import { floorRaster, planFloorFill, synthFloor, synthWall, wallStripFor, wallHideBox, FILL_TUNING, type FloorRaster, type FillPlan } from './fill.js';
 
 /** What the floor fill needs to know about the room */
 export interface FillContext {
@@ -25,7 +25,8 @@ export interface FillContext {
 }
 
 export interface BuiltFill {
-  plan: FillPlan;
+  /** The floor plan, or null for a wall fill */
+  plan: FillPlan | null;
   group: THREE.Group;
   meshes: SplatMesh[];
 }
@@ -57,6 +58,32 @@ export function buildFloorFills(
   });
 }
 
+/**
+ * Wall fills: for each outer wall found behind a lifted object, a made wall over the strip the
+ * object hid (floor to its top), plus the box that hides the scanned wall there.
+ */
+export function buildWallFills(
+  src: PackedSource,
+  worldFromSplat: ArrayLike<number>,
+  items: { obj: MovableObject; reach: FloorBox; walls: WallFront[] }[]
+): { group: THREE.Group; meshes: SplatMesh[]; hide: { minX: number; maxX: number; minZ: number; maxZ: number; y0: number; y1: number }[] } {
+  const group = new THREE.Group();
+  const meshes: SplatMesh[] = [];
+  const hide: { minX: number; maxX: number; minZ: number; maxZ: number; y0: number; y1: number }[] = [];
+  for (const it of items) {
+    for (const w of it.walls) {
+      const strip = wallStripFor(it.reach, w.side, w.front, it.obj.y1);
+      const made = synthWall(src, worldFromSplat, strip, setPackedSplat);
+      const mesh = new SplatMesh({ packedSplats: new PackedSplats({ packedArray: made.packed, numSplats: made.count }), editable: false });
+      group.add(mesh);
+      meshes.push(mesh);
+      hide.push(wallHideBox(made.strip, it.reach[w.side]));
+    }
+  }
+  group.updateMatrixWorld(true);
+  return { group, meshes, hide };
+}
+
 interface Lifted {
   obj: MovableObject;
   pivot: THREE.Group;
@@ -69,7 +96,7 @@ export class LiftedFurniture {
   private _from: SplatMesh | null = null;
   private _key = '';
   /** Reach boxes fitted to the walls of one scan (a Lite / HD swap fits again) */
-  private _fit = new Map<number, FloorBox>();
+  private _fit = new Map<number, { reach: FloorBox; walls: WallFront[] }>();
   private _fitFrom: SplatMesh | null = null;
   private _raster: FloorRaster | null = null;
   private _fills: BuiltFill[] = [];
@@ -149,10 +176,10 @@ export class LiftedFurniture {
     }
     const unfitted = chosen.filter(o => !this._fit.has(o.id));
     if (unfitted.length) {
-      const boxes = fitReachToWalls(src, this._worldFromSplat, unfitted);
-      unfitted.forEach((o, k) => this._fit.set(o.id, boxes[k]));
+      const fits = fitWalls(src, this._worldFromSplat, unfitted);
+      unfitted.forEach((o, k) => this._fit.set(o.id, fits[k]));
     }
-    const reach = chosen.map(o => this._fit.get(o.id)!);
+    const reach = chosen.map(o => this._fit.get(o.id)!.reach);
     const sel = selectSplats(src, this._worldFromSplat, chosen.map((o, b) => ({ ...reach[b], y0: o.y0, y1: o.y1 })));
     const edit = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY, softEdge: 0, sdfSmooth: 0 });
     const sdfs: SplatEditSdf[] = [];
@@ -162,11 +189,24 @@ export class LiftedFurniture {
     let fills: (BuiltFill | null)[] = chosen.map(() => null);
     if (this._fillCtx) {
       this._raster ??= floorRaster(src, this._worldFromSplat, this._fillCtx.grid);
-      const avoid = this._objects.map(o => this._fit.get(o.id) ?? o.reach);
+      const avoid = this._objects.map(o => this._fit.get(o.id)?.reach ?? o.reach);
       fills = buildFloorFills(src, this._fillCtx, this._raster, reach, avoid);
       for (const f of fills) if (f) {
         this._scene.add(f.group);
         this._fills.push(f);
+      }
+      // The wall each object stood against, where one was found
+      const walls = buildWallFills(src, this._worldFromSplat, chosen.map(o => ({ obj: o, ...this._fit.get(o.id)! })));
+      if (walls.meshes.length) {
+        this._scene.add(walls.group);
+        this._fills.push({ plan: null, group: walls.group, meshes: walls.meshes });
+        for (const h of walls.hide) {
+          const sdf = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0, color: new THREE.Color(1, 1, 1) });
+          sdf.position.set((h.minX + h.maxX) / 2, (h.y0 + h.y1) / 2, (h.minZ + h.maxZ) / 2);
+          sdf.scale.set((h.maxX - h.minX) / 2, (h.y1 - h.y0) / 2, (h.maxZ - h.minZ) / 2);
+          sdf.updateMatrixWorld();
+          sdfs.push(sdf);
+        }
       }
     }
     chosen.forEach((o, b) => {

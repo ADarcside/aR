@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildFloorPlanWithMasks } from '../../viewer/src/nav/floorplan.js';
 import { movableObjects } from '../../viewer/src/layout/objects.js';
-import { planFloorFill, scaleColours, synthFloor, type FloorRaster } from '../../viewer/src/layout/fill.js';
+import { planFloorFill, scaleColours, synthFloor, synthWall, wallStripFor, wallHideBox, type FloorRaster } from '../../viewer/src/layout/fill.js';
 import type { NavGrid } from '../../viewer/src/contracts/types.js';
 
 const read = (p: string) => JSON.parse(readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8'));
@@ -98,5 +98,57 @@ describe('made floor', () => {
       expect(o).toBe(1);
       expect(r).toBeCloseTo(200 / 255, 3); expect(g).toBeCloseTo(150 / 255, 3); expect(b).toBeCloseTo(100 / 255, 3);
     }
+  });
+});
+
+describe('made wall', () => {
+  const toHalf = (f: number): number => {
+    const b = new DataView(new ArrayBuffer(4));
+    b.setFloat32(0, f);
+    const x = b.getUint32(0);
+    if (f === 0) return 0;
+    const sign = (x >>> 16) & 0x8000, e = ((x >>> 23) & 0xff) - 127 + 15;
+    return sign | (e << 10) | ((x >>> 13) & 0x3ff);
+  };
+  const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  // A wall at z = -2 (a minZ side), painted (200, 190, 160) beside the strip x 0..1, with a dark
+  // poster at x -0.3 and the object (a pillow) in front of the strip up to y 1.2
+  function scene() {
+    const pts: [number, number, number, number][] = [];
+    for (let k = 0; k < 3000; k++) {
+      const x = -0.6 + (k % 23) * 0.1, y = 0.05 + ((k * 7) % 40) * 0.06;
+      if (x >= 0 && x < 1) continue;
+      const poster = Math.abs(x + 0.3) < 0.06 && y > 1.2 && y < 1.6;
+      pts.push([x, y, -2.0, poster ? 0x202020 : 0xa0bec8]);
+    }
+    for (let k = 0; k < 200; k++) pts.push([0.05 + (k % 9) * 0.1, 0.3 + ((k * 3) % 12) * 0.1, -1.9, 0x808080]);
+    const packed = new Uint32Array(pts.length * 4);
+    pts.forEach(([x, y, z, bgr], i) => {
+      packed[i * 4] = (0xff000000 | bgr) >>> 0;
+      packed[i * 4 + 1] = toHalf(x) | (toHalf(y) << 16);
+      packed[i * 4 + 2] = toHalf(z);
+      packed[i * 4 + 3] = 100 | (100 << 8) | (100 << 16);
+    });
+    return { packedArray: packed, numSplats: pts.length, extra: {}, splatEncoding: { lnScaleMin: -12, lnScaleMax: 9 } };
+  }
+
+  it('paints the strip in the wall colour beside it, up to where the object hid it, fading at the edges', () => {
+    const strip = wallStripFor({ minX: 0, maxX: 1, minZ: -1.98, maxZ: 0 }, 'minZ', -2.0, 2.2);
+    const calls: number[][] = [];
+    const out = synthWall(scene(), IDENTITY, strip, (_p, _i, x, y, z, _sx, _sy, _sz, _qx, _qy, _qz, _qw, o, r, g, b) => calls.push([x, y, z, o, r, g, b]));
+    expect(calls.length).toBe(out.count);
+    expect(out.strip.y1).toBeCloseTo(1.25, 2);
+    for (const [x, y, z, o, r, g, b] of calls) {
+      expect(z).toBeCloseTo(-1.995, 3);
+      if (x > 0 && x < 1 && y < out.strip.y1) {
+        expect(o).toBe(1);
+        expect(r).toBeCloseTo(0xc8 / 255, 2); expect(g).toBeCloseTo(0xbe / 255, 2); expect(b).toBeCloseTo(0xa0 / 255, 2);
+      }
+      if (x < -0.07 || x > 1.07) expect(o).toBeLessThan(0.15);
+    }
+    const hide = wallHideBox(out.strip, -1.98);
+    expect(hide.minZ).toBeCloseTo(-2.06, 6);
+    expect(hide.maxZ).toBeCloseTo(-1.98, 6);
+    expect(hide.y1).toBe(out.strip.y1);
   });
 });
