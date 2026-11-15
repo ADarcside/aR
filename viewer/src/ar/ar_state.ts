@@ -27,7 +27,7 @@ export type ArEvent =
   | 'unsupported'
   /** Start AR tapped and the camera session is running */
   | 'session-started'
-  /** The floor ring has been steady for about one second */
+  /** The floor ring has been steady for a moment (floor.ts STEADY_MS) */
   | 'floor-steady'
   /** Tap on cross A */
   | 'tap-a'

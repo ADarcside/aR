@@ -9,7 +9,7 @@
 /** Largest tilt of the surface normal from straight up that still counts as floor (degrees) */
 export const MAX_FLOOR_TILT_DEG = 20;
 /** How long the floor hit must last before the floor counts as found (ms) */
-export const STEADY_MS = 1000;
+export const STEADY_MS = 600;
 /** A floor hit may drop out this long without restarting the count (hit tests flicker) (ms) */
 export const DROPOUT_GRACE_MS = 200;
 

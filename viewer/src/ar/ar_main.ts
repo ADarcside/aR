@@ -39,7 +39,7 @@ const DETAIL_EVERY_MS = 250;
 /** How long a tap message ("hold still") stays before the live line returns (ms) */
 const TAP_MESSAGE_MS = 2500;
 /** Shown on the ?debug=1 line, to tell which build a phone screenshot is from */
-const AR_BUILD = 'build p2-6';
+const AR_BUILD = 'build p2-7';
 /** Preview pins: places within this distance of the marks, nearest first, at most PIN_MAX */
 const PIN_RADIUS_M = 12;
 const PIN_MAX = 12;

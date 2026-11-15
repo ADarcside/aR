@@ -114,16 +114,16 @@ export function wrapAngle(a: number): number {
 }
 
 /** How long the ring must stay still on a cross before a tap counts (ms) */
-export const TAP_STEADY_MS = 400;
+export const TAP_STEADY_MS = 300;
 /** "Still": the floor points in that time within this distance of their average (m) */
-export const TAP_STEADY_RADIUS_M = 0.06;
-/** Share of those points allowed outside the radius (one jumpy frame in dim light) */
-export const TAP_OUTLIER_FRAC = 0.15;
+export const TAP_STEADY_RADIUS_M = 0.08;
+/** Share of those points allowed outside the radius (jumpy frames in dim light) */
+export const TAP_OUTLIER_FRAC = 0.25;
 
 /**
  * Collects the floor point under the ring each frame and gives the averaged point once the ring
  * has been held still on one spot. Phone AR floor points jitter by a few cm frame to frame; a tap
- * uses the average of the last 0.4 s instead of one frame. Fixed buffer, no allocation.
+ * uses the average of the last 0.3 s instead of one frame. Fixed buffer, no allocation.
  */
 export class TapSampler {
   private static readonly CAP = 90;
@@ -172,17 +172,24 @@ export class TapSampler {
     // The samples must cover (almost) the whole window, not just the last frame or two
     if (n < 3 || now - oldest < TAP_STEADY_MS * 0.8) return null;
     const mx = sx / n;
-    const my = sy / n;
     const mz = sz / n;
-    let outside = 0;
+    // Jumpy frames are left out of the tap point, as long as there are only a few of them
+    let kept = 0;
+    let kx = 0;
+    let ky = 0;
+    let kz = 0;
     for (let k = 0; k < n; k++) {
       const i = (this.head - 1 - k + TapSampler.CAP) % TapSampler.CAP;
-      if (Math.hypot(this.xs[i] - mx, this.zs[i] - mz) > TAP_STEADY_RADIUS_M) outside++;
+      if (Math.hypot(this.xs[i] - mx, this.zs[i] - mz) > TAP_STEADY_RADIUS_M) continue;
+      kx += this.xs[i];
+      ky += this.ys[i];
+      kz += this.zs[i];
+      kept++;
     }
-    if (outside > n * TAP_OUTLIER_FRAC) return null;
-    out.x = mx;
-    out.y = my;
-    out.z = mz;
+    if (kept === 0 || n - kept > n * TAP_OUTLIER_FRAC) return null;
+    out.x = kx / kept;
+    out.y = ky / kept;
+    out.z = kz / kept;
     return out;
   }
 
