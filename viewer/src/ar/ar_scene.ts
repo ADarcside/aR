@@ -17,10 +17,12 @@ const PIN_TOP_M = 1.1;
 /** Destination pin: height above the floor (m), and the distance at which it is drawn at size 1 */
 const DEST_HEIGHT_M = 1.6;
 const DEST_REF_DIST_M = 2.5;
-/** Turn arrows: height above the floor (m), spacing between the three chevrons (m), tilt toward the walker (rad) */
-const ARROW_HEIGHT_M = 1.0;
-const ARROW_GAP_M = 0.32;
-const ARROW_TILT_RAD = 0.9;
+/** Turn arrows lie flat on the floor, just above it so they do not flicker into it (m) */
+const ARROW_HEIGHT_M = 0.02;
+/** Spacing between the three chevrons (m), and their size on the floor (1 = 34 cm wide); the set is
+ * about 1.2 m long, ARROW_SPAN_M in guidance.ts */
+const ARROW_GAP_M = 0.4;
+const ARROW_SCALE = 1.2;
 
 export interface PinSpec {
   name: string;
@@ -56,6 +58,11 @@ export class ArScene {
   private readonly arrows = new THREE.Group();
   private readonly chevronGeo = new THREE.BoxGeometry(0.05, 0.012, 0.26);
   private readonly chevronMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: THEME.gold, transparent: true, opacity: 1 }));
+  /** Flat ring on the floor where the route ends, next to the place */
+  private readonly goalSpot = new THREE.Mesh(
+    new THREE.RingGeometry(0.22, 0.3, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: THEME.gold, transparent: true, opacity: 0.9 })
+  );
 
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -79,12 +86,13 @@ export class ArScene {
     this.dot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 16).rotateX(-Math.PI / 2), material);
     this.ring.add(this.dot);
     this.scene.add(this.ring, this.tapGroup, this.sceneRoot);
-    this.sceneRoot.add(this.marksGroup, this.pinsGroup, this.dest, this.arrows);
+    this.sceneRoot.add(this.marksGroup, this.pinsGroup, this.dest, this.arrows, this.goalSpot);
+    this.goalSpot.visible = false;
     this.sceneRoot.visible = false;
 
     this.dest.add(this.destBall);
     this.dest.visible = false;
-    // Each chevron is a flat "V" whose point is local -Z; the set is tilted up toward the walker
+    // Each chevron is a flat "V" whose point is local -Z, lying on the floor
     for (let k = 0; k < 3; k++) {
       const chev = new THREE.Group();
       for (const side of [1, -1]) {
@@ -96,7 +104,7 @@ export class ArScene {
       chev.position.z = -k * ARROW_GAP_M;
       this.arrows.add(chev);
     }
-    this.arrows.rotation.order = 'YXZ';
+    this.arrows.scale.setScalar(ARROW_SCALE);
     this.arrows.visible = false;
   }
 
@@ -211,13 +219,24 @@ export class ArScene {
       this.arrows.visible = false;
       return;
     }
+    // rotation.y = h maps local -Z to (-sin h, 0, -cos h): pick h so that is (dirX, dirZ).
+    // The first chevron sits on the spot and the others follow along the way to go.
+    this.arrows.rotation.set(0, Math.atan2(-at.dirX, -at.dirZ), 0);
     this.arrows.position.set(at.x, ARROW_HEIGHT_M, at.z);
-    // rotation.y = h maps local -Z to (-sin h, 0, -cos h): pick h so that is (dirX, dirZ)
-    this.arrows.rotation.set(ARROW_TILT_RAD, Math.atan2(-at.dirX, -at.dirZ), 0);
     for (let k = 0; k < 3; k++) {
       this.chevronMats[k].opacity = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(time / 180 - k * 1.3));
     }
     this.arrows.visible = true;
+  }
+
+  /** Puts the flat goal ring on the floor at the route's end (scene x, z), or hides it with null. */
+  setGoalSpot(p: FloorPoint | null): void {
+    if (!p) {
+      this.goalSpot.visible = false;
+      return;
+    }
+    this.goalSpot.position.set(p.x, 0.015, p.z);
+    this.goalSpot.visible = true;
   }
 
   /** Hides or shows the preview pins (they stay during guidance, but can clutter) */
@@ -238,9 +257,9 @@ export class ArScene {
       this.destLabel.material.map?.dispose();
       this.destLabel.material.dispose();
     }
-    for (const g of [this.ring.geometry, this.dot.geometry, this.tapGeo, this.poleGeo, this.ballGeo, this.barGeo, this.destBall.geometry, this.chevronGeo])
+    for (const g of [this.ring.geometry, this.dot.geometry, this.tapGeo, this.poleGeo, this.ballGeo, this.barGeo, this.destBall.geometry, this.chevronGeo, this.goalSpot.geometry])
       g.dispose();
-    for (const m of [this.ring.material, this.gold, this.white, this.destBall.material, ...this.chevronMats]) m.dispose();
+    for (const m of [this.ring.material, this.gold, this.white, this.destBall.material, ...this.chevronMats, this.goalSpot.material]) m.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

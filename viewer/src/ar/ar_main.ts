@@ -43,7 +43,7 @@ const DETAIL_EVERY_MS = 250;
 /** How long a tap message ("hold still") stays before the live line returns (ms) */
 const TAP_MESSAGE_MS = 2500;
 /** Shown on the ?debug=1 line, to tell which build a phone screenshot is from */
-const AR_BUILD = 'build p3-1';
+const AR_BUILD = 'build p3-2';
 /** Walking pace for the time left (m/s); the same value as WALK_SPEED_MPS in ui/nav_ui.ts (not imported, to keep the viewer UI out of the AR page) */
 const WALK_SPEED_MPS = 1.2;
 /** Preview pins: places within this distance of the marks, nearest first, at most PIN_MAX */
@@ -298,6 +298,7 @@ function bootstrap(): void {
     guide = null;
     view?.setDestination(null);
     view?.setArrows(null);
+    view?.setGoalSpot(null);
     view?.setPinsVisible(true);
   }
 
@@ -323,8 +324,10 @@ function bootstrap(): void {
       const d = Math.hypot(target.position.x - walker.x, target.position.z - walker.z);
       view.updateDestination(d, t('pinLabel', { place: target.name, d: Math.max(1, Math.round(guide.noRoute ? d : guide.remainingM)) }));
     }
+    const pts = follower.points;
+    view.setGoalSpot(pts && pts.length > 0 && !guide.noRoute ? pts[pts.length - 1] : null);
     if (machine.state === 'navigate') {
-      view.setArrows(guide.next && !guide.noRoute ? guide.next : null, info.time);
+      view.setArrows(guide.next && guide.next.arrows && !guide.noRoute ? guide.next : null, info.time);
       if (guide.arrivedNow) machine.send('arrive');
     }
   }

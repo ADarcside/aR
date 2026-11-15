@@ -72,11 +72,40 @@ describe('AR guidance: progress and next move', () => {
     expect(m.dirX).toBeCloseTo(1, 6);
   });
 
-  it('after the corner the goal is next, with arrows a little ahead', () => {
-    const m = nextMove(L, projectOnRoute(L, { x: 0.5, z: -4 }));
-    expect(m.toGoal).toBe(true);
-    expect(m.distM).toBeCloseTo(2.5, 6);
-    expect(m.x).toBeCloseTo(3, 6);
+  it('after the corner, arrows only while they fit before the goal ring', () => {
+    // 2.5 m left: 1.5 m ahead + 1.2 m of arrows + 0.3 m clear does not fit
+    const near = nextMove(L, projectOnRoute(L, { x: 0.5, z: -4 }));
+    expect(near.toGoal).toBe(true);
+    expect(near.distM).toBeCloseTo(2.5, 6);
+    expect(near.arrows).toBe(false);
+    // A long last straight: arrows start 3 m ahead and end before the ring
+    const long: Point2[] = [
+      { x: 0, z: 0 },
+      { x: 0, z: -8 },
+    ];
+    const far = nextMove(long, projectOnRoute(long, { x: 0, z: 0 }));
+    expect(far.arrows).toBe(true);
+    expect(far.z).toBeCloseTo(-3, 6);
+    // 3.5 m left: start at 3.5 - 1.2 - 0.3 = 2 m ahead
+    const mid = nextMove(long, projectOnRoute(long, { x: 0, z: -4.5 }));
+    expect(mid.arrows).toBe(true);
+    expect(mid.z).toBeCloseTo(-6.5, 6);
+  });
+
+  it('a corner almost underfoot moves the arrows onto the next leg', () => {
+    const longL: Point2[] = [
+      { x: 0, z: 0 },
+      { x: 0, z: -4 },
+      { x: 6, z: -4 },
+    ];
+    const m = nextMove(longL, projectOnRoute(longL, { x: 0, z: -3.6 }));
+    expect(m.turn).toBe('right');
+    expect(m.distM).toBeCloseTo(0.4, 6);
+    // ARROW_MIN_AHEAD_M (1.5 m) along the route: 0.4 m to the corner, then 1.1 m along the +X leg
+    expect(m.x).toBeCloseTo(1.1, 6);
+    expect(m.z).toBeCloseTo(-4, 6);
+    expect(m.dirX).toBeCloseTo(1, 6);
+    expect(m.arrows).toBe(true);
   });
 
   it('small bends are not corners', () => {

@@ -23,6 +23,12 @@ export const ARRIVE_HOLD_MS = 500;
 export const TURN_AROUND_START_DEG = 100;
 /** Arrows sit this far ahead on a straight run with no corner coming (m) */
 export const STRAIGHT_AHEAD_M = 3;
+/** The first arrow is never closer than this along the route, so it is not under the walker's feet (m) */
+export const ARROW_MIN_AHEAD_M = 1.5;
+/** Length of the three arrows on the floor, first to last (m); matches ar_scene.ts */
+export const ARROW_SPAN_M = 1.2;
+/** On the last straight the arrows end at least this far before the goal ring (m) */
+export const GOAL_CLEAR_M = 0.3;
 
 export type Turn = 'straight' | 'slight-left' | 'slight-right' | 'left' | 'right' | 'around';
 
@@ -90,17 +96,41 @@ export function projectOnRoute(points: Point2[], p: Point2): RouteProjection {
 
 /** The next real corner after segment `seg`: the first waypoint where the route turns 30° or more. */
 export interface NextMove {
-  /** Where the arrows go: the corner, or a spot STRAIGHT_AHEAD_M ahead on a straight run */
+  /**
+   * Where the first arrow goes (the others follow along dirX, dirZ), always a floor spot on the
+   * route: the corner, or (when the corner is nearer than ARROW_MIN_AHEAD_M) that far along the
+   * next leg, or up to STRAIGHT_AHEAD_M ahead on the last straight
+   */
   x: number;
   z: number;
+  /** False on the last few metres, where the arrows would crowd the walker or the goal ring */
+  arrows: boolean;
   /** Route distance from the walker's spot on the route to that corner (m), or to the goal */
   distM: number;
   turn: Turn;
-  /** Floor heading of the leg after the corner (unit), the way the arrows point */
+  /** Floor heading the arrows point (unit): the leg after the corner, or the leg they sit on */
   dirX: number;
   dirZ: number;
   /** True when no corner is left: the next thing is the goal itself */
   toGoal: boolean;
+}
+
+/** The spot `d` metres further along the route from projection `pr`, and the heading of the leg it is on. */
+export function pointAlong(points: Point2[], pr: RouteProjection, d: number): { x: number; z: number; dirX: number; dirZ: number } {
+  let px = pr.x;
+  let pz = pr.z;
+  let left = Math.max(0, d);
+  let dir = points.length > 1 ? unit(points[pr.seg + 1].x - points[pr.seg].x, points[pr.seg + 1].z - points[pr.seg].z) : { x: 0, z: -1 };
+  for (let i = pr.seg + 1; i < points.length; i++) {
+    const c = points[i];
+    const len = Math.hypot(c.x - px, c.z - pz);
+    if (len > 1e-9) dir = unit(c.x - px, c.z - pz);
+    if (len >= left) return { x: px + dir.x * left, z: pz + dir.z * left, dirX: dir.x, dirZ: dir.z };
+    left -= len;
+    px = c.x;
+    pz = c.z;
+  }
+  return { x: px, z: pz, dirX: dir.x, dirZ: dir.z };
 }
 
 function unit(dx: number, dz: number): Point2 {
@@ -124,16 +154,30 @@ export function nextMove(points: Point2[], pr: RouteProjection): NextMove {
     const outDir = unit(points[i + 1].x - c.x, points[i + 1].z - c.z);
     const deg = signedTurnDeg(inDir, outDir);
     if (Math.abs(deg) >= CORNER_MIN_DEG) {
-      return { x: c.x, z: c.z, distM: dist, turn: turnFor(deg), dirX: outDir.x, dirZ: outDir.z, toGoal: false };
+      const turn = turnFor(deg);
+      if (dist >= ARROW_MIN_AHEAD_M)
+        return { x: c.x, z: c.z, arrows: true, distM: dist, turn, dirX: outDir.x, dirZ: outDir.z, toGoal: false };
+      // Corner almost underfoot: show the arrows a little way along the leg after it
+      const spot = pointAlong(points, pr, Math.min(ARROW_MIN_AHEAD_M, pr.remainingM));
+      const fits = pr.remainingM - ARROW_MIN_AHEAD_M >= ARROW_SPAN_M + GOAL_CLEAR_M;
+      return { x: spot.x, z: spot.z, arrows: fits, distM: dist, turn, dirX: spot.dirX, dirZ: spot.dirZ, toGoal: false };
     }
   }
-  // No corner left: straight to the goal. The arrows sit a little ahead, never past the goal.
-  const goal = points[n - 1];
-  const last = n > 1 ? unit(goal.x - points[n - 2].x, goal.z - points[n - 2].z) : { x: 0, z: -1 };
-  const toGoal = Math.hypot(goal.x - pr.x, goal.z - pr.z);
-  const ahead = Math.min(STRAIGHT_AHEAD_M, toGoal);
-  const d = toGoal > 1e-6 ? unit(goal.x - pr.x, goal.z - pr.z) : last;
-  return { x: pr.x + d.x * ahead, z: pr.z + d.z * ahead, distM: pr.remainingM, turn: 'straight', dirX: d.x, dirZ: d.z, toGoal: true };
+  // No corner left: straight on toward the route's end (the floor ring next to the place). The
+  // arrows start between ARROW_MIN_AHEAD_M and STRAIGHT_AHEAD_M ahead and end before the ring;
+  // when they do not fit, the ring and the ball show the way on their own.
+  const start = Math.min(STRAIGHT_AHEAD_M, pr.remainingM - ARROW_SPAN_M - GOAL_CLEAR_M);
+  const spot = pointAlong(points, pr, Math.max(0, start));
+  return {
+    x: spot.x,
+    z: spot.z,
+    arrows: start >= ARROW_MIN_AHEAD_M,
+    distM: pr.remainingM,
+    turn: 'straight',
+    dirX: spot.dirX,
+    dirZ: spot.dirZ,
+    toGoal: true,
+  };
 }
 
 /** What the follower says each frame */
