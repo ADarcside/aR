@@ -1,10 +1,16 @@
 /**
  * Namma Space: Rearrange controller (move furniture, visitor mode)
  *
- * Holds the private layout (this device only), its undo/redo, and applies it everywhere: the
- * walkable grid for movement, routes and the minimap, the tags that follow their object, and the
- * lifted copies in the 3D scene. The original room is never edited: no moves = the scan as it is.
- * Any error while applying falls back to the original room with a one-line notice.
+ * Holds the layout in use and its undo/redo, and applies it everywhere: the walkable grid for
+ * movement, routes and the minimap, the tags that follow their object, and the lifted copies in the
+ * 3D scene. The original room is never edited: no moves = the scan as it is. Any error while
+ * applying falls back to the original room with a one-line notice.
+ *
+ * Three modes:
+ *  - view: the published layout (layout.json, the owner's) as it is, nothing to edit
+ *  - visitor: the published layout plus private moves kept on this device only; Reset goes back to
+ *    the published layout, and private moves made on an older published layout are dropped
+ *  - admin (tag mode): edits the published layout itself; Save for everyone commits it
  */
 
 import type * as THREE from 'three';
@@ -17,8 +23,18 @@ import { patchGrid } from './regrid.js';
 import { LiftedFurniture } from './lift_scene.js';
 import {
   LayoutHistory, LAYOUT_LIMITS, normalizeMoves, followers, layoutPois, blockedCellsFor, checkDrop,
-  keepClearSpots, loadMoves, saveMoves, type DropContext, type DropVerdict, type Move,
+  keepClearSpots, loadPrivate, saveMoves, clearMoves, sameMoves, type DropContext, type DropVerdict, type Move,
 } from './layout.js';
+
+export type RearrangeMode = 'view' | 'visitor' | 'admin';
+
+/** The layout every visitor starts from (from layout.json; none = the room as scanned) */
+export interface BaseLayout {
+  moves: Move[];
+  locked: number[];
+  /** updated_at of layout.json; null when there is none */
+  updatedAt: string | null;
+}
 
 export interface RearrangeHost {
   sceneId: string;
@@ -40,8 +56,12 @@ export interface RearrangeHost {
   /** Tells the minimap where moved objects are drawn */
   applyPlanMoves: (objects: MovableObject[], moves: Move[], movedPoiIds: Set<string>) => void;
   toast: (msg: string) => void;
-  /** ?layout=off: start from the original, never load the saved layout */
+  /** ?layout=off: start from the original, never load the published or private layout */
   layoutOff?: boolean;
+  /** Default visitor */
+  mode?: RearrangeMode;
+  /** The published layout (default: none) */
+  published?: BaseLayout;
 }
 
 const REASON: Record<Exclude<DropVerdict, { ok: true }>['reason'], string> = {
@@ -53,9 +73,12 @@ const REASON: Record<Exclude<DropVerdict, { ok: true }>['reason'], string> = {
   limit: `At most ${LAYOUT_LIMITS.maxMoved} pieces can be moved`,
 };
 
+const NO_LAYOUT: BaseLayout = { moves: [], locked: [], updatedAt: null };
+
 export class RearrangeController {
   readonly objects: MovableObject[];
   readonly plan: FloorPlan;
+  readonly mode: RearrangeMode;
   private readonly _ctx: DropContext;
   private readonly _history: LayoutHistory;
   private readonly _lift: LiftedFurniture;
@@ -63,6 +86,10 @@ export class RearrangeController {
   private _paused = false;
   private _drag: { id: number; blocked: Uint8Array; move: Move; verdict: DropVerdict } | null = null;
   private _listeners: (() => void)[] = [];
+  /** The published layout (cleaned); visitors reset to it and see it while paused */
+  private _base: BaseLayout;
+  private _locked: Set<number>;
+  private _startNote: string | null = null;
 
   constructor(private readonly _host: RearrangeHost) {
     const built = buildFloorPlanWithMasks(_host.grid);
@@ -70,8 +97,25 @@ export class RearrangeController {
     this.plan = built.plan;
     this.objects = movableObjects(_host.grid, built.plan, built.masks);
     this._ctx = { grid: _host.grid, floor: built.masks.floor, objects: this.objects };
-    const saved = _host.layoutOff ? [] : normalizeMoves(loadMoves(_host.sceneId, _host.gridHash), this.objects);
-    this._history = new LayoutHistory(saved);
+    this.mode = _host.mode ?? 'visitor';
+    const pub = _host.layoutOff ? NO_LAYOUT : (_host.published ?? NO_LAYOUT);
+    const known = new Set(this.objects.map(o => o.id));
+    this._base = { moves: normalizeMoves(pub.moves, this.objects), locked: pub.locked.filter(id => known.has(id)), updatedAt: pub.updatedAt };
+    this._locked = new Set(this._base.locked);
+    let initial = this._base.moves;
+    if (this.mode === 'visitor' && !_host.layoutOff) {
+      const own = loadPrivate(_host.sceneId, _host.gridHash);
+      if (own && own.base === this._base.updatedAt) {
+        // Locked pieces always stand where the owner put them
+        const keep = own.moves.filter(m => !this._locked.has(m.id));
+        initial = normalizeMoves(keep.concat(this._base.moves.filter(m => this._locked.has(m.id))), this.objects);
+      } else if (own) {
+        // The owner changed the room since these moves were made: theirs wins, ours is dropped
+        clearMoves(_host.sceneId, _host.gridHash);
+        if (own.moves.length) this._startNote = 'The room layout was updated, so your own changes were cleared';
+      }
+    }
+    this._history = new LayoutHistory(initial);
     this._lift = new LiftedFurniture(_host.scene, _host.getMesh, _host.worldFromSplat, this.objects, { grid: _host.grid, floor: built.masks.floor });
     this._follow = followers(this.objects, _host.getPois());
   }
@@ -92,6 +136,51 @@ export class RearrangeController {
     return this._paused;
   }
 
+  /** The published layout's moves (what Reset goes back to for a visitor) */
+  get baseMoves(): Move[] {
+    return this._base.moves.slice();
+  }
+
+  /** Visitors can't move a locked piece (the owner fixed it); admin can */
+  isLocked(id: number): boolean {
+    return this._locked.has(id);
+  }
+
+  get locked(): number[] {
+    return [...this._locked].sort((a, b) => a - b);
+  }
+
+  /** Admin: the layout or the locks differ from what is published */
+  get dirty(): boolean {
+    return !sameMoves(this.moves, this._base.moves) || this.locked.join() !== this._base.locked.join();
+  }
+
+  /** updated_at of the published layout this one started from */
+  get baseUpdatedAt(): string | null {
+    return this._base.updatedAt;
+  }
+
+  /** Admin: locks or unlocks a piece for visitors */
+  toggleLock(id: number): void {
+    if (this.mode !== 'admin' || !this.objects.some(o => o.id === id)) return;
+    if (this._locked.has(id)) this._locked.delete(id);
+    else this._locked.add(id);
+    this._emit();
+  }
+
+  /** Admin: the current layout was saved for everyone and is now the published one */
+  markPublished(updatedAt: string): void {
+    this._base = { moves: this.moves, locked: this.locked, updatedAt };
+    this._emit();
+  }
+
+  /** Names of the tags that can't be reached from the start with the current layout */
+  unreachable(): string[] {
+    const moves = this.moves;
+    const patched = patchGrid(this._host.grid, this.objects, moves).grid;
+    return this._cutOff(patched, moves);
+  }
+
   get dragging(): { id: number; move: Move; ok: boolean } | null {
     return this._drag ? { id: this._drag.id, move: this._drag.move, ok: this._drag.verdict.ok } : null;
   }
@@ -110,6 +199,8 @@ export class RearrangeController {
   /** Applies the saved layout once at start */
   start(): void {
     this._apply(false);
+    if (this._startNote) this._host.toast(this._startNote);
+    this._startNote = null;
   }
 
   /** Per frame: keeps the lifted copies in step (a Lite / HD swap lifts them again) */
@@ -123,7 +214,7 @@ export class RearrangeController {
     }
   }
 
-  /** Multiplayer rooms: the private layout is paused (everyone sees the original), not deleted */
+  /** Multiplayer rooms: the private layout is paused (everyone sees the published one), not deleted */
   setPaused(on: boolean): void {
     if (on === this._paused) return;
     this._paused = on;
@@ -135,7 +226,7 @@ export class RearrangeController {
 
   /** Starts moving one object; its current move (or none) is the starting point */
   beginDrag(id: number): boolean {
-    if (this._paused || !this.objects.some(o => o.id === id)) return false;
+    if (!this._canEdit(id)) return false;
     const current = this.moves.find(m => m.id === id) ?? { id, dx: 0, dz: 0, turnDeg: 0 };
     this._drag = { id, blocked: blockedCellsFor(this._ctx, this.moves, id), move: current, verdict: { ok: true } };
     this._emit();
@@ -171,7 +262,7 @@ export class RearrangeController {
 
   /** Turns an object by a step (degrees, + = counter-clockwise seen from above) where it stands */
   turn(id: number, stepDeg: number): DropVerdict {
-    if (this._paused) return { ok: false, reason: 'blocked' };
+    if (!this._canEdit(id)) return { ok: false, reason: 'blocked' };
     const current = this.moves.find(m => m.id === id) ?? { id, dx: 0, dz: 0, turnDeg: 0 };
     const next = { ...current, turnDeg: current.turnDeg + stepDeg };
     const verdict = this._check(next, blockedCellsFor(this._ctx, this.moves, id));
@@ -185,19 +276,19 @@ export class RearrangeController {
   }
 
   undo(): void {
-    if (this._paused || !this._history.undo()) return;
+    if (this._paused || this.mode === 'view' || !this._history.undo()) return;
     this._apply(true);
   }
 
   redo(): void {
-    if (this._paused || !this._history.redo()) return;
+    if (this._paused || this.mode === 'view' || !this._history.redo()) return;
     this._apply(true);
   }
 
-  /** Back to the room as scanned (one undo step) */
+  /** Visitor: back to the published layout. Admin: back to the room as scanned. One undo step. */
   reset(): void {
-    if (this._paused) return;
-    if (this._record([])) this._apply(true);
+    if (this._paused || this.mode === 'view') return;
+    if (this._record(this.mode === 'admin' ? [] : this._base.moves)) this._apply(true);
   }
 
   dispose(): void {
@@ -214,17 +305,34 @@ export class RearrangeController {
     return checkDrop(this._ctx, blocked, move, spots, moved.size);
   }
 
+  private _canEdit(id: number): boolean {
+    if (this._paused || this.mode === 'view' || !this.objects.some(o => o.id === id)) return false;
+    if (this.mode === 'visitor' && this._locked.has(id)) {
+      this._host.toast('This piece stays where it is');
+      return false;
+    }
+    return true;
+  }
+
   private _record(moves: Move[]): boolean {
     const clean = normalizeMoves(moves, this.objects);
     const changed = this._history.push(clean);
-    if (changed) saveMoves(this._host.sceneId, this._host.gridHash, clean);
+    if (changed) this._store();
     return changed;
   }
 
-  /** Puts the current layout (or the original, while paused) in use everywhere */
+  /** Visitor only: keeps the private layout on this device (none when it equals the published one) */
+  private _store(): void {
+    if (this.mode !== 'visitor') return;
+    const { sceneId, gridHash } = this._host;
+    if (sameMoves(this.moves, this._base.moves)) clearMoves(sceneId, gridHash);
+    else saveMoves(sceneId, gridHash, this.moves, this._base.updatedAt);
+  }
+
+  /** Puts the current layout (or the published one, while paused) in use everywhere */
   private _apply(fromHistory: boolean): void {
-    const moves = this._paused ? [] : this.moves;
-    if (fromHistory) saveMoves(this._host.sceneId, this._host.gridHash, this.moves);
+    const moves = this._paused ? this._base.moves : this.moves;
+    if (fromHistory) this._store();
     try {
       const patched = patchGrid(this._host.grid, this.objects, moves).grid;
       this._host.applyGrid(patched);
@@ -240,10 +348,14 @@ export class RearrangeController {
 
   /** After a change: says which tags can no longer be reached from the start (a warning only) */
   private _warnUnreachable(grid: NavGrid, moves: Move[]): void {
+    const cut = this._cutOff(grid, moves);
+    if (cut.length) this._host.toast(`Path blocked: ${cut.slice(0, 3).join(', ')}${cut.length > 3 ? ` and ${cut.length - 3} more` : ''} can't be reached`);
+  }
+
+  private _cutOff(grid: NavGrid, moves: Move[]): string[] {
     const planner = new NavPlanner(grid);
     const pois = layoutPois(this._host.getPois(), this.objects, moves, this._follow);
-    const cut = pois.filter(p => !planner.findPath(this._host.start, p.approach ?? p.position)).map(p => p.name);
-    if (cut.length) this._host.toast(`Path blocked: ${cut.slice(0, 3).join(', ')}${cut.length > 3 ? ` and ${cut.length - 3} more` : ''} can't be reached`);
+    return pois.filter(p => !planner.findPath(this._host.start, p.approach ?? p.position)).map(p => p.name);
   }
 
   private _movedPoiIds(moves: Move[]): Set<string> {

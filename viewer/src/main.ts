@@ -25,7 +25,7 @@ import { TouchControls } from './controls/touch_controls.js';
 import { isTouchDevice } from './ui/device.js';
 import { NavPlanner, type Point2 } from './nav/astar.js';
 import { validatePoiSet, PoiDraftStore, poiGoal } from './nav/pois.js';
-import { saveConfigFromEnv } from './nav/publish.js';
+import { saveConfigFromEnv, saveLayoutLive, SaveError } from './nav/publish.js';
 import { shareUrl, resolvePoiRef } from './nav/share.js';
 import { activeRoute, arGuideLoader } from './nav/active_route.js';
 import type { TagUI } from './ui/tag_ui.js';
@@ -35,7 +35,10 @@ import {
   fetchAndValidateManifest,
   loadSceneSplatAsset,
   fetchAssetWithVerification,
+  resolveManifestUrl,
+  resolveAssetUrl,
 } from './loader/manifest.js';
+import { parseLayout, type PublishedLayout } from './layout/layout_file.js';
 import { ViewerError } from './types.js';
 import { preventPageZoom, resetPageZoom } from './ui/no_page_zoom.js';
 import type { NavGrid, POI } from './contracts/types.js';
@@ -395,8 +398,31 @@ async function bootstrap() {
         .catch(err => console.warn('[Viewer] AR guidance unavailable:', err));
     }
 
-    /** Rearrange: the private layout is applied to the grid, the tags, the minimap and the scene */
+    /**
+     * The room layout for everyone (layout.json next to the manifest, optional). Not a manifest asset,
+     * so it is fetched fresh each visit and a missing file just means the room as scanned.
+     */
+    const layoutFile: Promise<string | null> = searchParams.get('layout') === 'off'
+      ? Promise.resolve(null)
+      : fetch(resolveAssetUrl('layout.json', resolveManifestUrl(sceneParam, baseUrl)), { cache: 'no-cache' })
+        .then(res => (res.ok ? res.text() : null))
+        .catch(() => null);
+
+    /**
+     * Rearrange: the layout in use is applied to the grid, the tags, the minimap and the scene.
+     * Everyone gets the published layout; ?rearrange=1 adds the private Rearrange panel, and tag
+     * mode the admin one that saves the layout for everyone.
+     */
     const startRearrange = async (gridData: NavGrid, gridHash: string) => {
+      const text = await layoutFile;
+      let published: PublishedLayout | null = null;
+      if (text) {
+        const parsed = parseLayout(text, manifest.scene_id, gridHash);
+        if (parsed.warning && !text.trimStart().startsWith('<')) console.warn('[Viewer]', parsed.warning);
+        published = parsed.layout;
+      }
+      const mode = isTagMode ? 'admin' : searchParams.get('rearrange') === '1' ? 'visitor' : 'view';
+      if (mode === 'view' && !published?.moves.length) return;
       try {
         const [{ RearrangeController }, { RearrangeUI }, { movedCorners }] = await Promise.all([
           import('./layout/rearrange.js'),
@@ -413,7 +439,8 @@ async function bootstrap() {
           getMesh: () => renderer.splatMesh,
           worldFromSplat: manifest.transform.world_from_splat,
           getPose: () => movementController?.pose ?? { x: manifest.start_pose.x, z: manifest.start_pose.z },
-          getPois: () => manifestPois,
+          // Tag mode owns the tags (an unsaved draft may differ from the live ones): admin leaves them as they are
+          getPois: () => (mode === 'admin' ? activePois : manifestPois),
           applyGrid: g => {
             gridProvider = new GridCollisionProvider(g);
             planner = new NavPlanner(g);
@@ -421,6 +448,7 @@ async function bootstrap() {
             if (targetPoi) planRoute(targetPoi, false);
           },
           applyPois: list => {
+            if (mode === 'admin') return;
             activePois = list;
             navUI.setPois(activePois);
             routeView.setPois(activePois);
@@ -432,15 +460,60 @@ async function bootstrap() {
           },
           toast: msg => rrUI?.toast(msg),
           layoutOff: searchParams.get('layout') === 'off',
+          mode,
+          published: published ? { moves: published.moves, locked: published.locked, updatedAt: published.updated_at } : undefined,
         });
-        rrUI = new RearrangeUI(rr, {
-          getPose: () => movementController?.pose ?? { x: 0, z: 0, yaw: 0 },
-          onOpenChange: () => movementController?.clearKeys(),
-        });
+        const saveConfig = saveConfigFromEnv(import.meta.env);
+        /** Admin: Save for everyone (same GitHub key and live folder as the tags) */
+        const saveLayout = async () => {
+          const toast = (msg: string) => rrUI?.toast(msg);
+          if (!saveConfig || !tagUI) return toast('Saving is not set up for this build');
+          const cut = rr.unreachable();
+          if (cut.length) return toast(`Not saved: ${cut.slice(0, 3).join(', ')}${cut.length > 3 ? ` and ${cut.length - 3} more` : ''} can't be reached`);
+          const token = await tagUI.getKey();
+          if (!token) return;
+          const n = rr.moves.length;
+          const ok = await tagUI.ask({
+            title: n ? `Save this layout (${n} piece${n === 1 ? '' : 's'} moved) for everyone?` : 'Put the room back as scanned for everyone?',
+            confirmLabel: 'Save for everyone',
+          });
+          if (!ok) return;
+          const layout = { sceneId: manifest.scene_id, gridHash, moves: rr.moves, locked: rr.locked };
+          try {
+            let res;
+            try {
+              res = await saveLayoutLive(saveConfig, token, layout, undefined, { expectedBase: rr.baseUpdatedAt });
+            } catch (err) {
+              if (!(err instanceof SaveError && err.conflict)) throw err;
+              const overwrite = await tagUI.ask({ title: `${err.message} Replace it with yours?`, confirmLabel: 'Replace live layout', cancelLabel: 'Keep live layout' });
+              if (!overwrite) return toast('Not saved. Reload the page to see the live layout.');
+              res = await saveLayoutLive(saveConfig, token, layout, undefined, { force: true });
+            }
+            rr.markPublished(res.updatedAt);
+            toast('Saved. The live site updates in about a minute.');
+          } catch (err) {
+            if (err instanceof SaveError && err.badToken) {
+              tagUI.forgetKey();
+              toast(`${err.message} Press Save to enter the key again.`);
+            } else {
+              toast(`Not saved: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          }
+        };
+        if (mode !== 'view') {
+          rrUI = new RearrangeUI(rr, {
+            getPose: () => movementController?.pose ?? { x: 0, z: 0, yaw: 0 },
+            onOpenChange: () => movementController?.clearKeys(),
+            save: mode === 'admin' ? saveLayout : undefined,
+          });
+        }
         rr.start();
         rearrange = rr;
         if (import.meta.env.DEV) (window as unknown as { __rr?: unknown }).__rr = { rr, ui: rrUI };
-        ui.addAction('rearrange-btn', 'rearrange', 'Rearrange', '', 'Move furniture around (only you see it)', () => rrUI?.toggle());
+        if (rrUI) {
+          const tip = mode === 'admin' ? 'Move furniture for everyone' : 'Move furniture around (only you see it)';
+          ui.addAction('rearrange-btn', 'rearrange', mode === 'admin' ? 'Layout' : 'Rearrange', '', tip, () => rrUI?.toggle());
+        }
       } catch (err) {
         console.warn('[Viewer] Rearrange unavailable:', err);
       }
@@ -464,7 +537,7 @@ async function bootstrap() {
           activeMode = 'Grid';
           movementController?.setCollision(gridProvider);
           ui.setMode(activeMode);
-          if (searchParams.get('rearrange') === '1' && !isTagMode) void startRearrange(gridData, gridAsset.sha256);
+          void startRearrange(gridData, gridAsset.sha256);
         })
         .catch(err => {
           console.warn('[Viewer] Optional NavGrid could not be loaded:', err);

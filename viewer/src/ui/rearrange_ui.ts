@@ -3,7 +3,9 @@
  *
  * An enlarged floor plan: drag a piece to move it (green = fits, red = it will snap back), turn it
  * with the two buttons (or Q / E), Undo, Redo, Reset and Done. Works the same with a mouse and a
- * finger, so it does not fight the touch walk controls. Changes stay on this device only.
+ * finger, so it does not fight the touch walk controls. A visitor's changes stay on this device
+ * only. In tag mode (admin) the same panel edits the layout for everyone: Lock fixes a piece for
+ * visitors, Original puts the room back as scanned, and Save for everyone commits it.
  */
 
 import { ensureTokens, icon, THEME } from './tokens.js';
@@ -18,6 +20,8 @@ export interface RearrangeUIOptions {
   getPose: () => { x: number; z: number; yaw: number };
   /** Called when the panel opens or closes (stop walking keys, release the mouse) */
   onOpenChange?: (open: boolean) => void;
+  /** Admin (tag mode): saves the layout for everyone */
+  save?: () => Promise<void>;
 }
 
 export class RearrangeUI {
@@ -25,7 +29,11 @@ export class RearrangeUI {
   private readonly _canvas: HTMLCanvasElement;
   private readonly _hint: HTMLElement;
   private readonly _toasts: HTMLElement;
+  private readonly _note: HTMLElement;
   private readonly _btn: Record<'left' | 'right' | 'undo' | 'redo' | 'reset' | 'done', HTMLButtonElement>;
+  private readonly _lockBtn: HTMLButtonElement | null = null;
+  private readonly _saveBtn: HTMLButtonElement | null = null;
+  private _saving = false;
   private _open = false;
   private _selected: number | null = null;
   private _view = { scale: 1, ox: 0, oz: 0, minX: 0, minZ: 0 };
@@ -51,14 +59,16 @@ export class RearrangeUI {
     const panel = document.createElement('div');
     panel.className = 'rr-panel';
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Rearrange furniture');
+    const admin = _rr.mode === 'admin';
+    panel.setAttribute('aria-label', admin ? 'Room layout for everyone' : 'Rearrange furniture');
     panel.innerHTML = `
-      <div class="rr-head"><span class="rr-title ns-label">Rearrange</span><span class="rr-note">Only you see these changes</span></div>
+      <div class="rr-head"><span class="rr-title ns-label">${admin ? 'Layout for everyone' : 'Rearrange'}</span><span class="rr-note"></span></div>
       <canvas class="rr-canvas" aria-label="Floor plan: drag a piece to move it"></canvas>
       <div class="rr-hint"></div>
       <div class="rr-tools"></div>`;
     this._canvas = panel.querySelector('canvas')!;
     this._hint = panel.querySelector('.rr-hint')!;
+    this._note = panel.querySelector('.rr-note')!;
     const tools = panel.querySelector('.rr-tools')!;
     const make = (cls: string, iconName: string, label: string, title: string, onClick: () => void) => {
       const b = document.createElement('button');
@@ -77,9 +87,19 @@ export class RearrangeUI {
       right: make('rr-right', 'turnRight', 'Turn right', `Turn ${step}° right (E)`, () => this._turn(-step)),
       undo: make('rr-undo', 'undo', 'Undo', 'Undo (Ctrl+Z)', () => this._rr.undo()),
       redo: make('rr-redo', 'redo', 'Redo', 'Redo (Ctrl+Y)', () => this._rr.redo()),
-      reset: make('rr-reset', 'reset', 'Reset', 'Put everything back as scanned', () => this._rr.reset()),
+      reset: admin
+        ? make('rr-reset', 'reset', 'Original', 'Put everything back as scanned (then Save for everyone)', () => this._rr.reset())
+        : make('rr-reset', 'reset', 'Reset', _rr.baseMoves.length ? 'Back to the room as the owner set it' : 'Put everything back as scanned', () => this._rr.reset()),
       done: make('rr-done', 'close', 'Done', 'Close Rearrange (Esc)', () => this.close()),
     };
+    if (admin) {
+      this._lockBtn = make('rr-lock', 'lock', 'Lock', 'Lock or unlock the selected piece for visitors', () => {
+        if (this._selected !== null) this._rr.toggleLock(this._selected);
+      });
+      this._saveBtn = make('rr-save', 'save', 'Save for everyone', 'Save this layout to the live site', () => void this._save());
+      tools.insertBefore(this._lockBtn, this._btn.undo);
+      tools.insertBefore(this._saveBtn, this._btn.done);
+    }
     this._layer.appendChild(panel);
     document.body.appendChild(this._layer);
 
@@ -148,14 +168,42 @@ export class RearrangeUI {
     this._btn.right.disabled = !sel;
     this._btn.undo.disabled = !this._rr.canUndo;
     this._btn.redo.disabled = !this._rr.canRedo;
-    this._btn.reset.disabled = this._rr.moves.length === 0;
+    const admin = this._rr.mode === 'admin';
+    const target = admin ? [] : this._rr.baseMoves;
+    this._btn.reset.disabled = JSON.stringify(this._rr.moves) === JSON.stringify(target);
+    if (this._lockBtn) {
+      this._lockBtn.disabled = !sel;
+      const locked = sel && this._rr.isLocked(this._selected!);
+      this._lockBtn.querySelector('span')!.textContent = locked ? 'Unlock' : 'Lock';
+    }
+    if (this._saveBtn) {
+      this._saveBtn.disabled = this._saving || !this._rr.dirty;
+      this._saveBtn.querySelector('span')!.textContent = this._saving ? 'Saving…' : 'Save for everyone';
+    }
+    this._note.textContent = admin
+      ? (this._rr.dirty ? 'Not saved yet' : 'Saved, everyone sees this')
+      : 'Only you see these changes';
     const d = this._rr.dragging;
     this._hint.textContent = d
       ? (d.ok ? 'Fits here. Let go to place it.' : 'No room here. Let go and it moves back.')
-      : sel
-        ? 'Drag it to move, or turn it with the buttons.'
+      : sel && !admin && this._rr.isLocked(this._selected!)
+        ? 'This piece stays where it is.'
+        : sel
+        ? (admin && this._rr.isLocked(this._selected!) ? 'Locked: visitors can\'t move it. You still can.' : 'Drag it to move, or turn it with the buttons.')
         : 'Tap or click a piece of furniture, then drag it.';
     if (this._open) this._draw();
+  }
+
+  private async _save(): Promise<void> {
+    if (!this._opts.save || this._saving) return;
+    this._saving = true;
+    this._sync();
+    try {
+      await this._opts.save();
+    } finally {
+      this._saving = false;
+      this._sync();
+    }
   }
 
   private _turn(stepDeg: number): void {
@@ -257,10 +305,23 @@ export class RearrangeUI {
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      poly(movedCorners(o, m));
+      const corners = movedCorners(o, m);
+      poly(corners);
       const isDrag = drag?.id === o.id;
-      ctx.fillStyle = isDrag ? (drag!.ok ? 'rgba(46, 204, 113, 0.55)' : 'rgba(231, 76, 60, 0.6)') : THEME.planBox;
+      const locked = this._rr.isLocked(o.id);
+      ctx.fillStyle = isDrag ? (drag!.ok ? 'rgba(46, 204, 113, 0.55)' : 'rgba(231, 76, 60, 0.6)') : locked ? '#232a3d' : THEME.planBox;
       ctx.fill();
+      if (locked && !isDrag) {
+        // Small padlock in the middle of a locked piece
+        const c = this._toPx({ x: corners.reduce((s, p) => s + p.x, 0) / corners.length, z: corners.reduce((s, p) => s + p.z, 0) / corners.length });
+        ctx.strokeStyle = THEME.planBoxLine;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(c.px - 4, c.py - 1, 8, 6);
+        ctx.beginPath();
+        ctx.arc(c.px, c.py - 1, 3, Math.PI, 0);
+        ctx.stroke();
+        poly(corners);
+      }
       ctx.lineWidth = this._selected === o.id ? 2.5 : 1;
       ctx.strokeStyle = this._selected === o.id ? THEME.gold : THEME.planBoxLine;
       ctx.stroke();

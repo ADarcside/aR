@@ -11,8 +11,10 @@ import type { NavGrid, POI } from '../contracts/types.js';
 import { kindOf } from '../nav/floorplan.js';
 import type { MovableObject } from './objects.js';
 import { patchGrid, unpackBits, backToOriginal, isIdentityMove, type Move } from './regrid.js';
+import { cleanMoveList } from './layout_file.js';
 
 export type { Move } from './regrid.js';
+export { parseLayout, layoutText, LAYOUT_SCHEMA, type PublishedLayout } from './layout_file.js';
 
 export const LAYOUT_LIMITS = {
   /** At most this many objects moved at once */
@@ -45,7 +47,7 @@ export function normalizeMoves(moves: Move[], objects: MovableObject[]): Move[] 
 
 const round = (v: number): number => Math.round(v * 1000) / 1000;
 
-const sameMoves = (a: Move[], b: Move[]): boolean =>
+export const sameMoves = (a: Move[], b: Move[]): boolean =>
   a.length === b.length && a.every((m, i) => m.id === b[i].id && m.dx === b[i].dx && m.dz === b[i].dz && m.turnDeg === b[i].turnDeg);
 
 /** Undo / redo over whole layouts. Every drop, turn and reset is one step */
@@ -106,7 +108,15 @@ export const storageKey = (sceneId: string, gridHash: string): string => `ns-rea
 /** In-memory fallback when localStorage is blocked: the layout lasts until the page closes */
 const memoryStore = new Map<string, string>();
 
-export function loadMoves(sceneId: string, gridHash: string): Move[] {
+/** A private layout as stored: the moves, and the published layout they were made on top of */
+export interface PrivateLayout {
+  moves: Move[];
+  /** updated_at of the published layout in use when these moves were made (null: there was none) */
+  base: string | null;
+}
+
+/** The private layout on this device, or null when there is none */
+export function loadPrivate(sceneId: string, gridHash: string): PrivateLayout | null {
   const key = storageKey(sceneId, gridHash);
   let raw: string | null = null;
   try {
@@ -115,30 +125,47 @@ export function loadMoves(sceneId: string, gridHash: string): Move[] {
     raw = memoryStore.get(key) ?? null;
   }
   if (raw === null) raw = memoryStore.get(key) ?? null;
-  if (!raw) return [];
+  if (!raw) return null;
   try {
-    const data = JSON.parse(raw) as { moves?: unknown };
-    if (!Array.isArray(data.moves)) return [];
-    return data.moves
-      .filter((m): m is Move => !!m && typeof m === 'object' &&
-        ['id', 'dx', 'dz', 'turnDeg'].every(k => Number.isFinite((m as Record<string, unknown>)[k])))
-      .map(m => ({ id: m.id, dx: m.dx, dz: m.dz, turnDeg: m.turnDeg }));
+    const data = JSON.parse(raw) as { moves?: unknown; base?: unknown };
+    if (!Array.isArray(data.moves)) return null;
+    return { moves: cleanMoveList(data.moves), base: typeof data.base === 'string' ? data.base : null };
   } catch {
-    return [];
+    return null;
   }
 }
 
-export function saveMoves(sceneId: string, gridHash: string, moves: Move[]): void {
+export function loadMoves(sceneId: string, gridHash: string): Move[] {
+  return loadPrivate(sceneId, gridHash)?.moves ?? [];
+}
+
+/** Stores the private layout; with no moves and no published base it is removed (the original room) */
+export function saveMoves(sceneId: string, gridHash: string, moves: Move[], base: string | null = null): void {
   const key = storageKey(sceneId, gridHash);
-  const raw = JSON.stringify({ v: 1, moves });
+  if (!moves.length && base === null) {
+    clearMoves(sceneId, gridHash);
+    return;
+  }
+  const raw = JSON.stringify({ v: 2, moves, base });
   memoryStore.set(key, raw);
   try {
-    if (moves.length) localStorage.setItem(key, raw);
-    else localStorage.removeItem(key);
+    localStorage.setItem(key, raw);
   } catch {
     // Storage blocked (private window, preview): the in-memory copy keeps it for this page
   }
 }
+
+/** Forgets the private layout (this device follows the published layout again) */
+export function clearMoves(sceneId: string, gridHash: string): void {
+  const key = storageKey(sceneId, gridHash);
+  memoryStore.delete(key);
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
 
 // -----------------------------------------------------------------------------
 // Where things end up
