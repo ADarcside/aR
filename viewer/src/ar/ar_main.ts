@@ -5,8 +5,10 @@
  *
  * Phase 1: support check, Start AR, floor ring, Exit.
  * Phase 2: two taps on the floor marks (tape crosses), distance and height checks, preview pins,
- * Flip, Redo, and WebXR anchors to keep the alignment locked. After "Yes" the page shows the pins
- * and says route guidance comes in the next update.
+ * Flip, Redo, and WebXR anchors to keep the alignment locked.
+ * Phase 3: after "Yes", a route from where the phone is to the place in the link (?to=), drawn as
+ * a floating destination pin and turn arrows at the next corner, with metres left, a new route
+ * when the walker leaves it, and an arrival screen.
  *
  * Link switches: ?scene=<id>  ?to=<place>  ?marks=ax,az,bx,bz (test marks)  ?pois=<url> (test
  * tags, no hash check)  ?debug=1 (tracking line).
@@ -19,18 +21,20 @@ import { ArSession, checkArSupport, type ArFrameInfo, type TrackedAnchor } from 
 import { FloorWatch } from './floor.js';
 import { arTarget, viewerUrlFromAr } from './links.js';
 import { findMarkPairs, marksFromParam, visiblePlaces, type MarkPair } from './marks.js';
-import { TapSampler, checkTaps, solveAlignment, type Alignment, type Vec3 } from './align.js';
+import { TapSampler, arToScene, checkTaps, solveAlignment, type Alignment, type Vec3 } from './align.js';
+import { RouteFollower, type GuideState } from './guidance.js';
 import { loadLang, phrase, saveLang, type Lang, type PhraseKey } from './phrases.js';
 import { fetchAndValidateManifest, fetchAssetWithVerification, parseSceneParam } from '../loader/manifest.js';
 import { validatePoiSet } from '../nav/pois.js';
 import { resolvePoiRef } from '../nav/share.js';
-import type { POI } from '../contracts/types.js';
+import { NavPlanner, type Point2 } from '../nav/astar.js';
+import type { NavGrid, POI } from '../contracts/types.js';
 
 /** What the page knows about the room once the small scene files are in */
 type SceneInfo =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'ok'; name: string; pois: POI[]; places: POI[]; target: POI | null };
+  | { status: 'ok'; name: string; pois: POI[]; places: POI[]; target: POI | null; planner: NavPlanner | null };
 
 type Phrase = { key: PhraseKey; vars?: Record<string, string | number> };
 
@@ -39,7 +43,9 @@ const DETAIL_EVERY_MS = 250;
 /** How long a tap message ("hold still") stays before the live line returns (ms) */
 const TAP_MESSAGE_MS = 2500;
 /** Shown on the ?debug=1 line, to tell which build a phone screenshot is from */
-const AR_BUILD = 'build p2-7';
+const AR_BUILD = 'build p3-1';
+/** Walking pace for the time left (m/s); the same value as WALK_SPEED_MPS in ui/nav_ui.ts (not imported, to keep the viewer UI out of the AR page) */
+const WALK_SPEED_MPS = 1.2;
 /** Preview pins: places within this distance of the marks, nearest first, at most PIN_MAX */
 const PIN_RADIUS_M = 12;
 const PIN_MAX = 12;
@@ -111,6 +117,14 @@ function bootstrap(): void {
   let tapMessage: { text: Phrase; until: number } | null = null;
   const pa: Vec3 = { x: 0, y: 0, z: 0 };
   const pb: Vec3 = { x: 0, y: 0, z: 0 };
+
+  // Guidance (phase 3)
+  let follower: RouteFollower | null = null;
+  let guide: GuideState | null = null;
+  const walker3: Vec3 = { x: 0, y: 0, z: 0 };
+  const ahead3: Vec3 = { x: 0, y: 0, z: 0 };
+  const walker: Point2 = { x: 0, z: 0 };
+  const facing: Point2 = { x: 0, z: -1 };
 
   const machine = new ArMachine();
   const t = (key: PhraseKey, vars?: Record<string, string | number>) => phrase(lang, key, vars);
@@ -224,9 +238,14 @@ function bootstrap(): void {
       message = t('roomLost');
       note = t('roomLostHint');
       actions = [{ id: 'redo', label: t('redo') }];
+    } else if (state === 'arrived') {
+      const target = scene.status === 'ok' ? scene.target : null;
+      message = t('arrivedTitle', { place: target?.name ?? '' });
+      note = t('arrivedHint');
     } else {
-      message = t('aligned');
-      note = t('phase2Note');
+      const target = scene.status === 'ok' ? scene.target : null;
+      message = target ? t('navGoing', { place: target.name }) : t('aligned');
+      note = target ? t('navHint') : t('phase2Note');
       actions = [{ id: 'redo', label: t('redo') }];
     }
     return { kind: 'session', message, detail: '', note, actions, exit: t('exit'), lang: langLabel() };
@@ -252,9 +271,70 @@ function bootstrap(): void {
 
   machine.onChange((state, prev) => {
     if (state === 'align-a' && prev === 'find-floor') preparePair();
-    if (state === 'align-a') sampler.reset();
+    if (state === 'align-a') {
+      sampler.reset();
+      stopGuidance();
+    }
+    if (state === 'navigate' && prev === 'confirm') startGuidance();
+    if (state === 'arrived') view?.setArrows(null);
     render();
   });
+
+  /** Starts following a route to the place in the link, when there is one and a floor map. */
+  function startGuidance(): void {
+    const target = scene.status === 'ok' ? scene.target : null;
+    const planner = scene.status === 'ok' ? scene.planner : null;
+    if (!target || !view) return;
+    const goal: Point2 = { x: target.position.x, z: target.position.z };
+    view.setDestination(goal);
+    view.setPinsVisible(false);
+    // No floor map: a straight line to the place is still better than nothing
+    follower = new RouteFollower(from => (planner ? (planner.findPath(from, goal)?.points ?? null) : [{ ...from }, goal]));
+    guide = null;
+  }
+
+  function stopGuidance(): void {
+    follower = null;
+    guide = null;
+    view?.setDestination(null);
+    view?.setArrows(null);
+    view?.setPinsVisible(true);
+  }
+
+  /** One guidance step: where the walker is in the scan, the route, arrows, pin, arrival. */
+  function guideFrame(info: ArFrameInfo): void {
+    if (!follower || !view || !info.camera || alignmentLost()) return;
+    arToScene(alignment, info.camera, walker3);
+    walker.x = walker3.x;
+    walker.z = walker3.z;
+    let haveFacing = false;
+    if (info.cameraForward) {
+      ahead3.x = info.camera.x + info.cameraForward.x;
+      ahead3.y = info.camera.y;
+      ahead3.z = info.camera.z + info.cameraForward.z;
+      arToScene(alignment, ahead3, ahead3);
+      facing.x = ahead3.x - walker3.x;
+      facing.z = ahead3.z - walker3.z;
+      haveFacing = Math.hypot(facing.x, facing.z) > 0.05;
+    }
+    guide = follower.update(info.time, walker, haveFacing ? facing : null);
+    const target = scene.status === 'ok' ? scene.target : null;
+    if (target) {
+      const d = Math.hypot(target.position.x - walker.x, target.position.z - walker.z);
+      view.updateDestination(d, t('pinLabel', { place: target.name, d: Math.max(1, Math.round(guide.noRoute ? d : guide.remainingM)) }));
+    }
+    if (machine.state === 'navigate') {
+      view.setArrows(guide.next && !guide.noRoute ? guide.next : null, info.time);
+      if (guide.arrivedNow) machine.send('arrive');
+    }
+  }
+
+  /** "about 20 s" / "about 2 min" for a route length, in the current language */
+  function walkTimeText(metres: number): string {
+    const sec = metres / WALK_SPEED_MPS;
+    if (sec < 55) return t('timeSec', { n: Math.max(5, Math.round(sec / 5) * 5) });
+    return t('timeMin', { n: Math.max(1, Math.round(sec / 60)) });
+  }
 
   /** Where a tapped mark is now: the anchor's position plus the tap offset, else the tap itself. */
   function currentPoint(rec: TapRecord, out: Vec3): Vec3 {
@@ -431,7 +511,16 @@ function bootstrap(): void {
       const d = Math.hypot(info.floorPoint.x - tapA.point.x, info.floorPoint.z - tapA.point.z);
       parts.push(t('liveDistance', { d: d.toFixed(2), mark: pair.labelA, e: pair.distanceM.toFixed(2) }));
     } else if (state === 'navigate') {
-      parts.push(t(anchored() ? 'anchorsOn' : 'anchorsOff'));
+      if (follower && guide) {
+        if (guide.noRoute) parts.push(t('navNoRoute'));
+        else {
+          const left = Math.max(0, guide.remainingM);
+          parts.push(t('navLeft', { d: left < 10 ? left.toFixed(1) : Math.round(left), time: walkTimeText(left) }));
+          if (guide.facingAway) parts.push(t('navTurnAround'));
+        }
+      }
+      if (!anchored()) parts.push(t('anchorsOff'));
+      else if (!follower) parts.push(t('anchorsOn'));
     }
     if (debug) {
       const h = info.heightAboveFloorM;
@@ -449,6 +538,13 @@ function bootstrap(): void {
       };
       if (tapA || tapB)
         parts.push(`anchor A ${anchorState(tapA)} · B ${anchorState(tapB)} · drops ${dropCount} · resets ${session?.resets ?? 0}`);
+      if (follower) {
+        const nx = guide?.next;
+        parts.push(
+          `walker ${walker.x.toFixed(2)}, ${walker.z.toFixed(2)} · routes ${follower.plans}` +
+            (nx ? ` · next ${nx.turn} in ${nx.distM.toFixed(1)} m` : '')
+        );
+      }
       parts.push(AR_BUILD);
     }
     return parts.join('\n');
@@ -475,6 +571,7 @@ function bootstrap(): void {
       view?.setRing(null, false);
       // Anchors follow ARCore's improving map, so the alignment is refreshed every frame
       applyAlignment();
+      if (state === 'navigate' || state === 'arrived') guideFrame(info);
       const lost = alignmentLost();
       if (lost && state === 'navigate') machine.send('tracking-lost');
       else if (!lost && state === 'tracking-lost') machine.send('tracking-back');
@@ -486,6 +583,7 @@ function bootstrap(): void {
   };
 
   const onEnd = (): void => {
+    stopGuidance();
     lastTracking = true;
     trackingDropped = false;
     dropCount = 0;
@@ -532,6 +630,20 @@ function bootstrap(): void {
     window.location.assign(backUrl);
   }
 
+  /** The walkable floor map from the manifest, or null (the route then is a straight line) */
+  async function loadPlanner(): Promise<NavPlanner | null> {
+    try {
+      const manifest = await fetchAndValidateManifest(sceneId, baseUrl);
+      const gridId = manifest.assets.grid;
+      if (!gridId || !manifest.asset_table[gridId]) return null;
+      const buf = await fetchAssetWithVerification(manifest.asset_table[gridId]);
+      return new NavPlanner(JSON.parse(new TextDecoder().decode(buf)) as NavGrid);
+    } catch (err) {
+      console.warn('[AR] Floor map could not be loaded, routes will be straight lines:', err);
+      return null;
+    }
+  }
+
   async function loadPoiSet(): Promise<POI[]> {
     let data: unknown;
     if (devPoisUrl) {
@@ -554,9 +666,9 @@ function bootstrap(): void {
   // Scene files and the support check run side by side; neither blocks the other
   void (async () => {
     try {
-      const pois = await loadPoiSet();
+      const [pois, planner] = await Promise.all([loadPoiSet(), loadPlanner()]);
       const places = visiblePlaces(pois);
-      scene = { status: 'ok', name: sceneId, pois, places, target: resolvePoiRef(places, targetRef) };
+      scene = { status: 'ok', name: sceneId, pois, places, target: resolvePoiRef(places, targetRef), planner };
     } catch (err) {
       console.warn('[AR] Room data could not be loaded:', err);
       scene = { status: 'failed' };
