@@ -22,7 +22,10 @@
   padding: var(--ns-space-3);
   border-radius: var(--ns-radius-lg);
   border: 1px solid var(--ns-border-strong);
-  background: var(--ns-surface-strong);
+  /* Nearly opaque: in tag mode the Places panel sits right behind it */
+  background: rgba(10, 12, 20, 0.97);
+  /* Own backdrop: the buttons' glass blur then shows the panel, not what lies behind it */
+  backdrop-filter: blur(8px);
   box-shadow: var(--ns-shadow);
 }
 .rr-head {
@@ -90,4 +93,34 @@
   .rr-panel { padding: var(--ns-space-2); }
   .rr-tools .ns-btn span { display: none; }
   .rr-tools .ns-btn { padding: 0 var(--ns-space-2); }
+}
+/* Phones and tablets: finger-sized buttons */
+@media (pointer: coarse) {
+  .rr-tools .ns-btn { min-height: 44px; min-width: 44px; justify-content: center; }
+}
+/* Short screens (phone held sideways): plan on the left, buttons in a column on the right */
+@media (max-height: 500px) {
+  .rr-panel {
+    width: min(720px, 100%);
+    height: calc(100dvh - var(--ns-hud-top) - var(--ns-target) - 32px);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto 1fr auto;
+    padding: var(--ns-space-2);
+  }
+  .rr-head { grid-column: 1 / -1; }
+  .rr-canvas { grid-column: 1; grid-row: 2; aspect-ratio: auto; height: 100%; min-height: 0; }
+  .rr-hint { grid-column: 1; grid-row: 3; min-height: 0; }
+  .rr-tools {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
+    grid-auto-rows: 44px;
+    gap: 6px;
+    align-content: start;
+  }
+  .rr-tools .ns-btn { padding: 0; justify-content: center; }
+  .rr-tools .ns-btn span { display: none; }
+  .rr-tools .rr-done { margin-left: 0; }
 }

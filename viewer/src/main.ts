@@ -219,6 +219,8 @@ async function bootstrap() {
     let loadedGrid: NavGrid | null = null;
     // Rearrange (move furniture, visitor mode behind ?rearrange=1): loaded on demand once the grid is in
     let rearrange: { update: () => void; refreshPois: () => void; setPaused: (on: boolean) => void } | null = null;
+    /** True while the Rearrange panel is open (the 3D view then drags furniture instead of grabbing the mouse) */
+    let rearrangeOpen = (): boolean => false;
     let targetPoi: POI | null = null;
     /** Start of the route when it is another place ("From" picker or ?from=); null = from the walker */
     let routeFrom: POI | null = null;
@@ -506,6 +508,14 @@ async function bootstrap() {
             onOpenChange: () => movementController?.clearKeys(),
             save: mode === 'admin' ? saveLayout : undefined,
           });
+          // Laptop extra: drag a piece straight in the 3D view while the panel is open
+          const ray = new THREE.Raycaster();
+          rrUI.attach3D(canvas, (cx, cy) => {
+            const rect = canvas.getBoundingClientRect();
+            ray.setFromCamera(new THREE.Vector2(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1), camera);
+            return { origin: ray.ray.origin, dir: ray.ray.direction };
+          });
+          rearrangeOpen = () => rrUI?.isOpen ?? false;
         }
         rr.start();
         rearrange = rr;
@@ -904,7 +914,7 @@ async function bootstrap() {
 
     // Pointer Lock click-to-lock
     canvas.addEventListener('click', () => {
-      if (tagUI?.isFormOpen) return;
+      if (tagUI?.isFormOpen || rearrangeOpen()) return;
       // Touch screens look by dragging (iOS has no pointer lock)
       if (touchControls || typeof canvas.requestPointerLock !== 'function') return;
       if (document.pointerLockElement !== canvas) {

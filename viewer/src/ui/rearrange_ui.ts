@@ -18,6 +18,9 @@ type Pt = { x: number; z: number };
 type Box = { minX: number; minZ: number; maxX: number; maxZ: number };
 /** One box as the box tool shows it */
 interface ToolBox { id: number; box: Box; removed: boolean; edited: boolean; added: boolean; movable: boolean }
+type V3 = { x: number; y: number; z: number };
+/** A ray from the camera through a point of the 3D view (world metres) */
+export type ViewRay = (clientX: number, clientY: number) => { origin: V3; dir: V3 } | null;
 type BoxDrag = { id: number | null; kind: 'move' | 'corner' | 'new'; corner: [0 | 1, 0 | 1]; start: Pt; orig: Box; cur: Box };
 
 export interface RearrangeUIOptions {
@@ -48,6 +51,9 @@ export class RearrangeUI {
   private _view = { scale: 1, ox: 0, oz: 0, minX: 0, minZ: 0 };
   private _drag: { id: number; start: Pt; base: Move; moved: boolean } | null = null;
   private _raf = 0;
+  /** Laptop extra: dragging a piece straight in the 3D view while the panel is open */
+  private _viewRay: ViewRay | null = null;
+  private _drag3d: { id: number; pointerId: number; y: number; grab: Pt; base: Move; moved: boolean; sx: number; sy: number } | null = null;
 
   constructor(private readonly _rr: RearrangeController, private readonly _opts: RearrangeUIOptions) {
     ensureTokens();
@@ -216,6 +222,72 @@ export class RearrangeUI {
         ? (admin && this._rr.isLocked(this._selected!) ? 'Locked: visitors can\'t move it. You still can.' : 'Drag it to move, or turn it with the buttons.')
         : 'Tap or click a piece of furniture, then drag it.';
     if (this._open) this._draw();
+  }
+
+  // --- 3D drag (laptop) ------------------------------------------------------------------------
+
+  /**
+   * While the panel is open, a mouse press on a piece in the 3D view picks it up and slides it on
+   * the floor (kept at the height you grabbed it, so it stays under the cursor). Touch screens use
+   * the plan only, so the walk controls keep working.
+   */
+  attach3D(canvas: HTMLElement, ray: ViewRay): void {
+    this._viewRay = ray;
+    canvas.addEventListener('pointerdown', e => {
+      if (!this._open || this._boxMode || e.pointerType === 'touch' || e.button !== 0 || this._rr.paused) return;
+      const r = this._viewRay?.(e.clientX, e.clientY);
+      const hit = r && this._pick3D(r.origin, r.dir);
+      if (!hit) return;
+      this._selected = hit.id;
+      if (!this._rr.beginDrag(hit.id)) return this._sync();
+      e.preventDefault();
+      e.stopPropagation();
+      canvas.setPointerCapture?.(e.pointerId);
+      const base = this._rr.moves.find(m => m.id === hit.id) ?? { id: hit.id, dx: 0, dz: 0, turnDeg: 0 };
+      this._drag3d = { id: hit.id, pointerId: e.pointerId, y: hit.y, grab: { x: hit.x, z: hit.z }, base, moved: false, sx: e.clientX, sy: e.clientY };
+      document.body.style.cursor = 'grabbing';
+    });
+    canvas.addEventListener('pointermove', e => {
+      const d = this._drag3d;
+      if (!d || e.pointerId !== d.pointerId) return;
+      if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
+      d.moved = true;
+      const r = ray(e.clientX, e.clientY);
+      if (!r || Math.abs(r.dir.y) < 1e-4) return;
+      const t = (d.y - r.origin.y) / r.dir.y;
+      if (t <= 0 || t > 30) return; // pointing above the grab height: hold the last spot
+      const x = r.origin.x + r.dir.x * t, z = r.origin.z + r.dir.z * t;
+      this._rr.dragTo({ id: d.id, dx: d.base.dx + x - d.grab.x, dz: d.base.dz + z - d.grab.z, turnDeg: d.base.turnDeg });
+    });
+    const end = (e: PointerEvent) => {
+      const d = this._drag3d;
+      if (!d || e.pointerId !== d.pointerId) return;
+      this._drag3d = null;
+      document.body.style.cursor = '';
+      if (d.moved && e.type === 'pointerup') this._rr.endDrag();
+      else this._rr.cancelDrag();
+    };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+  }
+
+  /** True while a 3D press is on a piece (the view must not grab the mouse for looking) */
+  get busy3D(): boolean {
+    return this._drag3d !== null;
+  }
+
+  /** First piece the ray meets: marches along it (2 cm steps, 10 m) against each moved box */
+  private _pick3D(o: V3, d: V3): { id: number; x: number; y: number; z: number } | null {
+    const shapes = this._rr.objects.map(ob => ({ ob, poly: movedCorners(ob, this._moveOf(ob.id)) }));
+    const len = Math.hypot(d.x, d.y, d.z) || 1;
+    for (let t = 0.05; t < 10; t += 0.02) {
+      const x = o.x + (d.x / len) * t, y = o.y + (d.y / len) * t, z = o.z + (d.z / len) * t;
+      if (y < 0) break; // below the floor
+      for (const { ob, poly } of shapes) {
+        if (y <= ob.y1 && inside(poly, { x, z })) return { id: ob.id, x, y, z };
+      }
+    }
+    return null;
   }
 
   // --- Box tool (admin) -------------------------------------------------------------------------
