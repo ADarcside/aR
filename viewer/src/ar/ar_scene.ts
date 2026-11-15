@@ -38,6 +38,7 @@ export class ArScene {
   readonly sceneRoot = new THREE.Group();
   private readonly ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly dot: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  private readonly tmp = new THREE.Vector3();
   private readonly searchColor = new THREE.Color(THEME.white);
   private readonly foundColor = new THREE.Color(THEME.gold);
   private readonly tapGroup = new THREE.Group();
@@ -237,6 +238,23 @@ export class ArScene {
     }
     this.goalSpot.position.set(p.x, 0.015, p.z);
     this.goalSpot.visible = true;
+  }
+
+  /**
+   * Where a scene point (plain scene coordinates, inside sceneRoot) lands in the camera view:
+   * normalised device coordinates (x right, y up, -1..1 on screen) and whether it is behind the
+   * phone. Null before the first camera frame.
+   */
+  projectScenePoint(x: number, y: number, z: number): { x: number; y: number; behind: boolean } | null {
+    const xr = this.renderer.xr.getCamera();
+    const cam = xr.cameras.length > 0 ? xr.cameras[0] : xr;
+    if (!cam.projectionMatrix.elements.some(v => v !== 0)) return null;
+    const v = this.tmp.set(x, y, z);
+    this.sceneRoot.localToWorld(v);
+    v.applyMatrix4(cam.matrixWorldInverse);
+    const behind = v.z > 0;
+    v.applyMatrix4(cam.projectionMatrix);
+    return { x: v.x, y: v.y, behind };
   }
 
   /** Hides or shows the preview pins (they stay during guidance, but can clutter) */
