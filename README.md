@@ -47,6 +47,15 @@ The Round 1 link above stays as it was submitted.
 
 The details are in [docs/round2-plan.md](docs/round2-plan.md). The data format is in [pipeline/schemas/pois.schema.json](pipeline/schemas/pois.schema.json), the pathfinder in [viewer/src/nav/astar.ts](viewer/src/nav/astar.ts), and search in [viewer/src/nav/search.ts](viewer/src/nav/search.ts).
 
+## AR guide on the phone (Round 3 bonus, not on the live site yet)
+
+An Android phone with Chrome and ARCore can follow a route through its camera: gold arrows on the floor, a floating pin over the place, an arrow at the screen edge when the target is out of view, a buzz on arrival, and English or Hindi hints. It is a separate page, `ar.html`, built only when `VITE_AR=1` is set. A normal build has no AR button and no AR code, so the 3D viewer stays exactly as it is.
+
+- **Alignment:** two tape crosses on the floor about 2 m apart, tagged in tag mode as `Mark 1A` and `Mark 1B`. In AR, the visitor taps the two crosses. Marks never show to visitors.
+- **Ways in:** the **AR** button on the route card, a direct link `ar.html?to=<place id>`, or the printable QR sheet at `ar.html?qr=1` (one code per place, plus one that opens AR with no place picked).
+- **Offline:** after one visit online, the AR page, its scripts and the room's small files are kept on the phone, so a route still works in flight mode. The offline copy covers only `ar.html`, never the 3D viewer.
+- **Build:** `VITE_AR=1 scripts/build_site.sh <run>/publish/<scene_id> site`. The site steps are in [docs/sop.md](docs/sop.md#10-ar-guide-at-a-venue), and the code is in [viewer/src/ar/](viewer/src/ar/).
+
 ## How a room becomes a link
 
 ```mermaid

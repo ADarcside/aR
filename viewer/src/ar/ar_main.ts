@@ -29,6 +29,7 @@ import { RouteFollower, type GuideState } from '../nav/route_follower.js';
 import { VoiceGuide, type GuideInput } from '../nav/voice_guide.js';
 import { primeSpeechOnFirstGesture } from '../nav/voice_pref.js';
 import { edgeArrow } from './edge_arrow.js';
+import { startOffline } from './offline.js';
 import { searchPois } from '../nav/search.js';
 import { loadLang, phrase, saveLang, type Lang, type PhraseKey } from './phrases.js';
 import { fetchAndValidateManifest, fetchAssetWithVerification, parseSceneParam } from '../loader/manifest.js';
@@ -50,7 +51,7 @@ const DETAIL_EVERY_MS = 250;
 /** How long a tap message ("hold still") stays before the live line returns (ms) */
 const TAP_MESSAGE_MS = 2500;
 /** Shown on the ?debug=1 line, to tell which build a phone screenshot is from */
-const AR_BUILD = 'build p4-voice1';
+const AR_BUILD = 'build p5-2';
 /** Preview pins: places within this distance of the marks, nearest first, at most PIN_MAX */
 const PIN_RADIUS_M = 12;
 const PIN_MAX = 12;
@@ -91,6 +92,8 @@ function bootstrap(): void {
   const testMarks = marksFromParam(params.get('marks'));
   const devPoisUrl = params.get('pois');
   const debug = params.get('debug') === '1';
+  /** ?qr=1: a printable sheet of QR codes for this room instead of the AR guide */
+  const qrMode = params.get('qr') === '1';
 
   let lang: Lang = loadLang();
   let support: SupportResult = 'ok';
@@ -802,7 +805,7 @@ function bootstrap(): void {
   }
 
   // Scene files and the support check run side by side; neither blocks the other
-  void (async () => {
+  const roomLoaded = (async () => {
     try {
       const [pois, planner] = await Promise.all([loadPoiSet(), loadPlanner()]);
       const places = visiblePlaces(pois);
@@ -810,6 +813,11 @@ function bootstrap(): void {
     } catch (err) {
       console.warn('[AR] Room data could not be loaded:', err);
       scene = { status: 'failed' };
+    }
+    if (qrMode) {
+      const { showQrSheet } = await import('./qr_sheet.js');
+      showQrSheet(host, lang, sceneId, scene.status === 'ok' ? scene.places : null);
+      return;
     }
     if (machine.state === 'ready') render();
     // Data arrived while already aligning: set up the marks now
@@ -819,6 +827,8 @@ function bootstrap(): void {
     }
   })();
 
+  if (qrMode) return;
+  startOffline(roomLoaded);
   render();
   void checkArSupport().then(result => {
     support = result;
