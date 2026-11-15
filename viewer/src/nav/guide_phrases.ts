@@ -52,6 +52,8 @@ const en = {
   // Speaker button
   voiceOn: 'Voice guide on. Tap to mute.',
   voiceOff: 'Voice guide muted. Tap to turn it on.',
+  voiceBtnOn: '🔊 Voice on',
+  voiceBtnOff: '🔇 Voice off',
 };
 
 export type GuideKey = keyof typeof en;
@@ -95,6 +97,8 @@ const hi: Record<GuideKey, string> = {
 
   voiceOn: 'आवाज़ वाला गाइड चालू है। बंद करने के लिए टैप करें।',
   voiceOff: 'आवाज़ वाला गाइड बंद है। चालू करने के लिए टैप करें।',
+  voiceBtnOn: '🔊 आवाज़ चालू',
+  voiceBtnOff: '🔇 आवाज़ बंद',
 };
 
 export const GUIDE_PHRASES: Readonly<Record<GuideLang, Readonly<Record<GuideKey, string>>>> = { en, hi };

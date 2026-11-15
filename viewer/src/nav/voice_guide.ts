@@ -84,9 +84,14 @@ export class VoiceGuide {
     return this.guide.line(input, now);
   }
 
-  /** The speaker button's label for the current state and language */
+  /** The speaker button's hover text for the current state and language */
   voiceLabel(): string {
     return guidePhrase(this.lang, this.speaker.on ? 'voiceOn' : 'voiceOff');
+  }
+
+  /** The speaker button's short text ("🔊 Voice on"), for the AR bottom bar */
+  voiceButtonText(): string {
+    return guidePhrase(this.lang, this.speaker.on ? 'voiceBtnOn' : 'voiceBtnOff');
   }
 
   private say(cue: Cue | null): void {
