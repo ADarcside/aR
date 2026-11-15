@@ -35,6 +35,8 @@ export interface ArFrameInfo {
   floorPoint: Vec3 | null;
   /** Phone position in AR space (m), or null while tracking is lost */
   camera: Vec3 | null;
+  /** Direction the phone's camera looks, in AR space (unit), or null while tracking is lost */
+  cameraForward: Vec3 | null;
 }
 
 /** A WebXR anchor whose position is refreshed every camera frame */
@@ -86,11 +88,13 @@ export class ArSession {
     firstTiltDeg: null,
     floorPoint: null,
     camera: null,
+    cameraForward: null,
   };
   private readonly floorMatrix = new Float32Array(16);
   private readonly anyMatrix = new Float32Array(16);
   private readonly floorPoint: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly cameraPos: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly cameraFwd: Vec3 = { x: 0, y: 0, z: -1 };
   /** Anchor requests waiting for the next frame with a floor hit (hit results only work in their frame) */
   private anchorWaiters: Array<{ at: Vec3 | null; resolve: (a: XRAnchor | null) => void }> = [];
   private anchors: AnchorSlot[] = [];
@@ -223,6 +227,7 @@ export class ArSession {
     info.firstTiltDeg = null;
     info.floorPoint = null;
     info.camera = null;
+    info.cameraForward = null;
     let floorHit: XRHitTestResult | null = null;
     if (this.refSpace) {
       const viewerPose = frame.getViewerPose(this.refSpace);
@@ -235,6 +240,12 @@ export class ArSession {
         this.cameraPos.y = c.y;
         this.cameraPos.z = c.z;
         info.camera = this.cameraPos;
+        // The camera looks down its own -Z axis (third column of the pose matrix, negated)
+        const m = viewerPose.transform.matrix;
+        this.cameraFwd.x = -m[8];
+        this.cameraFwd.y = -m[9];
+        this.cameraFwd.z = -m[10];
+        info.cameraForward = this.cameraFwd;
       }
       const hits = this.hitSource ? frame.getHitTestResults(this.hitSource) : [];
       info.hitCount = hits.length;
