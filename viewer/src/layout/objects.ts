@@ -66,7 +66,7 @@ export const OBJECT_TUNING = {
   /** The lift starts this far above the floor, so the floor stays behind */
   floorM: 0.05,
   /** Going up, an empty gap this tall across the whole footprint ends the object */
-  gapM: 0.5,
+  gapM: 0.4,
   /** Never lift closer than this to the ceiling */
   ceilingMarginM: 0.2,
   /** A layer at least this full across the room floor counts as the ceiling */
@@ -87,7 +87,7 @@ export const OBJECT_TUNING = {
   /** How far a flat part may reach into a neighbour's box (m) */
   slabReachM: 0.4,
   /** Flat parts lower than this are not followed (seats, bed frames) (m) */
-  slabMinY: 0.5,
+  slabMinY: 0.2,
   /** Going up, a layer needs at least this many filled cells to keep the object going (stray cells don't) */
   minLayerCells: 3,
 };
@@ -211,9 +211,11 @@ export function movableObjects(grid: NavGrid, plan: FloorPlan, masks: PlanMasks,
     // Height: from the floor up to the first empty gap of gapM across the footprint, leaving out a
     // band along wall sides (what hangs on the wall above stays). A box too thin for that uses all.
     const band = Math.round(T.wallBandM / cell);
+    // A shallow box keeps at least 3 cells: the band narrows (a 35 cm table under a wall rack)
     const keep = (a: number, b: number, lo: boolean, hi: boolean): [number, number] => {
-      const a2 = lo ? a + band : a, b2 = hi ? b - band : b;
-      return b2 - a2 >= 2 ? [a2, b2] : [a, b];
+      const sides = (lo ? 1 : 0) + (hi ? 1 : 0);
+      const bb = sides ? Math.max(0, Math.min(band, Math.floor((b - a + 1 - 3) / sides))) : 0;
+      return [lo ? a + bb : a, hi ? b - bb : b];
     };
     const [hc0, hc1] = keep(c0, c1, walled('minX'), walled('maxX'));
     const [hr0, hr1] = keep(r0, r1, walled('minZ'), walled('maxZ'));
@@ -236,6 +238,9 @@ export function movableObjects(grid: NavGrid, plan: FloorPlan, masks: PlanMasks,
       l0 = 0;
       l1 = top;
       y1 = Math.min(cap, L.y0_m + (top + 1) * L.dy_m + 0.05);
+      // Floor to ceiling with no gap: a built-in (cupboard, door frame), not furniture. The owner
+      // can still make it movable with the box tool.
+      if (y1 >= cap && !forced.has(b.id)) continue;
     }
     out.push({ id: b.id, box: { minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ }, lift, reach, y0: T.floorM, y1, l0, l1, extra: [], cut: [] });
   }
@@ -327,9 +332,13 @@ function findOverhangs(grid: NavGrid, bytes: Uint8Array, plan: FloorPlan, objs: 
       }
     }
   }
-  // Two pieces reaching into each other's boxes: no clear owner, leave both where they are
+  // Two pieces reaching into each other's boxes at the same height: one flat part seen from both
+  // sides (a chair seat pushed under a table). It lies mostly in the box of the object that reaches
+  // less far into the other, so that piece stays and the other is dropped (a tie drops both).
+  const depth = (p: LiftPiece) => Math.min(p.maxX - p.minX, p.maxZ - p.minZ);
   for (const f of found) {
-    if (found.some(g => g.from === f.to && g.to === f.from)) continue;
+    const rival = found.find(g => g.from === f.to && g.to === f.from && g.piece.y0 < f.piece.y1 && f.piece.y0 < g.piece.y1);
+    if (rival && depth(f.piece) >= depth(rival.piece) - 1e-9) continue;
     byId.get(f.from)!.extra.push(f.piece);
     byId.get(f.to)?.cut.push(f.piece);
   }
