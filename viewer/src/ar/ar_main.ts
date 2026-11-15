@@ -99,6 +99,8 @@ function bootstrap(): void {
   let alignError: Phrase | null = null;
   /** The two taps of the last distance miss, kept so "Use anyway" can still align with them */
   let missedTaps: { a: Vec3; b: Vec3 } | null = null;
+  /** session.resets when the taps were made: a later reset means unanchored taps no longer fit */
+  let resetsAtTaps = 0;
   let tapMessage: { text: Phrase; until: number } | null = null;
   const pa: Vec3 = { x: 0, y: 0, z: 0 };
   const pb: Vec3 = { x: 0, y: 0, z: 0 };
@@ -211,6 +213,10 @@ function bootstrap(): void {
         { id: 'flip', label: t('flip') },
         { id: 'redo', label: t('redo') },
       ];
+    } else if (state === 'tracking-lost') {
+      message = t('roomLost');
+      note = t('roomLostHint');
+      actions = [{ id: 'redo', label: t('redo') }];
     } else {
       message = t('aligned');
       note = t('phase2Note');
@@ -260,8 +266,24 @@ function bootstrap(): void {
   }
 
   /** Recomputes the alignment from the two marks (anchored when possible) and applies it. */
+  /**
+   * True when the taps no longer match the room: an anchor that was placed is now lost, or the
+   * phone reset its AR space and the taps have no anchors to follow the new map. Showing the pins
+   * then would put them metres away, so they are hidden instead.
+   */
+  function alignmentLost(): boolean {
+    if (!tapA || !tapB || !session) return false;
+    for (const r of [tapA, tapB]) if (r.anchor && r.offset && !r.anchor.valid) return true;
+    const anchored = Boolean(tapA.anchor?.valid && tapB.anchor?.valid);
+    return !anchored && session.resets > resetsAtTaps;
+  }
+
   function applyAlignment(): void {
     if (!pair || !tapA || !tapB || !view) return;
+    if (alignmentLost()) {
+      view.setAlignment(null);
+      return;
+    }
     currentPoint(tapA, pa);
     currentPoint(tapB, pb);
     if (flipped) solveAlignment(pair.a, pair.b, pb, pa, alignment);
@@ -271,6 +293,7 @@ function bootstrap(): void {
 
   function recordTap(point: Vec3): TapRecord {
     const rec: TapRecord = { point: copy(point), anchor: null, offset: null };
+    resetsAtTaps = session?.resets ?? 0;
     view?.addTapDot(point);
     attachAnchor(rec, true);
     return rec;
@@ -343,6 +366,12 @@ function bootstrap(): void {
       applyAlignment();
     } else if (id === 'use-anyway' && state === 'align-a' && missedTaps) {
       // No anchors here: the ring has moved since, so an anchor made now would sit in the wrong spot
+      // Taps made before a reset of the AR space no longer fit the room
+      if ((session?.resets ?? 0) > resetsAtTaps) {
+        missedTaps = null;
+        render();
+        return;
+      }
       tapA = { point: missedTaps.a, anchor: null, offset: null };
       tapB = { point: missedTaps.b, anchor: null, offset: null };
       view?.addTapDot(tapA.point);
@@ -355,7 +384,7 @@ function bootstrap(): void {
       flipped = false;
       applyAlignment();
       machine.send('use-anyway');
-    } else if (id === 'redo' && (state === 'confirm' || state === 'navigate')) {
+    } else if (id === 'redo' && (state === 'confirm' || state === 'navigate' || state === 'tracking-lost')) {
       alignError = null;
       missedTaps = null;
       resetAlignment();
@@ -367,6 +396,7 @@ function bootstrap(): void {
     const state = machine.state;
     const parts: string[] = [];
     if (tapMessage && info.time < tapMessage.until) parts.push(tp(tapMessage.text));
+    else if (state === 'confirm' && alignmentLost()) parts.push(t('roomLost'));
     else if (state === 'align-b' && pair && tapA && info.floorPoint) {
       const d = Math.hypot(info.floorPoint.x - tapA.point.x, info.floorPoint.z - tapA.point.z);
       parts.push(t('liveDistance', { d: d.toFixed(2), mark: pair.labelA, e: pair.distanceM.toFixed(2) }));
@@ -403,6 +433,9 @@ function bootstrap(): void {
       view?.setRing(null, false);
       // Anchors follow ARCore's improving map, so the alignment is refreshed every frame
       applyAlignment();
+      const lost = alignmentLost();
+      if (lost && state === 'navigate') machine.send('tracking-lost');
+      else if (!lost && state === 'tracking-lost') machine.send('tracking-back');
     }
     if (info.time - lastDetailAt >= DETAIL_EVERY_MS) {
       lastDetailAt = info.time;

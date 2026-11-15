@@ -110,6 +110,19 @@ export class ArSession {
   }
 
   /**
+   * How many times the phone has reset its AR space this session (ARCore lost the room and started
+   * a new map). Points saved before a reset no longer match the room; anchors do follow it.
+   */
+  get resets(): number {
+    return this.resetCount;
+  }
+
+  private resetCount = 0;
+  private readonly handleReset = (): void => {
+    this.resetCount++;
+  };
+
+  /**
    * Opens the camera view. Must be called straight from a tap (the browser needs the user's
    * gesture), before any other await. Throws the browser's error when the session cannot start.
    */
@@ -133,6 +146,7 @@ export class ArSession {
       renderer.setAnimationLoop(this.frame);
       await renderer.xr.setSession(session);
       this.refSpace = renderer.xr.getReferenceSpace();
+      this.refSpace?.addEventListener?.('reset', this.handleReset);
       const viewerSpace = await session.requestReferenceSpace('viewer');
       this.hitSource = (await session.requestHitTestSource?.({ space: viewerSpace })) ?? null;
       if (!this.hitSource) throw new Error('This phone did not give a floor hit test');
@@ -279,6 +293,7 @@ export class ArSession {
     const s = this.session;
     s?.removeEventListener('end', this.handleEnd);
     s?.removeEventListener('select', this.handleSelect);
+    this.refSpace?.removeEventListener?.('reset', this.handleReset);
     this.view.renderer.setAnimationLoop(null);
     for (const w of this.anchorWaiters) w.resolve(null);
     this.anchorWaiters = [];
