@@ -10,7 +10,7 @@
  */
 
 import type { NavGrid } from '../contracts/types.js';
-import { decodeBase64ToBytes } from '../collision/grid.js';
+import { decodeBase64ToBytes, distanceToCells } from '../collision/grid.js';
 import { halfTable, type FloorBox, type PackedSource } from './lift.js';
 
 export const FILL_TUNING = {
@@ -362,7 +362,7 @@ export const SYNTH_TUNING = {
  * scanned floor near furniture is a mix of noisy splats; copying them looked like grey speckle.
  * Returns packed splats in world space (rows of 2048).
  */
-export function synthFloor(raster: FloorRaster, srcPacked: Uint32Array, plan: FillPlan, set: SetSplat): { packed: Uint32Array; count: number } {
+export function synthFloor(raster: FloorRaster, srcPacked: Uint32Array, plan: FillPlan, set: SetSplat, shade: (x: number, z: number) => number = () => 1): { packed: Uint32Array; count: number } {
   const T = SYNTH_TUNING;
   const hole = plan.hole;
   const nx = Math.max(1, Math.round((hole.maxX - hole.minX) / T.stepM));
@@ -415,7 +415,8 @@ export function synthFloor(raster: FloorRaster, srcPacked: Uint32Array, plan: Fi
         a += col[0] * wgt; g += col[1] * wgt; b += col[2] * wgt; wsum += wgt;
       }
       const col: [number, number, number] = wsum ? [a / wsum, g / wsum, b / wsum] : fallback;
-      set(packed, j++, x, T.y, z, T.sizeM, T.thickM, T.sizeM, 0, 0, 0, 1, 1, Math.min(1, col[0] / 255), Math.min(1, col[1] / 255), Math.min(1, col[2] / 255));
+      const f = shade(x, z) * grain(x, z) * SHADE_TUNING.floorGain;
+      set(packed, j++, x, T.y, z, T.sizeM, T.thickM, T.sizeM, 0, 0, 0, 1, 1, Math.min(1, (col[0] * f) / 255), Math.min(1, (col[1] * f) / 255), Math.min(1, (col[2] * f) / 255));
     }
   }
   return { packed, count };
@@ -448,8 +449,9 @@ export const WALL_TUNING = {
   atM: -0.005,
   /** The real wall this far on each side of the strip gives the paint colour (m) */
   sideM: 0.6,
-  /** The paint brightness: this quantile of the wall's splat colours beside the strip */
-  paintQuantile: 0.85,
+  /** The paint brightness: this quantile of the wall's splat colours beside the strip (0.85 matched
+   *  the lit wall but looked freshly painted) */
+  paintQuantile: 0.75,
   /** A colour counts as paint within this share of the paint brightness */
   paintBand: 0.1,
   /** Row colours are smoothed over this many 5 cm rows each way */
@@ -579,7 +581,9 @@ export function synthWall(src: PackedSource, m: ArrayLike<number>, stripIn: Wall
       const opacity = Math.max(0, 1 - outside / T.fadeM);
       const [x, z] = strip.normalX ? [at, a] : [a, at];
       const [sx, sz] = strip.normalX ? [T.thickM, T.sizeM] : [T.sizeM, T.thickM];
-      set(packed, j++, x, y, z, sx, T.sizeM, sz, 0, 0, 0, 1, opacity, Math.min(1, c[0] / 255), Math.min(1, c[1] / 255), Math.min(1, c[2] / 255));
+      // Darker next to the floor, with grain; the faded edge keeps the plain colour to meet the wall
+      const f = 1 + (grain(a, y) * (1 - SHADE_TUNING.wallAo * Math.exp(-y / SHADE_TUNING.wallAoM)) - 1) * opacity;
+      set(packed, j++, x, y, z, sx, T.sizeM, sz, 0, 0, 0, 1, opacity, Math.min(1, (c[0] * f) / 255), Math.min(1, (c[1] * f) / 255), Math.min(1, (c[2] * f) / 255));
     }
   }
   return { packed, count, strip };
@@ -611,4 +615,69 @@ function wallCoveredTop(src: PackedSource, m: ArrayLike<number>, strip: WallStri
   if (ys.length < 20) return strip.y1;
   ys.sort((p, q) => p - q);
   return Math.min(strip.y1, ys[Math.floor(ys.length * 0.97)] + T.topMarginM);
+}
+
+// -----------------------------------------------------------------------------
+// Making the made patches look lived-in: soft shadows and grain
+// -----------------------------------------------------------------------------
+
+export const SHADE_TUNING = {
+  /** Floor: darkening next to a wall or furniture, falling off over this distance (m) */
+  floorAo: 0.15,
+  floorAoM: 0.2,
+  /** Wall: darkening next to the floor, falling off over this height (m) */
+  wallAo: 0.25,
+  wallAoM: 0.35,
+  /** Grain: smooth blotches on this lattice (m), up to this share, plus a fine speckle */
+  grainM: 0.12,
+  grain: 0.06,
+  speckle: 0.025,
+  /** Overall brightness of the made floor against the floor it copies (0.95 with the shadows read too grey) */
+  floorGain: 1.0,
+};
+
+/**
+ * Soft shadow on the made floor: 1 in the open, darker next to walls and furniture still standing
+ * (the moved pieces' old spots do not count: they are gone).
+ */
+export function floorShade(grid: NavGrid, floor: Uint8Array, gone: FloorBox[]): (x: number, z: number) => number {
+  const S = SHADE_TUNING;
+  const w = grid.width, h = grid.height, n = w * h, cell = grid.cell_m;
+  const [ox, oz] = grid.origin;
+  const L = grid.layers;
+  const bytes = L ? decodeBase64ToBytes(L.occupied_bits_b64) : null;
+  const hi = L ? Math.min(L.count - 1, Math.floor((1.0 - L.y0_m) / L.dy_m)) : -1;
+  const inGone = (i: number) => {
+    const x = ox + ((i % w) + 0.5) * cell, z = oz + (Math.floor(i / w) + 0.5) * cell;
+    return gone.some(b => x >= b.minX && x < b.maxX && z >= b.minZ && z < b.maxZ);
+  };
+  const solid = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (inGone(i)) continue;
+    if (!floor[i]) { solid[i] = 1; continue; }
+    if (bytes) for (let l = 0; l <= hi && !solid[i]; l++) solid[i] = bitAt(bytes, l * n + i);
+  }
+  const d = distanceToCells(w, h, i => solid[i] === 1);
+  return (x, z) => {
+    const c = Math.floor((x - ox) / cell), r = Math.floor((z - oz) / cell);
+    if (c < 0 || r < 0 || c >= w || r >= h) return 1 - S.floorAo;
+    return 1 - S.floorAo * Math.exp(-(d[r * w + c] * cell) / S.floorAoM);
+  };
+}
+
+/** Grain: a smooth blotch pattern plus a fine speckle, around 1 (same everywhere for one spot) */
+export function grain(u: number, v: number): number {
+  const S = SHADE_TUNING;
+  const hash = (i: number, j: number) => {
+    let k = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0;
+    k = Math.imul(k ^ (k >>> 13), 1274126177);
+    return ((k ^ (k >>> 16)) >>> 0) / 4294967295;
+  };
+  const gu = u / S.grainM, gv = v / S.grainM;
+  const i = Math.floor(gu), j = Math.floor(gv), fu = gu - i, fv = gv - j;
+  const su = fu * fu * (3 - 2 * fu), sv = fv * fv * (3 - 2 * fv);
+  const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), e = hash(i + 1, j + 1);
+  const smooth = a + (b - a) * su + (c - a) * sv + (a - b - c + e) * su * sv;
+  const fine = hash(Math.floor(u / 0.02) + 7919, Math.floor(v / 0.02) - 104729);
+  return 1 + S.grain * (smooth - 0.5) * 2 + S.speckle * (fine - 0.5) * 2;
 }

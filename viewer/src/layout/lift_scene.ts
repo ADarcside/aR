@@ -15,7 +15,7 @@ import type { MovableObject } from './objects.js';
 import { selectSplats, buildCopy, fitWalls, type FloorBox, type PackedSource, type WallFront } from './lift.js';
 import type { Move } from './regrid.js';
 import type { NavGrid } from '../contracts/types.js';
-import { floorRaster, planFloorFill, synthFloor, synthWall, wallStripFor, wallHideBox, FILL_TUNING, type FloorRaster, type FillPlan } from './fill.js';
+import { floorRaster, planFloorFill, synthFloor, floorShade, synthWall, wallStripFor, wallHideBox, FILL_TUNING, type FloorRaster, type FillPlan } from './fill.js';
 
 /** What the floor fill needs to know about the room */
 export interface FillContext {
@@ -44,9 +44,10 @@ export function buildFloorFills(
   avoid: FloorBox[]
 ): (BuiltFill | null)[] {
   const plans = planFloorFill(ctx.grid, ctx.floor, raster, holes, avoid);
+  const shade = floorShade(ctx.grid, ctx.floor, holes);
   return plans.map(plan => {
     if (!plan) return null;
-    const made = synthFloor(raster, src.packedArray, plan, setPackedSplat);
+    const made = synthFloor(raster, src.packedArray, plan, setPackedSplat, shade);
     const mesh = new SplatMesh({
       packedSplats: new PackedSplats({ packedArray: made.packed, numSplats: made.count }),
       editable: false,

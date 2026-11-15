@@ -96,7 +96,9 @@ describe('made floor', () => {
       expect(x).toBeGreaterThan(hole.minX); expect(x).toBeLessThan(hole.maxX);
       expect(z).toBeGreaterThan(hole.minZ); expect(z).toBeLessThan(hole.maxZ);
       expect(o).toBe(1);
-      expect(r).toBeCloseTo(200 / 255, 3); expect(g).toBeCloseTo(150 / 255, 3); expect(b).toBeCloseTo(100 / 255, 3);
+      // The floor colour, a little dimmer, with grain (within 10 %), hue kept
+      expect(r / (200 / 255)).toBeGreaterThan(0.85); expect(r / (200 / 255)).toBeLessThan(1.05);
+      expect(g / r).toBeCloseTo(150 / 200, 2); expect(b / r).toBeCloseTo(100 / 200, 2);
     }
   });
 });
@@ -142,7 +144,11 @@ describe('made wall', () => {
       expect(z).toBeCloseTo(-1.995, 3);
       if (x > 0 && x < 1 && y < out.strip.y1) {
         expect(o).toBe(1);
-        expect(r).toBeCloseTo(0xc8 / 255, 2); expect(g).toBeCloseTo(0xbe / 255, 2); expect(b).toBeCloseTo(0xa0 / 255, 2);
+        // The paint colour with grain, darker towards the floor
+        const k = r / (0xc8 / 255);
+        expect(k).toBeLessThan(1.1);
+        expect(k).toBeGreaterThan(y > 0.8 ? 0.9 : 0.65);
+        expect(g / r).toBeCloseTo(0xbe / 0xc8, 2); expect(b / r).toBeCloseTo(0xa0 / 0xc8, 2);
       }
       if (x < -0.07 || x > 1.07) expect(o).toBeLessThan(0.15);
     }
