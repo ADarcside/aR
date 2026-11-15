@@ -45,7 +45,7 @@ describe('AR floor watch', () => {
     expect(found).toBe(true);
   });
 
-  it('is not found before a second has passed', () => {
+  it('is not found before the steady time has passed', () => {
     const w = new FloorWatch();
     let found = false;
     for (let t = 0; t < STEADY_MS - 20; t += 16) found = w.update(t, true);
