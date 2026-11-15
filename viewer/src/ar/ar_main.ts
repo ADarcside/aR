@@ -9,13 +9,16 @@
  * Phase 3: after "Yes", a route from where the phone is to the place in the link (?to=), drawn as
  * a floating destination pin and turn arrows at the next corner, with metres left, a new route
  * when the walker leaves it, and an arrival screen.
+ * Phase 4: an arrow at the screen edge when the way to go is out of view, a buzz on arrival,
+ * a place picker to change the place without leaving AR, Re-align that keeps the place, and
+ * "lost the room" only after a full second (voice and turn text: the shared tour guide).
  *
  * Link switches: ?scene=<id>  ?to=<place>  ?marks=ax,az,bx,bz (test marks)  ?pois=<url> (test
  * tags, no hash check)  ?debug=1 (tracking line).
  */
 
 import { ArMachine, IN_SESSION, type ArState, type SupportResult } from './ar_state.js';
-import { ArHud, type HudAction, type HudView } from './ar_hud.js';
+import { ArHud, type HudAction, type HudPicker, type HudView } from './ar_hud.js';
 import { ArScene, type PinSpec } from './ar_scene.js';
 import { ArSession, checkArSupport, type ArFrameInfo, type TrackedAnchor } from './ar_session.js';
 import { FloorWatch } from './floor.js';
@@ -23,6 +26,8 @@ import { arTarget, viewerUrlFromAr } from './links.js';
 import { findMarkPairs, marksFromParam, visiblePlaces, type MarkPair } from './marks.js';
 import { TapSampler, arToScene, checkTaps, solveAlignment, type Alignment, type Vec3 } from './align.js';
 import { RouteFollower, type GuideState } from './guidance.js';
+import { edgeArrow } from './edge_arrow.js';
+import { searchPois } from '../nav/search.js';
 import { loadLang, phrase, saveLang, type Lang, type PhraseKey } from './phrases.js';
 import { fetchAndValidateManifest, fetchAssetWithVerification, parseSceneParam } from '../loader/manifest.js';
 import { validatePoiSet } from '../nav/pois.js';
@@ -43,12 +48,18 @@ const DETAIL_EVERY_MS = 250;
 /** How long a tap message ("hold still") stays before the live line returns (ms) */
 const TAP_MESSAGE_MS = 2500;
 /** Shown on the ?debug=1 line, to tell which build a phone screenshot is from */
-const AR_BUILD = 'build p3-2';
+const AR_BUILD = 'build p4-1';
 /** Walking pace for the time left (m/s); the same value as WALK_SPEED_MPS in ui/nav_ui.ts (not imported, to keep the viewer UI out of the AR page) */
 const WALK_SPEED_MPS = 1.2;
 /** Preview pins: places within this distance of the marks, nearest first, at most PIN_MAX */
 const PIN_RADIUS_M = 12;
 const PIN_MAX = 12;
+/** The phone must be lost this long before the "lost the room" screen (ms); the pins hide at once */
+const LOST_SCREEN_MS = 1000;
+/** Places listed in the picker */
+const PICKER_MAX = 8;
+/** Buzz on arrival (ms on, off, on) */
+const ARRIVE_BUZZ = [120, 80, 120];
 
 const UNSUPPORTED_DETAIL: Record<Exclude<SupportResult, 'ok'>, PhraseKey> = {
   insecure: 'unsupportedInsecure',
@@ -125,6 +136,11 @@ function bootstrap(): void {
   const ahead3: Vec3 = { x: 0, y: 0, z: 0 };
   const walker: Point2 = { x: 0, z: 0 };
   const facing: Point2 = { x: 0, z: -1 };
+  /** When the alignment was first lost in this stretch (ms), for the one-second wait */
+  let lostSince: number | null = null;
+  /** The place picker (phase 4) */
+  let pickerOpen = false;
+  let pickerQuery = '';
 
   const machine = new ArMachine();
   const t = (key: PhraseKey, vars?: Record<string, string | number>) => phrase(lang, key, vars);
@@ -141,7 +157,52 @@ function bootstrap(): void {
       render();
     },
     onAction: id => onAction(id),
+    onPickerInput: q => {
+      pickerQuery = q;
+      hud.setPickerResults(pickerResults(), t('pickerEmpty'));
+    },
   });
+
+  /** The places that match the picker's search, as picker buttons */
+  function pickerResults(): HudAction[] {
+    if (scene.status !== 'ok') return [];
+    return searchPois(scene.places, pickerQuery, PICKER_MAX).map(h => ({ id: `pick:${h.poi.poi_id}`, label: h.poi.name }));
+  }
+
+  function pickerView(): HudPicker | undefined {
+    if (!pickerOpen) return undefined;
+    return {
+      title: t('pickerTitle'),
+      placeholder: t('pickerPlaceholder'),
+      query: pickerQuery,
+      results: pickerResults(),
+      empty: t('pickerEmpty'),
+      cancel: t('cancel'),
+    };
+  }
+
+  /** Goes to another place from the camera view: new route from where the walker stands. */
+  function pickPlace(poiId: string): void {
+    if (scene.status !== 'ok') return;
+    const poi = scene.places.find(p => p.poi_id === poiId);
+    pickerOpen = false;
+    pickerQuery = '';
+    if (!poi) {
+      render();
+      return;
+    }
+    scene = { ...scene, target: poi };
+    if (machine.state === 'arrived') {
+      // arrived -> navigate starts guidance (onChange)
+      machine.send('new-destination');
+      return;
+    }
+    if (machine.state === 'navigate') {
+      stopGuidance();
+      startGuidance();
+    }
+    render();
+  }
 
   /** The mark pair to align on, or the phrase that says why there is none */
   function markStatus(): { pair: MarkPair } | { problem: Phrase } {
@@ -242,13 +303,17 @@ function bootstrap(): void {
       const target = scene.status === 'ok' ? scene.target : null;
       message = t('arrivedTitle', { place: target?.name ?? '' });
       note = t('arrivedHint');
+      actions = [{ id: 'change-place', label: t('changePlace') }];
     } else {
       const target = scene.status === 'ok' ? scene.target : null;
       message = target ? t('navGoing', { place: target.name }) : t('aligned');
       note = target ? t('navHint') : t('phase2Note');
-      actions = [{ id: 'redo', label: t('redo') }];
+      actions = [{ id: 'redo', label: t('realign') }];
+      if (state === 'navigate' && scene.status === 'ok' && scene.places.length > 0)
+        actions.push({ id: 'change-place', label: target ? t('changePlace') : t('pickPlace') });
     }
-    return { kind: 'session', message, detail: '', note, actions, exit: t('exit'), lang: langLabel() };
+    const picker = state === 'navigate' || state === 'arrived' ? pickerView() : undefined;
+    return { kind: 'session', message, detail: '', note, actions, picker, exit: t('exit'), lang: langLabel() };
   }
 
   function render(): void {
@@ -275,8 +340,17 @@ function bootstrap(): void {
       sampler.reset();
       stopGuidance();
     }
-    if (state === 'navigate' && prev === 'confirm') startGuidance();
-    if (state === 'arrived') view?.setArrows(null);
+    if (state === 'navigate' && (prev === 'confirm' || prev === 'arrived')) startGuidance();
+    if (state === 'arrived') {
+      view?.setArrows(null);
+      hud.setEdgeArrow(null);
+      try {
+        navigator.vibrate?.(ARRIVE_BUZZ);
+      } catch {
+        // Some browsers block vibration; the arrival screen is enough
+      }
+    }
+    if (state !== 'navigate' && state !== 'arrived') pickerOpen = false;
     render();
   });
 
@@ -299,6 +373,7 @@ function bootstrap(): void {
     view?.setDestination(null);
     view?.setArrows(null);
     view?.setGoalSpot(null);
+    hud.setEdgeArrow(null);
     view?.setPinsVisible(true);
   }
 
@@ -327,7 +402,16 @@ function bootstrap(): void {
     const pts = follower.points;
     view.setGoalSpot(pts && pts.length > 0 && !guide.noRoute ? pts[pts.length - 1] : null);
     if (machine.state === 'navigate') {
-      view.setArrows(guide.next && guide.next.arrows && !guide.noRoute ? guide.next : null, info.time);
+      const showArrows = Boolean(guide.next && guide.next.arrows && !guide.noRoute);
+      view.setArrows(showArrows ? guide.next : null, info.time);
+      // Edge arrow toward the arrows (or the place when there are none) when out of view
+      let edge = null;
+      if (!guide.noRoute && !pickerOpen) {
+        const aim = showArrows && guide.next ? { x: guide.next.x, y: 0, z: guide.next.z } : target ? { x: target.position.x, y: 1.6, z: target.position.z } : null;
+        const p = aim ? view.projectScenePoint(aim.x, aim.y, aim.z) : null;
+        edge = p ? edgeArrow(p.x, p.y, p.behind) : null;
+      }
+      hud.setEdgeArrow(edge);
       if (guide.arrivedNow) machine.send('arrive');
     }
   }
@@ -497,6 +581,15 @@ function bootstrap(): void {
       flipped = false;
       applyAlignment();
       machine.send('use-anyway');
+    } else if (id === 'change-place' && (state === 'navigate' || state === 'arrived')) {
+      pickerOpen = true;
+      pickerQuery = '';
+      render();
+    } else if (id === 'picker-cancel') {
+      pickerOpen = false;
+      render();
+    } else if (id.startsWith('pick:')) {
+      pickPlace(id.slice(5));
     } else if (id === 'redo' && (state === 'confirm' || state === 'navigate' || state === 'tracking-lost')) {
       alignError = null;
       missedTaps = null;
@@ -576,8 +669,15 @@ function bootstrap(): void {
       applyAlignment();
       if (state === 'navigate' || state === 'arrived') guideFrame(info);
       const lost = alignmentLost();
-      if (lost && state === 'navigate') machine.send('tracking-lost');
-      else if (!lost && state === 'tracking-lost') machine.send('tracking-back');
+      if (lost) {
+        hud.setEdgeArrow(null);
+        lostSince ??= info.time;
+        // Pins are hidden at once; the "lost the room" screen waits a second so a blink does not flash it
+        if (state === 'navigate' && info.time - lostSince >= LOST_SCREEN_MS) machine.send('tracking-lost');
+      } else {
+        lostSince = null;
+        if (state === 'tracking-lost') machine.send('tracking-back');
+      }
     }
     if (info.time - lastDetailAt >= DETAIL_EVERY_MS) {
       lastDetailAt = info.time;
@@ -587,6 +687,8 @@ function bootstrap(): void {
 
   const onEnd = (): void => {
     stopGuidance();
+    pickerOpen = false;
+    lostSince = null;
     lastTracking = true;
     trackingDropped = false;
     dropCount = 0;

@@ -156,3 +156,60 @@
   font-weight: 700;
   padding: 0 var(--ns-space-5);
 }
+
+/* Edge arrow: points toward the way to go when it is out of the camera view (phase 4) */
+.ar-edge {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-top: 18px solid transparent;
+  border-bottom: 18px solid transparent;
+  border-left: 30px solid var(--ns-accent);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
+  pointer-events: none;
+}
+
+/* Place picker over the camera view (phase 4) */
+.ar-picker {
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  top: max(16px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  background: var(--ns-surface-strong);
+  border: 1px solid var(--ns-border);
+  border-radius: var(--ns-radius-lg);
+  box-shadow: var(--ns-shadow);
+  padding: var(--ns-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ns-space-3);
+}
+.ar-picker-input {
+  font: inherit;
+  font-size: 16px;
+  min-height: 48px;
+  padding: 0 var(--ns-space-3);
+  color: var(--ns-text);
+  background: var(--ns-surface-hover);
+  border: 1px solid var(--ns-border-strong);
+  border-radius: var(--ns-radius-sm);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ar-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ns-space-1);
+  overflow-y: auto;
+  min-height: 0;
+}
+#ar-hud .ar-picker-item {
+  text-align: left;
+  background: transparent;
+  color: var(--ns-text);
+  border: 1px solid var(--ns-border) !important;
+  padding: 0 var(--ns-space-3);
+}
