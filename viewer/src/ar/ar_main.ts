@@ -38,6 +38,8 @@ type Phrase = { key: PhraseKey; vars?: Record<string, string | number> };
 const DETAIL_EVERY_MS = 250;
 /** How long a tap message ("hold still") stays before the live line returns (ms) */
 const TAP_MESSAGE_MS = 2500;
+/** Shown on the ?debug=1 line, to tell which build a phone screenshot is from */
+const AR_BUILD = 'build p2-6';
 /** Preview pins: places within this distance of the marks, nearest first, at most PIN_MAX */
 const PIN_RADIUS_M = 12;
 const PIN_MAX = 12;
@@ -98,9 +100,14 @@ function bootstrap(): void {
   /** Why the last B tap was rejected, shown on the next "align A" screen */
   let alignError: Phrase | null = null;
   /** The two taps of the last distance miss, kept so "Use anyway" can still align with them */
-  let missedTaps: { a: Vec3; b: Vec3 } | null = null;
+  let missedTaps: { a: TapRecord; b: TapRecord } | null = null;
   /** session.resets when the taps were made: a later reset means unanchored taps no longer fit */
   let resetsAtTaps = 0;
+  /** The phone lost its position at some point since the taps */
+  let trackingDropped = false;
+  let lastTracking = true;
+  /** Times the phone lost its position this session (debug line) */
+  let dropCount = 0;
   let tapMessage: { text: Phrase; until: number } | null = null;
   const pa: Vec3 = { x: 0, y: 0, z: 0 };
   const pb: Vec3 = { x: 0, y: 0, z: 0 };
@@ -265,19 +272,28 @@ function bootstrap(): void {
     return out;
   }
 
-  /** Recomputes the alignment from the two marks (anchored when possible) and applies it. */
+  /** Both marks are held by anchors the phone is tracking right now */
+  function anchored(): boolean {
+    return Boolean(tapA?.anchor?.valid && tapB?.anchor?.valid);
+  }
+
   /**
-   * True when the taps no longer match the room: an anchor that was placed is now lost, or the
-   * phone reset its AR space and the taps have no anchors to follow the new map. Showing the pins
-   * then would put them metres away, so they are hidden instead.
+   * True when the taps can no longer be trusted to match the room, so the pins are hidden instead
+   * of being drawn metres away:
+   *  - the phone is not tracking its position this frame;
+   *  - an anchor that was placed is now lost;
+   *  - the marks have no working anchors and the phone has dropped tracking or reset its AR space
+   *    since the taps (it may have come back with a shifted map, and nothing follows that shift).
    */
   function alignmentLost(): boolean {
     if (!tapA || !tapB || !session) return false;
+    if (!lastTracking) return true;
+    if (anchored()) return false;
     for (const r of [tapA, tapB]) if (r.anchor && r.offset && !r.anchor.valid) return true;
-    const anchored = Boolean(tapA.anchor?.valid && tapB.anchor?.valid);
-    return !anchored && session.resets > resetsAtTaps;
+    return trackingDropped || session.resets > resetsAtTaps;
   }
 
+  /** Recomputes the alignment from the two marks (anchored when possible) and applies it. */
   function applyAlignment(): void {
     if (!pair || !tapA || !tapB || !view) return;
     if (alignmentLost()) {
@@ -293,25 +309,29 @@ function bootstrap(): void {
 
   function recordTap(point: Vec3): TapRecord {
     const rec: TapRecord = { point: copy(point), anchor: null, offset: null };
-    resetsAtTaps = session?.resets ?? 0;
     view?.addTapDot(point);
     attachAnchor(rec, true);
     return rec;
   }
 
   /**
-   * Pins a tap to ARCore's map so the alignment follows its corrections instead of sliding:
-   * a free anchor at the exact tap point, else (when `ringFallback`) one on the floor under the ring.
+   * Pins a tap to ARCore's map so the alignment follows its corrections instead of sliding.
+   * A live tap (`onRing`: the ring is still on the cross) gets an anchor on the floor plane under
+   * the ring, the usual and steadiest kind; the tap offset covers the small gap to the averaged
+   * point. Otherwise, or if that fails, a free anchor at the exact tap point.
    */
-  function attachAnchor(rec: TapRecord, ringFallback: boolean): void {
-    void session?.anchorAt(rec.point).then(async anchor => {
-      if (!anchor && ringFallback) anchor = (await session?.anchorAtRing()) ?? null;
+  function attachAnchor(rec: TapRecord, onRing: boolean): void {
+    const s = session;
+    if (!s) return;
+    void (async () => {
+      let anchor = onRing ? await s.anchorAtRing() : null;
+      anchor ??= await s.anchorAt(rec.point);
       // Still the same tap (no Redo meanwhile)?
-      if (anchor && (tapA === rec || tapB === rec)) {
+      if (anchor && (tapA === rec || tapB === rec || missedTaps?.a === rec || missedTaps?.b === rec)) {
         rec.anchor = anchor;
         lastDetailAt = -Infinity;
       }
-    });
+    })();
   }
 
   const onSelect = (): void => {
@@ -328,6 +348,9 @@ function bootstrap(): void {
     if (state === 'align-a') {
       alignError = null;
       missedTaps = null;
+      // From this first tap on, a tracking drop or AR-space reset counts against the alignment
+      resetsAtTaps = session?.resets ?? 0;
+      trackingDropped = false;
       session?.clearAnchors();
       view?.clearTapDots();
       tapB = null;
@@ -345,9 +368,18 @@ function bootstrap(): void {
               vars: { got: check.tappedM.toFixed(2), want: check.expectedM.toFixed(2), mark: pair.labelA },
             }
           : { key: 'badHeight', vars: { cm: Math.round(check.heightDiffM * 100), mark: pair.labelA } };
-      const missedA = copy(tapA.point);
-      resetAlignment();
-      missedTaps = check.reason === 'distance' ? { a: missedA, b: copy(point) } : null;
+      if (check.reason === 'distance') {
+        // Keep both taps, with their anchors and dots, in case the person picks "Use anyway"
+        missedTaps = { a: tapA, b: recordTap(point) };
+        tapA = null;
+        tapB = null;
+        flipped = false;
+        sampler.reset();
+        view?.setAlignment(null);
+      } else {
+        missedTaps = null;
+        resetAlignment();
+      }
       machine.send('tap-b-bad');
       return;
     }
@@ -365,20 +397,18 @@ function bootstrap(): void {
       flipped = !flipped;
       applyAlignment();
     } else if (id === 'use-anyway' && state === 'align-a' && missedTaps) {
-      // No anchors here: the ring has moved since, so an anchor made now would sit in the wrong spot
-      // Taps made before a reset of the AR space no longer fit the room
-      if ((session?.resets ?? 0) > resetsAtTaps) {
+      // Taps from before a tracking drop or a reset of the AR space no longer fit the room
+      if (trackingDropped || (session?.resets ?? 0) > resetsAtTaps) {
         missedTaps = null;
+        alignError = { key: 'roomLost' };
+        session?.clearAnchors();
+        view?.clearTapDots();
         render();
         return;
       }
-      tapA = { point: missedTaps.a, anchor: null, offset: null };
-      tapB = { point: missedTaps.b, anchor: null, offset: null };
-      view?.addTapDot(tapA.point);
-      view?.addTapDot(tapB.point);
-      // The ring has moved on, so only anchors at the exact tap points will do
-      attachAnchor(tapA, false);
-      attachAnchor(tapB, false);
+      // The two taps come back with the anchors they got when they were made
+      tapA = missedTaps.a;
+      tapB = missedTaps.b;
       missedTaps = null;
       alignError = null;
       flipped = false;
@@ -401,18 +431,25 @@ function bootstrap(): void {
       const d = Math.hypot(info.floorPoint.x - tapA.point.x, info.floorPoint.z - tapA.point.z);
       parts.push(t('liveDistance', { d: d.toFixed(2), mark: pair.labelA, e: pair.distanceM.toFixed(2) }));
     } else if (state === 'navigate') {
-      parts.push(t(tapA?.anchor && tapB?.anchor ? 'anchorsOn' : 'anchorsOff'));
+      parts.push(t(anchored() ? 'anchorsOn' : 'anchorsOff'));
     }
     if (debug) {
       const h = info.heightAboveFloorM;
       const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
       parts.push(`track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}${h !== null ? ` · h ${h.toFixed(2)} m` : ''}`);
-      // How far ARCore has moved each anchored mark since its tap (cm): the drift anchors correct
-      const moved = (r: TapRecord | null) =>
-        r?.anchor?.valid && r.offset
-          ? `${Math.round(Math.hypot(r.anchor.pos.x + r.offset.x - r.point.x, r.anchor.pos.z + r.offset.z - r.point.z) * 100)}`
-          : '-';
-      if (tapA || tapB) parts.push(`anchor A ${moved(tapA)} cm · B ${moved(tapB)} cm`);
+      // Each mark's anchor: none (not made), wait (made, not placed yet), lost, or how far ARCore
+      // has moved it since the tap (cm), which is the drift the anchor corrects
+      const anchorState = (r: TapRecord | null): string => {
+        if (!r?.anchor) return 'none';
+        if (!r.anchor.valid) return r.offset ? 'lost' : 'wait';
+        if (!r.offset) return 'ok';
+        const dx = r.anchor.pos.x + r.offset.x - r.point.x;
+        const dz = r.anchor.pos.z + r.offset.z - r.point.z;
+        return `${Math.round(Math.hypot(dx, dz) * 100)} cm`;
+      };
+      if (tapA || tapB)
+        parts.push(`anchor A ${anchorState(tapA)} · B ${anchorState(tapB)} · drops ${dropCount} · resets ${session?.resets ?? 0}`);
+      parts.push(AR_BUILD);
     }
     return parts.join('\n');
   }
@@ -421,6 +458,11 @@ function bootstrap(): void {
     const state = machine.state;
     lastFrameTime = info.time;
     lastFloor = info.floorPoint;
+    if (!info.tracking && lastTracking) {
+      dropCount++;
+      trackingDropped = true;
+    }
+    lastTracking = info.tracking;
     if (state === 'find-floor') {
       // White ring on any surface while searching, so aiming shows something; only floor counts
       view?.setRing(info.floorMatrix ?? info.anyMatrix, false);
@@ -444,6 +486,9 @@ function bootstrap(): void {
   };
 
   const onEnd = (): void => {
+    lastTracking = true;
+    trackingDropped = false;
+    dropCount = 0;
     floor.reset();
     resetAlignment();
     missedTaps = null;

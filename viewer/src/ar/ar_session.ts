@@ -226,7 +226,9 @@ export class ArSession {
     let floorHit: XRHitTestResult | null = null;
     if (this.refSpace) {
       const viewerPose = frame.getViewerPose(this.refSpace);
-      info.tracking = Boolean(viewerPose);
+      // A pose with an emulated position means the phone only knows which way it is turned, not
+      // where it is: for placing things in the room that is the same as no tracking
+      info.tracking = Boolean(viewerPose) && !viewerPose!.emulatedPosition;
       if (viewerPose) {
         const c = viewerPose.transform.position;
         this.cameraPos.x = c.x;
