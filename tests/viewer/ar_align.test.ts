@@ -105,7 +105,7 @@ describe('AR alignment maths', () => {
 });
 
 describe('AR tap sampler', () => {
-  it('gives the averaged point only after the ring has been still for half a second', () => {
+  it('gives the averaged point only after the ring has been still for the steady time', () => {
     const s = new TapSampler();
     let t = 0;
     for (; t < TAP_STEADY_MS - 200; t += 16) s.push(t, { x: 1 + (t % 32 ? 0.01 : -0.01), y: -1.3, z: 2 });
@@ -126,5 +126,18 @@ describe('AR tap sampler', () => {
     for (t = 0; t <= 800; t += 16) g.push(t, { x: 0, y: -1.3, z: 0 });
     g.push(816, null);
     expect(g.steadyPoint(816)).toBeNull();
+  });
+
+  it('keeps going through a dropped floor hit and one jumpy frame', () => {
+    const s = new TapSampler();
+    let t = 0;
+    for (; t <= 600; t += 16) {
+      if (t === 320) s.push(t, null); // one frame without a floor hit
+      else if (t === 400) s.push(t, { x: 0.3, y: -1.3, z: 0 }); // one jump of 30 cm
+      else s.push(t, { x: 0, y: -1.3, z: 0 });
+    }
+    const p = s.steadyPoint(t - 16);
+    expect(p).not.toBeNull();
+    expect(Math.abs(p!.x)).toBeLessThan(0.02);
   });
 });

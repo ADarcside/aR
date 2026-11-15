@@ -114,14 +114,16 @@ export function wrapAngle(a: number): number {
 }
 
 /** How long the ring must stay still on a cross before a tap counts (ms) */
-export const TAP_STEADY_MS = 500;
-/** "Still": every floor point in that time within this distance of their average (m) */
-export const TAP_STEADY_RADIUS_M = 0.04;
+export const TAP_STEADY_MS = 400;
+/** "Still": the floor points in that time within this distance of their average (m) */
+export const TAP_STEADY_RADIUS_M = 0.06;
+/** Share of those points allowed outside the radius (one jumpy frame in dim light) */
+export const TAP_OUTLIER_FRAC = 0.15;
 
 /**
  * Collects the floor point under the ring each frame and gives the averaged point once the ring
  * has been held still on one spot. Phone AR floor points jitter by a few cm frame to frame; a tap
- * uses the average of the last half second instead of one frame. Fixed buffer, no allocation.
+ * uses the average of the last 0.4 s instead of one frame. Fixed buffer, no allocation.
  */
 export class TapSampler {
   private static readonly CAP = 90;
@@ -131,13 +133,17 @@ export class TapSampler {
   private readonly ts = new Float64Array(TapSampler.CAP);
   private head = 0;
   private count = 0;
+  /** False while the ring is off the floor this frame */
+  private onFloor = false;
 
-  /** Adds this frame's floor point, or a gap (null) when the ring is not on the floor. */
+  /**
+   * Adds this frame's floor point, or a gap (null) when the ring is not on the floor. A short gap
+   * (a frame or two without a floor hit, common in dim light) keeps the earlier points; the window
+   * check in steadyPoint still needs the points to cover the whole time.
+   */
   push(now: number, p: Vec3 | null): void {
-    if (!p) {
-      this.count = 0;
-      return;
-    }
+    this.onFloor = Boolean(p);
+    if (!p) return;
     this.xs[this.head] = p.x;
     this.ys[this.head] = p.y;
     this.zs[this.head] = p.z;
@@ -148,7 +154,7 @@ export class TapSampler {
 
   /** The averaged floor point when the ring has been still for TAP_STEADY_MS, else null. */
   steadyPoint(now: number, out: Vec3 = { x: 0, y: 0, z: 0 }): Vec3 | null {
-    if (this.count === 0) return null;
+    if (this.count === 0 || !this.onFloor) return null;
     let n = 0;
     let sx = 0;
     let sy = 0;
@@ -168,10 +174,12 @@ export class TapSampler {
     const mx = sx / n;
     const my = sy / n;
     const mz = sz / n;
+    let outside = 0;
     for (let k = 0; k < n; k++) {
       const i = (this.head - 1 - k + TapSampler.CAP) % TapSampler.CAP;
-      if (Math.hypot(this.xs[i] - mx, this.zs[i] - mz) > TAP_STEADY_RADIUS_M) return null;
+      if (Math.hypot(this.xs[i] - mx, this.zs[i] - mz) > TAP_STEADY_RADIUS_M) outside++;
     }
+    if (outside > n * TAP_OUTLIER_FRAC) return null;
     out.x = mx;
     out.y = my;
     out.z = mz;
@@ -180,5 +188,6 @@ export class TapSampler {
 
   reset(): void {
     this.count = 0;
+    this.onFloor = false;
   }
 }
