@@ -6,6 +6,33 @@
 
 import type { Move } from './regrid.js';
 
+/** The owner's fix to one furniture box (saved in layout.json): a new outline, or not furniture */
+export type BoxEdit =
+  | { id: number; minX: number; minZ: number; maxX: number; maxZ: number; removed?: undefined }
+  | { id: number; removed: true };
+
+/** Ids of boxes the owner added start here (the detected ones are small numbers) */
+export const ADDED_BOX_ID = 1000;
+
+/** Cleans box edits read from a file (unknown shapes dropped, one edit per id) */
+export function cleanBoxEdits(list: unknown): BoxEdit[] {
+  if (!Array.isArray(list)) return [];
+  const byId = new Map<number, BoxEdit>();
+  for (const e of list) {
+    if (!e || typeof e !== 'object') continue;
+    const r = e as Record<string, unknown>;
+    if (!Number.isInteger(r.id)) continue;
+    const id = r.id as number;
+    if (r.removed === true) byId.set(id, { id, removed: true });
+    else if (['minX', 'minZ', 'maxX', 'maxZ'].every(k => Number.isFinite(r[k]))) {
+      const mm = (k: string) => Math.round((r[k] as number) * 1000) / 1000;
+      byId.set(id, { id, minX: mm('minX'), minZ: mm('minZ'), maxX: mm('maxX'), maxZ: mm('maxZ') });
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
+
 export const LAYOUT_SCHEMA = 'namma-layout/1';
 
 export interface PublishedLayout {
@@ -17,6 +44,8 @@ export interface PublishedLayout {
   moves: Move[];
   /** Pieces visitors can't move (the owner locked them) */
   locked: number[];
+  /** The owner's fixes to the detected furniture boxes (optional) */
+  boxes?: BoxEdit[];
 }
 
 /**
@@ -43,12 +72,13 @@ export function parseLayout(text: string, sceneId: string, gridHash: string): { 
       updated_at: typeof data.updated_at === 'string' ? data.updated_at : '',
       moves,
       locked: [...new Set(locked)].sort((a, b) => a - b),
+      boxes: cleanBoxEdits(data.boxes),
     },
   };
 }
 
 /** layout.json text as Save writes it */
-export function layoutText(sceneId: string, gridHash: string, moves: Move[], locked: number[], updatedAt: string): string {
+export function layoutText(sceneId: string, gridHash: string, moves: Move[], locked: number[], updatedAt: string, boxes: BoxEdit[] = []): string {
   const layout: PublishedLayout = {
     schema: LAYOUT_SCHEMA,
     scene_id: sceneId,
@@ -56,6 +86,7 @@ export function layoutText(sceneId: string, gridHash: string, moves: Move[], loc
     updated_at: updatedAt,
     moves,
     locked: [...new Set(locked)].sort((a, b) => a - b),
+    ...(boxes.length ? { boxes: cleanBoxEdits(boxes) } : {}),
   };
   return JSON.stringify(layout, null, 2) + '\n';
 }

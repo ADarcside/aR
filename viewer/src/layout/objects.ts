@@ -9,6 +9,9 @@
 import type { NavGrid } from '../contracts/types.js';
 import { decodeBase64ToBytes } from '../collision/grid.js';
 import type { FloorPlan, PlanMasks } from '../nav/floorplan.js';
+import type { BoxEdit } from './layout_file.js';
+
+export { ADDED_BOX_ID, cleanBoxEdits, type BoxEdit } from './layout_file.js';
 
 export interface MovableObject {
   /** plan.boxes id */
@@ -77,8 +80,38 @@ export function ceilingY(grid: NavGrid, floor: Uint8Array): number {
   return top;
 }
 
-/** The movable objects of a plan: not tall (cupboards, pillars) and under maxAreaM2 of floor */
-export function movableObjects(grid: NavGrid, plan: FloorPlan, masks: PlanMasks): MovableObject[] {
+/**
+ * The plan with the owner's box fixes: an edited or added box replaces the detected one and is
+ * always movable (the owner said it is furniture), a removed box is no longer an object. Boxes are
+ * snapped to grid cells and kept inside the grid.
+ */
+export function applyBoxEdits(grid: NavGrid, plan: FloorPlan, edits: readonly BoxEdit[] | undefined): { plan: FloorPlan; forced: Set<number> } {
+  if (!edits?.length) return { plan, forced: new Set() };
+  const cell = grid.cell_m;
+  const [ox, oz] = grid.origin;
+  const snap = (v: number, o: number, n: number) => o + Math.min(n, Math.max(0, Math.round((v - o) / cell))) * cell;
+  const byId = new Map(plan.boxes.map(b => [b.id, b]));
+  const forced = new Set<number>();
+  for (const e of edits) {
+    if (!Number.isInteger(e.id)) continue;
+    if (e.removed) {
+      byId.delete(e.id);
+      continue;
+    }
+    const minX = snap(Math.min(e.minX, e.maxX), ox, grid.width), maxX = snap(Math.max(e.minX, e.maxX), ox, grid.width);
+    const minZ = snap(Math.min(e.minZ, e.maxZ), oz, grid.height), maxZ = snap(Math.max(e.minZ, e.maxZ), oz, grid.height);
+    if (maxX - minX < cell * 2 || maxZ - minZ < cell * 2) continue;
+    byId.set(e.id, { id: e.id, minX, minZ, maxX, maxZ, tall: false });
+    forced.add(e.id);
+  }
+  return { plan: { ...plan, boxes: [...byId.values()].sort((a, b) => a.id - b.id) }, forced };
+}
+
+/**
+ * The movable objects of a plan: not tall (cupboards, pillars) and under maxAreaM2 of floor, plus
+ * every box in `forced` (the owner fixed or added it, so it is furniture whatever its size).
+ */
+export function movableObjects(grid: NavGrid, plan: FloorPlan, masks: PlanMasks, forced: ReadonlySet<number> = new Set()): MovableObject[] {
   const T = OBJECT_TUNING;
   const { w, h, floor } = masks;
   const cell = grid.cell_m;
@@ -90,8 +123,10 @@ export function movableObjects(grid: NavGrid, plan: FloorPlan, masks: PlanMasks)
   const out: MovableObject[] = [];
 
   for (const b of plan.boxes) {
-    if (b.tall) continue;
-    if ((b.maxX - b.minX) * (b.maxZ - b.minZ) > T.maxAreaM2) continue;
+    if (!forced.has(b.id)) {
+      if (b.tall) continue;
+      if ((b.maxX - b.minX) * (b.maxZ - b.minZ) > T.maxAreaM2) continue;
+    }
     const c0 = Math.round((b.minX - ox) / cell);
     const c1 = Math.round((b.maxX - ox) / cell) - 1;
     const r0 = Math.round((b.minZ - oz) / cell);

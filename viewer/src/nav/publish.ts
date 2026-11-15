@@ -14,7 +14,7 @@
 
 import type { Id, POI } from '../contracts/types.js';
 import { makePoiSet } from './pois.js';
-import { layoutText } from '../layout/layout_file.js';
+import { layoutText, type BoxEdit } from '../layout/layout_file.js';
 import type { Move } from '../layout/regrid.js';
 
 export interface SaveTarget {
@@ -271,13 +271,13 @@ async function checkBase(gh: GitHub, t: SaveTarget, path: string, opts: SaveOpti
 export async function saveLayoutLive(
   config: SaveConfig,
   token: string,
-  layout: { sceneId: Id; gridHash: string; moves: Move[]; locked: number[] },
+  layout: { sceneId: Id; gridHash: string; moves: Move[]; locked: number[]; boxes?: BoxEdit[] },
   fetchImpl: Fetch = fetch.bind(globalThis),
   opts: SaveOptions = {}
 ): Promise<SaveResult> {
   const gh = new GitHub(token, fetchImpl);
   const updatedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const text = layoutText(layout.sceneId, layout.gridHash, layout.moves, layout.locked, updatedAt);
+  const text = layoutText(layout.sceneId, layout.gridHash, layout.moves, layout.locked, updatedAt, layout.boxes);
   const n = layout.moves.length;
   const message = n ? `layout: ${n} piece${n === 1 ? '' : 's'} moved` : 'layout: room as scanned';
   const dir = config.live.path;

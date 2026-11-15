@@ -461,7 +461,7 @@ async function bootstrap() {
           toast: msg => rrUI?.toast(msg),
           layoutOff: searchParams.get('layout') === 'off',
           mode,
-          published: published ? { moves: published.moves, locked: published.locked, updatedAt: published.updated_at } : undefined,
+          published: published ? { moves: published.moves, locked: published.locked, boxes: published.boxes, updatedAt: published.updated_at } : undefined,
         });
         const saveConfig = saveConfigFromEnv(import.meta.env);
         /** Admin: Save for everyone (same GitHub key and live folder as the tags) */
@@ -478,7 +478,7 @@ async function bootstrap() {
             confirmLabel: 'Save for everyone',
           });
           if (!ok) return;
-          const layout = { sceneId: manifest.scene_id, gridHash, moves: rr.moves, locked: rr.locked };
+          const layout = { sceneId: manifest.scene_id, gridHash, moves: rr.moves, locked: rr.locked, boxes: rr.boxEdits };
           try {
             let res;
             try {

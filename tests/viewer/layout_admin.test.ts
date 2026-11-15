@@ -6,7 +6,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseLayout, layoutText } from '../../viewer/src/layout/layout_file.js';
+import { parseLayout, layoutText, cleanBoxEdits } from '../../viewer/src/layout/layout_file.js';
+import { applyBoxEdits, movableObjects, ADDED_BOX_ID } from '../../viewer/src/layout/objects.js';
+import { buildFloorPlanWithMasks } from '../../viewer/src/nav/floorplan.js';
 import { loadPrivate, saveMoves, type Move } from '../../viewer/src/layout/layout.js';
 import { saveLayoutLive } from '../../viewer/src/nav/publish.js';
 import type { NavGrid, PoiSet } from '../../viewer/src/contracts/types.js';
@@ -40,7 +42,7 @@ describe('layout.json', () => {
   });
 });
 
-async function controller(mode: 'view' | 'visitor' | 'admin', published?: { moves: Move[]; locked: number[]; updatedAt: string | null }) {
+async function controller(mode: 'view' | 'visitor' | 'admin', published?: { moves: Move[]; locked: number[]; updatedAt: string | null; boxes?: any[] }) {
   const THREE = await import('three');
   const { RearrangeController } = await import('../../viewer/src/layout/rearrange.js');
   const toasts: string[] = [];
@@ -172,5 +174,52 @@ describe('Save layout for everyone', () => {
 
     liveLayout = layoutText(SCENE, HASH, [], [], '2026-11-15T09:00:00Z');
     await expect(saveLayoutLive(config, 'tok', layout, fetchImpl, { expectedBase: res.updatedAt })).rejects.toMatchObject({ conflict: true });
+  });
+});
+
+describe('Box tool (owner fixes furniture boxes)', () => {
+  const built = buildFloorPlanWithMasks(grid)!;
+  const auto = movableObjects(grid, built.plan, built.masks);
+  const fixedOnly = built.plan.boxes.find(b => !auto.some(o => o.id === b.id)) ?? built.plan.boxes.find(b => b.id !== 9)!;
+
+  it('fixes snap to cells, a fixed or added box is always movable, a removed one is gone', () => {
+    const t = auto.find(o => o.id === 9)!;
+    const edits = cleanBoxEdits([
+      { id: 9, removed: true },
+      { id: fixedOnly.id, minX: fixedOnly.minX + 0.013, minZ: fixedOnly.minZ, maxX: fixedOnly.maxX, maxZ: fixedOnly.maxZ },
+      { id: ADDED_BOX_ID, minX: t.box.minX, minZ: t.box.minZ, maxX: t.box.maxX, maxZ: t.box.maxZ },
+      { id: 'x' },
+    ]);
+    expect(edits).toHaveLength(3);
+    const { plan, forced } = applyBoxEdits(grid, built.plan, edits);
+    const objs = movableObjects(grid, plan, built.masks, forced);
+    expect(objs.some(o => o.id === 9)).toBe(false);
+    expect(objs.some(o => o.id === ADDED_BOX_ID)).toBe(true);
+    expect(objs.some(o => o.id === fixedOnly.id)).toBe(true);
+    const fx = plan.boxes.find(b => b.id === fixedOnly.id)!;
+    const cells = (fx.minX - grid.origin[0]) / grid.cell_m;
+    expect(Math.abs(cells - Math.round(cells))).toBeLessThan(1e-6);
+  });
+
+  it('round-trips in layout.json', () => {
+    const boxes = [{ id: 9, removed: true as const }, { id: ADDED_BOX_ID, minX: 0, minZ: 0, maxX: 0.5, maxZ: 0.4 }];
+    const p = parseLayout(layoutText(SCENE, HASH, [], [], 'u', boxes), SCENE, HASH).layout!;
+    expect(p.boxes).toEqual(boxes);
+    expect(parseLayout(layoutText(SCENE, HASH, [], [], 'u'), SCENE, HASH).layout!.boxes).toEqual([]);
+  });
+
+  it('admin: removing a moved box drops its move; visitors get the fixed boxes', async () => {
+    const { rr } = await controller('admin', { moves: [{ id: 9, dx: -0.1, dz: -0.4, turnDeg: 15 }], locked: [9], updatedAt: 'u1' });
+    rr.setBoxEdits([{ id: 9, removed: true }]);
+    expect(rr.moves).toEqual([]);
+    expect(rr.locked).toEqual([]);
+    expect(rr.objects.some(o => o.id === 9)).toBe(false);
+    expect(rr.dirty).toBe(true);
+    rr.setBoxEdits([{ id: ADDED_BOX_ID, minX: -0.5, minZ: -0.5, maxX: 0, maxZ: 0 }]);
+    expect(rr.objects.some(o => o.id === 9)).toBe(true);
+    const v = await controller('visitor', { moves: [], locked: [], updatedAt: 'u2', boxes: [{ id: 9, removed: true }] });
+    expect(v.rr.objects.some(o => o.id === 9)).toBe(false);
+    v.rr.setBoxEdits([]); // visitors can't change boxes
+    expect(v.rr.objects.some(o => o.id === 9)).toBe(false);
   });
 });

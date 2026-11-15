@@ -18,7 +18,7 @@ import type { SplatMesh } from '@sparkjsdev/spark';
 import type { NavGrid, POI } from '../contracts/types.js';
 import { buildFloorPlanWithMasks, type FloorPlan } from '../nav/floorplan.js';
 import { NavPlanner } from '../nav/astar.js';
-import { movableObjects, type MovableObject } from './objects.js';
+import { movableObjects, applyBoxEdits, cleanBoxEdits, type MovableObject, type BoxEdit } from './objects.js';
 import { patchGrid } from './regrid.js';
 import { LiftedFurniture } from './lift_scene.js';
 import {
@@ -32,6 +32,8 @@ export type RearrangeMode = 'view' | 'visitor' | 'admin';
 export interface BaseLayout {
   moves: Move[];
   locked: number[];
+  /** The owner's fixes to the detected furniture boxes */
+  boxes?: BoxEdit[];
   /** updated_at of layout.json; null when there is none */
   updatedAt: string | null;
 }
@@ -76,12 +78,18 @@ const REASON: Record<Exclude<DropVerdict, { ok: true }>['reason'], string> = {
 const NO_LAYOUT: BaseLayout = { moves: [], locked: [], updatedAt: null };
 
 export class RearrangeController {
-  readonly objects: MovableObject[];
-  readonly plan: FloorPlan;
+  /** The movable objects (rebuilt when the admin fixes a box) */
+  objects: MovableObject[];
+  /** The floor plan with the owner's box fixes */
+  plan: FloorPlan;
+  /** The floor plan as detected from the scan (the box tool shows what was changed) */
+  readonly detected: FloorPlan;
   readonly mode: RearrangeMode;
-  private readonly _ctx: DropContext;
+  private _ctx: DropContext;
   private readonly _history: LayoutHistory;
-  private readonly _lift: LiftedFurniture;
+  private _lift: LiftedFurniture;
+  private readonly _masks: NonNullable<ReturnType<typeof buildFloorPlanWithMasks>>['masks'];
+  private _boxes: BoxEdit[];
   private _follow = new Map<string, number>();
   private _paused = false;
   private _drag: { id: number; blocked: Uint8Array; move: Move; verdict: DropVerdict } | null = null;
@@ -94,13 +102,17 @@ export class RearrangeController {
   constructor(private readonly _host: RearrangeHost) {
     const built = buildFloorPlanWithMasks(_host.grid);
     if (!built) throw new Error('no floor plan for this grid');
-    this.plan = built.plan;
-    this.objects = movableObjects(_host.grid, built.plan, built.masks);
-    this._ctx = { grid: _host.grid, floor: built.masks.floor, objects: this.objects };
+    this.detected = built.plan;
+    this._masks = built.masks;
     this.mode = _host.mode ?? 'visitor';
     const pub = _host.layoutOff ? NO_LAYOUT : (_host.published ?? NO_LAYOUT);
+    this._boxes = cleanBoxEdits(pub.boxes ?? []);
+    const fixed = applyBoxEdits(_host.grid, built.plan, this._boxes);
+    this.plan = fixed.plan;
+    this.objects = movableObjects(_host.grid, fixed.plan, built.masks, fixed.forced);
+    this._ctx = { grid: _host.grid, floor: built.masks.floor, objects: this.objects };
     const known = new Set(this.objects.map(o => o.id));
-    this._base = { moves: normalizeMoves(pub.moves, this.objects), locked: pub.locked.filter(id => known.has(id)), updatedAt: pub.updatedAt };
+    this._base = { moves: normalizeMoves(pub.moves, this.objects), locked: pub.locked.filter(id => known.has(id)), boxes: this._boxes, updatedAt: pub.updatedAt };
     this._locked = new Set(this._base.locked);
     let initial = this._base.moves;
     if (this.mode === 'visitor' && !_host.layoutOff) {
@@ -150,9 +162,40 @@ export class RearrangeController {
     return [...this._locked].sort((a, b) => a - b);
   }
 
-  /** Admin: the layout or the locks differ from what is published */
+  /** Admin: the layout, the locks or the boxes differ from what is published */
   get dirty(): boolean {
-    return !sameMoves(this.moves, this._base.moves) || this.locked.join() !== this._base.locked.join();
+    return !sameMoves(this.moves, this._base.moves) || this.locked.join() !== this._base.locked.join() ||
+      JSON.stringify(this._boxes) !== JSON.stringify(this._base.boxes ?? []);
+  }
+
+  /** The owner's box fixes in use */
+  get boxEdits(): BoxEdit[] {
+    return this._boxes.map(b => ({ ...b }));
+  }
+
+  /**
+   * Admin: replaces the box fixes and rebuilds the objects (and their lifted copies). Moves of a
+   * removed box are dropped; a fixed box keeps its move, now applied to the new outline.
+   */
+  setBoxEdits(edits: BoxEdit[]): void {
+    if (this.mode !== 'admin') return;
+    const clean = cleanBoxEdits(edits);
+    const fixed = applyBoxEdits(this._host.grid, this.detected, clean);
+    const objects = movableObjects(this._host.grid, fixed.plan, this._masks, fixed.forced);
+    const lift = new LiftedFurniture(this._host.scene, this._host.getMesh, this._host.worldFromSplat, objects, { grid: this._host.grid, floor: this._masks.floor });
+    this._lift.dispose();
+    this._lift = lift;
+    this._boxes = clean;
+    this.plan = fixed.plan;
+    this.objects = objects;
+    this._ctx = { grid: this._host.grid, floor: this._masks.floor, objects };
+    const known = new Set(objects.map(o => o.id));
+    for (const id of [...this._locked]) if (!known.has(id)) this._locked.delete(id);
+    this._follow = followers(objects, this._host.getPois());
+    this._drag = null;
+    const kept = normalizeMoves(this.moves, objects);
+    if (!sameMoves(kept, this.moves)) this._record(kept);
+    this._apply(false);
   }
 
   /** updated_at of the published layout this one started from */
@@ -170,13 +213,13 @@ export class RearrangeController {
 
   /** Admin: the current layout was saved for everyone and is now the published one */
   markPublished(updatedAt: string): void {
-    this._base = { moves: this.moves, locked: this.locked, updatedAt };
+    this._base = { moves: this.moves, locked: this.locked, boxes: this.boxEdits, updatedAt };
     this._emit();
   }
 
   /** Names of the tags that can't be reached from the start with the current layout */
   unreachable(): string[] {
-    const moves = this.moves;
+    const moves = normalizeMoves(this.moves, this.objects);
     const patched = patchGrid(this._host.grid, this.objects, moves).grid;
     return this._cutOff(patched, moves);
   }
@@ -331,7 +374,8 @@ export class RearrangeController {
 
   /** Puts the current layout (or the published one, while paused) in use everywhere */
   private _apply(fromHistory: boolean): void {
-    const moves = this._paused ? this._base.moves : this.moves;
+    // Undo may bring back a move of a box the admin removed since: only known objects count
+    const moves = normalizeMoves(this._paused ? this._base.moves : this.moves, this.objects);
     if (fromHistory) this._store();
     try {
       const patched = patchGrid(this._host.grid, this.objects, moves).grid;

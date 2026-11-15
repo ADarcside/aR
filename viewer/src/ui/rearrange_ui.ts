@@ -11,10 +11,14 @@
 import { ensureTokens, icon, THEME } from './tokens.js';
 import { movedCorners, LAYOUT_LIMITS, type Move } from '../layout/layout.js';
 import type { RearrangeController } from '../layout/rearrange.js';
-import type { MovableObject } from '../layout/objects.js';
+import { ADDED_BOX_ID, type MovableObject, type BoxEdit } from '../layout/objects.js';
 import RR_CSS from './rearrange_ui.css?raw';
 
 type Pt = { x: number; z: number };
+type Box = { minX: number; minZ: number; maxX: number; maxZ: number };
+/** One box as the box tool shows it */
+interface ToolBox { id: number; box: Box; removed: boolean; edited: boolean; added: boolean; movable: boolean }
+type BoxDrag = { id: number | null; kind: 'move' | 'corner' | 'new'; corner: [0 | 1, 0 | 1]; start: Pt; orig: Box; cur: Box };
 
 export interface RearrangeUIOptions {
   getPose: () => { x: number; z: number; yaw: number };
@@ -33,7 +37,12 @@ export class RearrangeUI {
   private readonly _btn: Record<'left' | 'right' | 'undo' | 'redo' | 'reset' | 'done', HTMLButtonElement>;
   private readonly _lockBtn: HTMLButtonElement | null = null;
   private readonly _saveBtn: HTMLButtonElement | null = null;
+  private readonly _boxBtns: { mode: HTMLButtonElement; remove: HTMLButtonElement; auto: HTMLButtonElement } | null = null;
   private _saving = false;
+  /** Box tool (admin): fix the detected furniture boxes */
+  private _boxMode = false;
+  private _boxSel: number | null = null;
+  private _boxDrag: BoxDrag | null = null;
   private _open = false;
   private _selected: number | null = null;
   private _view = { scale: 1, ox: 0, oz: 0, minX: 0, minZ: 0 };
@@ -97,7 +106,15 @@ export class RearrangeUI {
         if (this._selected !== null) this._rr.toggleLock(this._selected);
       });
       this._saveBtn = make('rr-save', 'save', 'Save for everyone', 'Save this layout to the live site', () => void this._save());
+      this._boxBtns = {
+        mode: make('rr-boxes', 'edit', 'Fix boxes', 'Fix wrong furniture boxes (resize, add, remove)', () => this._toggleBoxMode()),
+        remove: make('rr-box-remove', 'trash', 'Remove', 'This is not furniture (or delete a box you added)', () => this._boxRemove()),
+        auto: make('rr-box-auto', 'reset', 'Auto size', 'Back to the box found in the scan', () => this._boxAuto()),
+      };
       tools.insertBefore(this._lockBtn, this._btn.undo);
+      tools.insertBefore(this._boxBtns.mode, this._btn.undo);
+      tools.insertBefore(this._boxBtns.remove, this._btn.undo);
+      tools.insertBefore(this._boxBtns.auto, this._btn.undo);
       tools.insertBefore(this._saveBtn, this._btn.done);
     }
     this._layer.appendChild(panel);
@@ -106,7 +123,7 @@ export class RearrangeUI {
     this._canvas.addEventListener('pointerdown', e => this._onDown(e));
     this._canvas.addEventListener('pointermove', e => this._onMove(e));
     this._canvas.addEventListener('pointerup', e => this._onUp(e));
-    this._canvas.addEventListener('pointercancel', () => { if (this._drag) { this._drag = null; this._rr.cancelDrag(); } });
+    this._canvas.addEventListener('pointercancel', () => { this._boxDrag = null; if (this._drag) { this._drag = null; this._rr.cancelDrag(); } });
     // Keys while open: the panel's own, and nothing reaches the walk controls
     window.addEventListener('keydown', e => this._onKey(e), true);
     window.addEventListener('keyup', e => { if (this._open) e.stopImmediatePropagation(); }, true);
@@ -163,6 +180,13 @@ export class RearrangeUI {
   // --- State ------------------------------------------------------------------------------------
 
   private _sync(): void {
+    if (this._boxMode) return this._syncBoxMode();
+    if (this._boxBtns) {
+      this._boxBtns.remove.style.display = 'none';
+      this._boxBtns.auto.style.display = 'none';
+      this._boxBtns.mode.querySelector('span')!.textContent = 'Fix boxes';
+      for (const b of [this._btn.left, this._btn.right, this._btn.undo, this._btn.redo, this._btn.reset, this._lockBtn!]) b.style.display = '';
+    }
     const sel = this._selected !== null;
     this._btn.left.disabled = !sel;
     this._btn.right.disabled = !sel;
@@ -192,6 +216,178 @@ export class RearrangeUI {
         ? (admin && this._rr.isLocked(this._selected!) ? 'Locked: visitors can\'t move it. You still can.' : 'Drag it to move, or turn it with the buttons.')
         : 'Tap or click a piece of furniture, then drag it.';
     if (this._open) this._draw();
+  }
+
+  // --- Box tool (admin) -------------------------------------------------------------------------
+
+  private _toggleBoxMode(): void {
+    if (this._drag) { this._drag = null; this._rr.cancelDrag(); }
+    this._boxMode = !this._boxMode;
+    this._boxSel = null;
+    this._boxDrag = null;
+    this._selected = null;
+    this._sync();
+  }
+
+  private _syncBoxMode(): void {
+    const b = this._boxBtns!;
+    for (const x of [this._btn.left, this._btn.right, this._btn.undo, this._btn.redo, this._btn.reset, this._lockBtn!]) x.style.display = 'none';
+    b.remove.style.display = '';
+    b.auto.style.display = '';
+    b.mode.querySelector('span')!.textContent = 'Boxes done';
+    const sel = this._toolBoxes().find(t => t.id === this._boxSel) ?? null;
+    b.remove.disabled = !sel;
+    b.remove.querySelector('span')!.textContent = sel?.removed ? 'Restore' : 'Remove';
+    b.auto.disabled = !sel || !sel.edited || sel.added;
+    if (this._saveBtn) {
+      this._saveBtn.disabled = this._saving || !this._rr.dirty;
+      this._saveBtn.querySelector('span')!.textContent = this._saving ? 'Saving…' : 'Save for everyone';
+    }
+    this._note.textContent = this._rr.dirty ? 'Not saved yet' : 'Saved, everyone sees this';
+    this._hint.textContent = this._boxDrag
+      ? (this._boxDrag.kind === 'new' ? 'Let go to add this box.' : 'Let go to keep this size.')
+      : sel
+        ? (sel.removed ? 'Not furniture: it stays in the room as scanned.' : 'Drag a corner to resize, or drag inside to shift the box.')
+        : 'Tap a box to fix it, or drag on empty floor to draw a missing one.';
+    if (this._open) this._draw();
+  }
+
+  /** Every box as the tool shows it: detected (maybe fixed or removed) and added by the owner */
+  private _toolBoxes(): ToolBox[] {
+    const edits = new Map(this._rr.boxEdits.map(e => [e.id, e]));
+    const movable = new Set(this._rr.objects.map(o => o.id));
+    const fixedById = new Map(this._rr.plan.boxes.map(b => [b.id, b]));
+    const out: ToolBox[] = [];
+    for (const b of this._rr.detected.boxes) {
+      const e = edits.get(b.id);
+      const f = fixedById.get(b.id);
+      out.push({ id: b.id, box: f ?? b, removed: !!e?.removed, edited: !!e, added: false, movable: movable.has(b.id) });
+    }
+    for (const e of edits.values()) {
+      if (e.removed || out.some(t => t.id === e.id)) continue;
+      const f = fixedById.get(e.id);
+      if (f) out.push({ id: e.id, box: f, removed: false, edited: true, added: true, movable: movable.has(e.id) });
+    }
+    return out;
+  }
+
+  private _setEdit(id: number, edit: BoxEdit | null): void {
+    const list = this._rr.boxEdits.filter(e => e.id !== id);
+    if (edit) list.push(edit);
+    this._rr.setBoxEdits(list);
+  }
+
+  private _boxRemove(): void {
+    const t = this._toolBoxes().find(x => x.id === this._boxSel);
+    if (!t) return;
+    if (t.added) { this._setEdit(t.id, null); this._boxSel = null; }
+    else this._setEdit(t.id, t.removed ? null : { id: t.id, removed: true });
+  }
+
+  private _boxAuto(): void {
+    const t = this._toolBoxes().find(x => x.id === this._boxSel);
+    if (t && !t.added) this._setEdit(t.id, null);
+  }
+
+  private _boxDown(p: Pt): void {
+    const tools = this._toolBoxes();
+    const sel = tools.find(t => t.id === this._boxSel);
+    // A corner handle of the selected box first (10 px)
+    if (sel && !sel.removed) {
+      for (const cx of [0, 1] as const) for (const cz of [0, 1] as const) {
+        const q = this._toPx({ x: cx ? sel.box.maxX : sel.box.minX, z: cz ? sel.box.maxZ : sel.box.minZ });
+        const e = this._toPx(p);
+        if (Math.hypot(q.px - e.px, q.py - e.py) <= 12) {
+          this._boxDrag = { id: sel.id, kind: 'corner', corner: [cx, cz], start: p, orig: { ...sel.box }, cur: { ...sel.box } };
+          return;
+        }
+      }
+    }
+    const under = tools.filter(t => p.x >= t.box.minX && p.x <= t.box.maxX && p.z >= t.box.minZ && p.z <= t.box.maxZ);
+    under.sort((a, b) => (a.box.maxX - a.box.minX) * (a.box.maxZ - a.box.minZ) - (b.box.maxX - b.box.minX) * (b.box.maxZ - b.box.minZ));
+    const hit = under[0];
+    if (hit) {
+      this._boxSel = hit.id;
+      if (!hit.removed) this._boxDrag = { id: hit.id, kind: 'move', corner: [0, 0], start: p, orig: { ...hit.box }, cur: { ...hit.box } };
+      return;
+    }
+    this._boxSel = null;
+    const b = { minX: p.x, minZ: p.z, maxX: p.x, maxZ: p.z };
+    this._boxDrag = { id: null, kind: 'new', corner: [1, 1], start: p, orig: b, cur: { ...b } };
+  }
+
+  private _boxMove(p: Pt): void {
+    const d = this._boxDrag;
+    if (!d) return;
+    const dx = p.x - d.start.x, dz = p.z - d.start.z;
+    const o = d.orig;
+    if (d.kind === 'move') d.cur = { minX: o.minX + dx, maxX: o.maxX + dx, minZ: o.minZ + dz, maxZ: o.maxZ + dz };
+    else {
+      const x = d.corner[0] ? o.maxX + dx : o.minX + dx;
+      const z = d.corner[1] ? o.maxZ + dz : o.minZ + dz;
+      const ax = d.corner[0] ? o.minX : o.maxX, az = d.corner[1] ? o.minZ : o.maxZ;
+      d.cur = { minX: Math.min(x, ax), maxX: Math.max(x, ax), minZ: Math.min(z, az), maxZ: Math.max(z, az) };
+    }
+    this._sync();
+  }
+
+  private _boxUp(): void {
+    const d = this._boxDrag;
+    this._boxDrag = null;
+    if (!d) return this._sync();
+    const c = d.cur;
+    const big = c.maxX - c.minX >= 0.15 && c.maxZ - c.minZ >= 0.15;
+    const changed = JSON.stringify(c) !== JSON.stringify(d.orig);
+    if (d.kind === 'new') {
+      if (!big) return this._sync();
+      const ids = this._toolBoxes().map(t => t.id).concat(this._rr.boxEdits.map(e => e.id));
+      const id = Math.max(ADDED_BOX_ID - 1, ...ids) + 1;
+      this._boxSel = id;
+      this._setEdit(id, { id, ...c });
+    } else if (changed && d.id !== null) {
+      if (!big) { this.toast('That box is too small'); return this._sync(); }
+      this._setEdit(d.id, { id: d.id, ...c });
+    } else this._sync();
+  }
+
+  private _drawBoxTool(ctx: CanvasRenderingContext2D, poly: (pts: Pt[]) => void): void {
+    const corners = (b: Box): Pt[] => [{ x: b.minX, z: b.minZ }, { x: b.maxX, z: b.minZ }, { x: b.maxX, z: b.maxZ }, { x: b.minX, z: b.maxZ }];
+    const d = this._boxDrag;
+    for (const t of this._toolBoxes()) {
+      const b = d && d.id === t.id ? d.cur : t.box;
+      poly(corners(b));
+      if (t.removed) {
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(231, 76, 60, 0.8)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = t.movable ? THEME.planBox : '#232a3d';
+        ctx.fill();
+        ctx.strokeStyle = t.edited ? THEME.sky : THEME.planBoxLine;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      if (t.id === this._boxSel) {
+        poly(corners(b));
+        ctx.strokeStyle = THEME.gold;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        if (!t.removed) {
+          ctx.fillStyle = THEME.gold;
+          for (const p of corners(b)) { const q = this._toPx(p); ctx.fillRect(q.px - 5, q.py - 5, 10, 10); }
+        }
+      }
+    }
+    if (d && d.kind === 'new') {
+      poly(corners(d.cur));
+      ctx.fillStyle = 'rgba(111, 196, 242, 0.35)';
+      ctx.fill();
+      ctx.strokeStyle = THEME.sky;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
   }
 
   private async _save(): Promise<void> {
@@ -285,6 +481,10 @@ export class RearrangeUI {
     ctx.strokeStyle = THEME.gold;
     ctx.lineWidth = 2;
     ctx.stroke();
+    if (this._boxMode) {
+      this._drawBoxTool(ctx, poly);
+      return;
+    }
     // Fixed pieces (tall or large): muted
     const movable = new Set(this._rr.objects.map(o => o.id));
     for (const b of this._rr.plan.boxes) {
@@ -352,6 +552,12 @@ export class RearrangeUI {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     this._fit();
     const p = this._eventWorld(e);
+    if (this._boxMode) {
+      this._boxDown(p);
+      if (this._boxDrag) this._canvas.setPointerCapture(e.pointerId);
+      this._sync();
+      return;
+    }
     const o = this._hit(p);
     this._selected = o?.id ?? null;
     if (o && this._rr.beginDrag(o.id)) {
@@ -364,6 +570,7 @@ export class RearrangeUI {
   }
 
   private _onMove(e: PointerEvent): void {
+    if (this._boxMode) return this._boxMove(this._eventWorld(e));
     if (!this._drag) return;
     const p = this._eventWorld(e);
     const dx = p.x - this._drag.start.x, dz = p.z - this._drag.start.z;
@@ -374,6 +581,10 @@ export class RearrangeUI {
   }
 
   private _onUp(e: PointerEvent): void {
+    if (this._boxMode) {
+      this._canvas.releasePointerCapture?.(e.pointerId);
+      return this._boxUp();
+    }
     if (!this._drag) return;
     this._canvas.releasePointerCapture?.(e.pointerId);
     this._canvas.classList.remove('dragging');
@@ -391,6 +602,8 @@ export class RearrangeUI {
     const k = e.key.toLowerCase();
     let handled = true;
     if (k === 'escape') this.close();
+    else if (this._boxMode && (k === 'delete' || k === 'backspace')) this._boxRemove();
+    else if (this._boxMode && mod) handled = false;
     else if (mod && k === 'z' && !e.shiftKey) this._rr.undo();
     else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) this._rr.redo();
     else if (!mod && k === 'q') this._turn(LAYOUT_LIMITS.turnStepDeg);
