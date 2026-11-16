@@ -50,7 +50,7 @@ class Builder:
         return fl.Scene(p, np.concatenate(self.o), s, fl.covariances(q, s), np.vstack(self.c)), np.array(self.tag)
 
 
-def room(window=False, table=False):
+def room(window=False, table=False, big_fog=False):
     b = Builder()
     gap = (-0.4, 0.4, 0.8, 1.6) if window else None
     for sign in (-1, 1):
@@ -78,8 +78,11 @@ def room(window=False, table=False):
     b.add(rng.uniform([-1, 0.3, -1], [1, 2.2, 1], (200, 3)), [0.03, 0.03, 0.03], 0.02, [1, 1, 1], "faint")
     # a blob in mid air
     b.add(rng.normal([0.3, 1.2, 0.3], 0.01, (30, 3)), [0.015, 0.015, 0.015], 0.6, [1, 0, 0], "blob")
-    # fog over the walkway
-    b.add(rng.normal([-0.5, 0.9, 0.5], 0.08, (25, 3)), [0.08, 0.08, 0.08], 0.15, [0.9, 0.9, 1.0], "fog")
+    # a wisp of fog over the walkway
+    b.add(rng.normal([-0.2, 0.9, 0.3], 0.03, (12, 3)), [0.03, 0.03, 0.03], 0.15, [0.9, 0.9, 1.0], "fog")
+    if big_fog:
+        # a large cloud right in front of several viewpoints: removing it changes > 5% of those views
+        b.add(rng.normal([-0.5, 0.9, 0.5], 0.08, (25, 3)), [0.08, 0.08, 0.08], 0.15, [0.9, 0.9, 1.0], "cloud")
     # junk far outside, behind a solid wall (z side has no window)
     b.add(rng.normal([0.0, 1.2, -(HALF + 1.5)], 0.1, (40, 3)), [0.05, 0.05, 0.05], 0.8, [0, 0, 1], "junk")
     return b.scene()
@@ -114,10 +117,13 @@ def test_walls_outside_the_box_are_kept(plain):
     wall = tag == "wall"
     outside = np.max(np.maximum(lo - scene.w, scene.w - hi), axis=1) > 0.3
     assert (wall & outside).sum() > 500  # the wall splats really are candidates
-    # every wall splat that faces the room stays; only those hidden behind other wall splats may go
-    lost = wall & ~keep
+    # every wall splat that faces the room stays; parts hidden behind the floor, ceiling or the other walls may go
+    w = scene.w
+    facing = wall & (w[:, 1] > 0.1) & (w[:, 1] < TOP - 0.1) & (
+        (np.abs(w[:, 0]) > HALF + 0.3) & (np.abs(w[:, 2]) < HALF + 0.3)
+        | (np.abs(w[:, 2]) > HALF + 0.3) & (np.abs(w[:, 0]) < HALF + 0.3))
     assert stats["verify"]["hole_pct_max"] == 0.0
-    assert lost.sum() < 0.05 * wall.sum()
+    assert keep[facing].mean() > 0.99, keep[facing].mean()
     assert keep[tag == "floor"].mean() > 0.95 and keep[tag == "ceiling"].mean() > 0.95
 
 
@@ -131,7 +137,7 @@ def test_planted_floaters_are_removed(plain):
 def test_stats_add_up(plain):
     scene, tag, grid, keep, stats = plain
     for k, r in stats["rules"].items():
-        assert r["new_candidates"] == r["removed"] + r["put_back"], k
+        assert r.get("new_candidates", r["candidates"]) == r["removed"] + r.get("put_back", 0), k
     assert sum(r["removed"] for r in stats["rules"].values()) == stats["removed"] == int((~keep).sum())
 
 
@@ -152,6 +158,17 @@ def test_table_top_of_few_large_splats_is_kept():
     grid = make_grid(scene)
     keep, stats = fl.filter_floaters(scene, grid, CFG, TOP, log=lambda *a: None)
     assert keep[tag == "table"].all()
+
+
+def test_verify_gate_puts_back_a_rule_that_changes_too_much():
+    scene, tag = room(big_fog=True)
+    grid = make_grid(scene)
+    keep, stats = fl.filter_floaters(scene, grid, CFG, TOP, log=lambda *a: None)
+    assert stats["status"] == "PASS"
+    assert stats["verify_first"]["changed_pct_max"] > 5.0
+    assert "walk_fog" in stats["verify_retried_rules"]
+    assert keep[tag == "cloud"].all() and stats["verify"]["changed_pct_max"] <= 5.0
+    assert not keep[tag == "faint"].any()  # other rules are untouched
 
 
 def test_disabled_keeps_everything():

@@ -62,13 +62,16 @@ DEFAULTS: Dict[str, Any] = {
     "render_px": 256,
     "max_hole_pct": 0.05,         # verify gate per view: alpha before > 0.97 and after < 0.9
     "max_changed_pct": 5.0,       # verify gate per view: colour change > 0.1
+    "refine": True,               # second look at put-backs that are hidden behind other put-backs
     "solid_patch_px": 0,          # 0 = off. Guard: keep candidates that alone cover a solid patch
     "prune_unseen": False,        # remove Gaussians no view sees (not floater removal; keep off)
     "workers": 0,                 # 0 = all cores
 }
 
-STAGE_A = ("faint", "outside", "oversize")
-STAGE_B = ("walk_fog", "free_air")
+# Each stage is scored with the earlier stages' results fixed. Structure first: when walls are still out
+# for scoring, faint or foggy splats in front of them look like they fill a hole and get put back.
+STAGES = (("A", ("outside", "oversize")), ("A2", ("faint",)), ("B", ("walk_fog", "free_air")))
+STAGE_B = STAGES[-1][1]
 FACES = ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0))
 
 
@@ -399,6 +402,15 @@ def _render_view(args):
     return img.astype(np.float16), a.astype(np.float16), seen
 
 
+def _visible_view(args):
+    """How much each of the given Gaussians shows in this view (sum of T * alpha at its own depth)."""
+    view, keep, which = args
+    s, r = _G["S"], _G["R"]
+    contrib = np.zeros(len(s), np.float32)
+    render(s, view[0], view[1], (r, r), 90, mask=keep, contrib=contrib)
+    return which, contrib[which]
+
+
 def _candidate_alpha(args):
     """Alpha of the candidates alone (for the solid patch guard): pixels > 0.9 credited to each candidate."""
     view, cand, min_px = args
@@ -456,6 +468,15 @@ def hole_fill_score(vw: Views, keep: np.ndarray, cand: np.ndarray) -> np.ndarray
     for idx, sc in vw.map(_score_view, [(v, keep, cand_idx) for v in vw.views]):
         np.maximum.at(score, idx, sc)
     return score
+
+
+def visibility(vw: Views, keep: np.ndarray, which: np.ndarray) -> np.ndarray:
+    """Max over views of how many pixels' worth each Gaussian in `which` is actually seen (front-to-back)."""
+    idx = np.flatnonzero(which)
+    vis = np.zeros(len(keep))
+    for i, v in vw.map(_visible_view, [(view, keep, idx) for view in vw.views]):
+        np.maximum.at(vis, i, v)
+    return vis
 
 
 def solid_patch_guard(vw: Views, cand: np.ndarray, min_px: int) -> np.ndarray:
@@ -520,7 +541,7 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
         removed = np.zeros(n, bool)
         removed_by: Dict[str, np.ndarray] = {}
         claimed = np.zeros(n, bool)
-        for stage, names in (("A", STAGE_A), ("B", STAGE_B)):
+        for stage, names in STAGES:
             ts = time.time()
             cand = np.zeros(n, bool)
             new_of: Dict[str, np.ndarray] = {}
@@ -533,6 +554,19 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
             guard = solid_patch_guard(vw, cand & ~back, int(cfg["solid_patch_px"]))
             back |= guard & cand
             rem = cand & ~back
+            refined = 0
+            if cfg["refine"] and back.any():
+                # Candidates are scored all together, so something behind a wall that is itself a candidate
+                # looks like it fills a hole. With the put-back set in place, take the put-backs that are
+                # barely seen (hidden behind others) and run the same remove-and-check on them.
+                vis = visibility(vw, ~(removed | rem), back)
+                cand2 = back & (vis <= put_back)
+                if cand2.any():
+                    score2 = hole_fill_score(vw, ~(removed | rem | cand2), cand2)
+                    rem2 = cand2 & (score2 <= put_back)
+                    back &= ~rem2
+                    rem |= rem2
+                    refined = int(rem2.sum())
             for k in names:
                 removed_by[k] = new_of[k] & rem
                 stats["rules"][k] = {
@@ -541,8 +575,9 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
                 }
             removed |= rem
             stats[f"stage_{stage}_s"] = round(time.time() - ts, 1)
+            stats[f"stage_{stage}_refined"] = refined
             log(f"[floaters] stage {stage}: candidates {int(cand.sum())}, put back {int(back.sum())}, "
-                f"removed {int(rem.sum())} ({time.time() - ts:.0f} s)")
+                f"removed {int(rem.sum())} (of which {refined} hidden behind put-backs) ({time.time() - ts:.0f} s)")
 
         if cfg["prune_unseen"]:
             _G["contrib"] = True
@@ -567,17 +602,22 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
         if not gate["passed"]:
             # Put back every rule whose removals still fill a hole in the final scene, then verify once more
             resid = hole_fill_score(vw, ~removed, removed)
+
+            def undo(k):
+                m = removed_by[k] & removed
+                removed[m] = False
+                r = stats["rules"][k]
+                r["put_back_after_verify"] = int(m.sum())
+                r["put_back"] = r.get("put_back", 0) + int(m.sum())
+                r["removed"] = 0
+                retried.append(k)
+
             for k, m in removed_by.items():
-                if (resid[m] > put_back).any() or k == "unseen":
-                    removed &= ~m
-                    stats["rules"][k]["put_back_after_verify"] = int(m.sum())
-                    stats["rules"][k]["removed"] = 0
-                    retried.append(k)
-            if not retried:  # nothing obvious: drop the air rules first
+                if k == "unseen" or (resid[m] > put_back).any():
+                    undo(k)
+            if not retried:  # nothing obvious: drop the air rules
                 for k in STAGE_B:
-                    removed &= ~removed_by[k]
-                    stats["rules"][k]["removed"] = 0
-                    retried.append(k)
+                    undo(k)
             log(f"[floaters] verify failed (hole {gate['hole_pct_max']}%, changed {gate['changed_pct_max']}%), "
                 f"put back rules {retried}, verifying again")
             stats["verify_first"] = {k: v for k, v in gate.items() if not k.startswith("per_view")}
