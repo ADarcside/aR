@@ -25,7 +25,9 @@ import { FloorWatch } from './floor.js';
 import { arTarget, viewerUrlFromAr } from './links.js';
 import { findMarkPairs, marksFromParam, visiblePlaces, type MarkPair } from './marks.js';
 import { TapSampler, arToScene, checkTaps, solveAlignment, type Alignment, type Vec3 } from './align.js';
-import { RouteFollower, type GuideState } from './guidance.js';
+import { RouteFollower, type GuideState } from '../nav/route_follower.js';
+import { VoiceGuide, type GuideInput } from '../nav/voice_guide.js';
+import { primeSpeechOnFirstGesture } from '../nav/voice_pref.js';
 import { edgeArrow } from './edge_arrow.js';
 import { searchPois } from '../nav/search.js';
 import { loadLang, phrase, saveLang, type Lang, type PhraseKey } from './phrases.js';
@@ -48,9 +50,7 @@ const DETAIL_EVERY_MS = 250;
 /** How long a tap message ("hold still") stays before the live line returns (ms) */
 const TAP_MESSAGE_MS = 2500;
 /** Shown on the ?debug=1 line, to tell which build a phone screenshot is from */
-const AR_BUILD = 'build p4-1';
-/** Walking pace for the time left (m/s); the same value as WALK_SPEED_MPS in ui/nav_ui.ts (not imported, to keep the viewer UI out of the AR page) */
-const WALK_SPEED_MPS = 1.2;
+const AR_BUILD = 'build p4-voice1';
 /** Preview pins: places within this distance of the marks, nearest first, at most PIN_MAX */
 const PIN_RADIUS_M = 12;
 const PIN_MAX = 12;
@@ -138,6 +138,15 @@ function bootstrap(): void {
   const facing: Point2 = { x: 0, z: -1 };
   /** When the alignment was first lost in this stretch (ms), for the one-second wait */
   let lostSince: number | null = null;
+  /** Voice guide (nav/voice_guide.ts, shared with the 3D room): speaks turns, distance and arrival in
+   *  the page's language; its text replaces the metres-left line. Started on the first guided frame. */
+  const voice = new VoiceGuide(lang);
+  let voiceBegun = false;
+  let guideInput: GuideInput | null = null;
+  /** Until when the "no voice for this language" note shows (ms, frame time) */
+  let noVoiceUntil = -Infinity;
+  let noVoiceText = '';
+  primeSpeechOnFirstGesture();
   /** The place picker (phase 4) */
   let pickerOpen = false;
   let pickerQuery = '';
@@ -154,6 +163,7 @@ function bootstrap(): void {
     onLang: () => {
       lang = lang === 'en' ? 'hi' : 'en';
       saveLang(lang);
+      voice.setLang(lang);
       render();
     },
     onAction: id => onAction(id),
@@ -313,7 +323,10 @@ function bootstrap(): void {
         actions.push({ id: 'change-place', label: target ? t('changePlace') : t('pickPlace') });
     }
     const picker = state === 'navigate' || state === 'arrived' ? pickerView() : undefined;
-    return { kind: 'session', message, detail: '', note, actions, picker, exit: t('exit'), lang: langLabel() };
+    // Speaker button while a route is followed (text stays when muted)
+    const guiding = follower !== null && (state === 'navigate' || state === 'arrived' || state === 'tracking-lost');
+    const extra = guiding && voice.speaker.available ? [{ id: 'voice', label: voice.voiceButtonText() }] : undefined;
+    return { kind: 'session', message, detail: '', note, actions, extra, picker, exit: t('exit'), lang: langLabel() };
   }
 
   function render(): void {
@@ -341,6 +354,8 @@ function bootstrap(): void {
       stopGuidance();
     }
     if (state === 'navigate' && (prev === 'confirm' || prev === 'arrived')) startGuidance();
+    if (state === 'tracking-lost') voice.trackingLost(performance.now());
+    if (prev === 'tracking-lost') voice.trackingBack();
     if (state === 'arrived') {
       view?.setArrows(null);
       hud.setEdgeArrow(null);
@@ -365,11 +380,15 @@ function bootstrap(): void {
     // No floor map: a straight line to the place is still better than nothing
     follower = new RouteFollower(from => (planner ? (planner.findPath(from, goal)?.points ?? null) : [{ ...from }, goal]));
     guide = null;
+    guideInput = null;
+    voiceBegun = false;
   }
 
   function stopGuidance(): void {
     follower = null;
     guide = null;
+    guideInput = null;
+    voice.end();
     view?.setDestination(null);
     view?.setArrows(null);
     view?.setGoalSpot(null);
@@ -395,6 +414,22 @@ function bootstrap(): void {
     }
     guide = follower.update(info.time, walker, haveFacing ? facing : null);
     const target = scene.status === 'ok' ? scene.target : null;
+    guideInput = {
+      remainingM: guide.remainingM,
+      next: guide.next,
+      facingAway: guide.facingAway,
+      noRoute: guide.noRoute,
+      rerouted: guide.replanned && follower.plans > 1,
+    };
+    if (!voiceBegun && target) {
+      voiceBegun = true;
+      voice.begin(info.time, target.name, guideInput);
+    } else if (machine.state === 'navigate') voice.update(info.time, guideInput);
+    if (voice.noVoiceNote) {
+      noVoiceText = voice.noVoiceNote;
+      noVoiceUntil = info.time + 8000;
+      voice.noVoiceNote = null;
+    }
     if (target) {
       const d = Math.hypot(target.position.x - walker.x, target.position.z - walker.z);
       view.updateDestination(d, t('pinLabel', { place: target.name, d: Math.max(1, Math.round(guide.noRoute ? d : guide.remainingM)) }));
@@ -412,15 +447,11 @@ function bootstrap(): void {
         edge = p ? edgeArrow(p.x, p.y, p.behind) : null;
       }
       hud.setEdgeArrow(edge);
-      if (guide.arrivedNow) machine.send('arrive');
+      if (guide.arrivedNow) {
+        voice.arrive(info.time);
+        machine.send('arrive');
+      }
     }
-  }
-
-  /** "about 20 s" / "about 2 min" for a route length, in the current language */
-  function walkTimeText(metres: number): string {
-    const sec = metres / WALK_SPEED_MPS;
-    if (sec < 55) return t('timeSec', { n: Math.max(5, Math.round(sec / 5) * 5) });
-    return t('timeMin', { n: Math.max(1, Math.round(sec / 60)) });
   }
 
   /** Where a tapped mark is now: the anchor's position plus the tap offset, else the tap itself. */
@@ -581,6 +612,9 @@ function bootstrap(): void {
       flipped = false;
       applyAlignment();
       machine.send('use-anyway');
+    } else if (id === 'voice') {
+      voice.toggleVoice();
+      render();
     } else if (id === 'change-place' && (state === 'navigate' || state === 'arrived')) {
       pickerOpen = true;
       pickerQuery = '';
@@ -607,14 +641,13 @@ function bootstrap(): void {
       const d = Math.hypot(info.floorPoint.x - tapA.point.x, info.floorPoint.z - tapA.point.z);
       parts.push(t('liveDistance', { d: d.toFixed(2), mark: pair.labelA, e: pair.distanceM.toFixed(2) }));
     } else if (state === 'navigate') {
-      if (follower && guide) {
-        if (guide.noRoute) parts.push(t('navNoRoute'));
-        else {
-          const left = Math.max(0, guide.remainingM);
-          parts.push(t('navLeft', { d: left < 10 ? left.toFixed(1) : Math.round(left), time: walkTimeText(left) }));
-          if (guide.facingAway) parts.push(t('navTurnAround'));
-        }
+      if (follower && guideInput) {
+        // The voice guide's words: next turn (or Turn around), then the length left
+        const line = voice.line(guideInput, info.time);
+        if (line.instruction) parts.push(line.instruction);
+        if (line.left) parts.push(line.left);
       }
+      if (info.time < noVoiceUntil) parts.push(noVoiceText);
       if (!anchored()) parts.push(t('anchorsOff'));
       else if (!follower) parts.push(t('anchorsOn'));
     }

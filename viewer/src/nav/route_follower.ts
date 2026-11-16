@@ -1,13 +1,13 @@
 /**
- * Namma Space AR: route guidance (AR build spec, "Guidance algorithm"). Pure maths, no WebXR or
- * drawing, so it is unit tested.
+ * Namma Space: route following (AR build spec, "Guidance algorithm"), shared by the AR page and the
+ * voice guide. Pure maths, no WebXR or drawing, so it is unit tested.
  *
  * Coordinates are scene floor metres (x, z), +Y up, right-handed like three.js: a walker facing
  * -Z has +X on their right. For a heading d, "right" is (-d.z, d.x), so a turn from leg d1 to leg
  * d2 is to the right when the signed angle atan2(d1.x * d2.z - d1.z * d2.x, d1 . d2) is positive.
  */
 
-import type { Point2 } from '../nav/astar.js';
+import type { Point2 } from './astar.js';
 
 /** Turns smaller than this are "go straight", and are not corners (degrees) */
 export const CORNER_MIN_DEG = 30;
@@ -113,6 +113,9 @@ export interface NextMove {
   dirZ: number;
   /** True when no corner is left: the next thing is the goal itself */
   toGoal: boolean;
+  /** The corner itself (or the route's end when toGoal), for the voice guide to tell corners apart */
+  cx: number;
+  cz: number;
 }
 
 /** The spot `d` metres further along the route from projection `pr`, and the heading of the leg it is on. */
@@ -156,11 +159,11 @@ export function nextMove(points: Point2[], pr: RouteProjection): NextMove {
     if (Math.abs(deg) >= CORNER_MIN_DEG) {
       const turn = turnFor(deg);
       if (dist >= ARROW_MIN_AHEAD_M)
-        return { x: c.x, z: c.z, arrows: true, distM: dist, turn, dirX: outDir.x, dirZ: outDir.z, toGoal: false };
+        return { x: c.x, z: c.z, arrows: true, distM: dist, turn, dirX: outDir.x, dirZ: outDir.z, toGoal: false, cx: c.x, cz: c.z };
       // Corner almost underfoot: show the arrows a little way along the leg after it
       const spot = pointAlong(points, pr, Math.min(ARROW_MIN_AHEAD_M, pr.remainingM));
       const fits = pr.remainingM - ARROW_MIN_AHEAD_M >= ARROW_SPAN_M + GOAL_CLEAR_M;
-      return { x: spot.x, z: spot.z, arrows: fits, distM: dist, turn, dirX: spot.dirX, dirZ: spot.dirZ, toGoal: false };
+      return { x: spot.x, z: spot.z, arrows: fits, distM: dist, turn, dirX: spot.dirX, dirZ: spot.dirZ, toGoal: false, cx: c.x, cz: c.z };
     }
   }
   // No corner left: straight on toward the route's end (the floor ring next to the place). The
@@ -177,6 +180,8 @@ export function nextMove(points: Point2[], pr: RouteProjection): NextMove {
     dirX: spot.dirX,
     dirZ: spot.dirZ,
     toGoal: true,
+    cx: points[n - 1].x,
+    cz: points[n - 1].z,
   };
 }
 

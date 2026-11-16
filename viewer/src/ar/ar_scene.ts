@@ -20,7 +20,7 @@ const DEST_REF_DIST_M = 2.5;
 /** Turn arrows lie flat on the floor, just above it so they do not flicker into it (m) */
 const ARROW_HEIGHT_M = 0.02;
 /** Spacing between the three chevrons (m), and their size on the floor (1 = 34 cm wide); the set is
- * about 1.2 m long, ARROW_SPAN_M in guidance.ts */
+ * about 1.2 m long, ARROW_SPAN_M in nav/route_follower.ts */
 const ARROW_GAP_M = 0.4;
 const ARROW_SCALE = 1.2;
 
