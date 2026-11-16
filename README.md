@@ -45,6 +45,7 @@ The Round 1 link above stays as it was submitted.
 - **Search** (`/`): it handles typos ("dor"), word order, aliases ("almirah" finds the cupboard) and number words, and "Room 4" never matches "Room 14".
 - **Paths that avoid furniture:** A* on the scene's walkable floor grid, kept clear of walls and bunks, drawn as a glowing line on the floor that updates as you walk. **Take me there** walks you along it.
 - **Floor-plan minimap** (`N`): the room footprint, every POI, you, and your route.
+- **Stray splats trimmed automatically:** a filter in S06 removes floaters but keeps every splat the room needs to stay solid, checked from every walkable spot ([pipeline/floaters.py](pipeline/floaters.py)).
 - **Tagging in minutes:** open the viewer with `?tag=1`, walk to a spot, press `P`, type a name. Export `pois.json` and attach it to the scene with `python -m pipeline.pois attach <scene_dir> pois.json`. Ten places took us about 4 minutes.
 
 The details are in [docs/round2-plan.md](docs/round2-plan.md). The data format is in [pipeline/schemas/pois.schema.json](pipeline/schemas/pois.schema.json), the pathfinder in [viewer/src/nav/astar.ts](viewer/src/nav/astar.ts), and search in [viewer/src/nav/search.ts](viewer/src/nav/search.ts).
