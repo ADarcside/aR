@@ -5,12 +5,14 @@ Why not a position crop: walls, floor and ceiling are drawn by large flat Gaussi
 outside the room box, so cutting by position opens black holes. Here every rule only proposes
 candidates; a candidate is removed only if the room still looks solid without it from every viewpoint.
 
-  1. Stage A (structure side) candidates: faint, far outside the room box, oversized.
-  2. Render every viewpoint without them. For each candidate the "hole fill score" is the largest,
-     over all views, of sum(T_after * alpha) over its footprint, where T_after is how see-through the
-     remaining scene is there (pixels at render_px x render_px). Score > put_back_px -> put back.
-  3. Stage B (air side) candidates, with stage A fixed: fog over walkable cells, Gaussians hanging in
-     open air away from every occupied grid layer. Same put-back check.
+  1. Stage A (structure): centre far outside the room box, oversized. Render every viewpoint without
+     them. A candidate's "hole fill score" is the largest, over all views, of sum(T_after * alpha) over its
+     footprint, where T_after is how see-through the remaining scene is there (pixels at render_px).
+     Score > put_back_px -> put back. Then a second look at put-backs that are barely seen with the
+     put-backs in place (junk behind a wall that was itself a candidate): same remove-and-check.
+  2. Stage A2: faint Gaussians, scored with stage A fixed.
+  3. Stage B (air): fog over walkable cells, Gaussians hanging in open air away from every occupied
+     grid layer. Same put-back check with the earlier stages fixed.
   4. Verify: every view before vs after. Gates: hole pixels and changed pixels per view.
      On failure the offending rules are put back and verify runs once more; if it still fails the
      input is returned unchanged (never a partly cleaned file).
@@ -52,7 +54,8 @@ DEFAULTS: Dict[str, Any] = {
     "faint_opacity": 0.05,        # stage A: opacity below this
     "outside_pad_m": 0.3,         # stage A: centre this far past walls, floor or ceiling
     "oversize_m": 0.5,            # stage A: largest axis (1 sigma) above this
-    "walk_fog_y_m": [0.04, 1.7],  # stage B: centre over a walkable cell inside this height band
+    "walk_fog_y_m": [0.25, 1.7],  # stage B: over a walkable cell in this band. Both air rules start at 0.25 m:
+                                  # below that are shoes and floor clutter the grid does not see (K-720 check)
     "free_air_dist_m": 0.15,      # stage B: 3D distance to the nearest occupied layer cell above this
     "free_air_wall_m": 0.1,       # stage B: and this far inside the walls
     "free_air_ceiling_m": 0.1,    # stage B: and this far below the ceiling
@@ -533,9 +536,9 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
     rules = rule_masks(scene, grid, room_height_m, cfg)
     stats: Dict[str, Any] = {
         "enabled": True, "gaussians_in": n, "room_height_m": round(room_height_m, 3), "room_height_source": h_src,
-        "viewpoints": len(views) // 6, "views": len(views), "render_px": px, "rules": {},
+        "floor_spots": len(views) // (6 * len(cfg["heights_m"])), "eye_positions": len(views) // 6, "views": len(views), "render_px": px, "rules": {},
     }
-    log(f"[floaters] {n} Gaussians, {len(views)} views ({len(views) // 6} eyes), room height {room_height_m:.2f} m")
+    log(f"[floaters] {n} Gaussians, {len(views)} views ({len(views) // (6 * len(cfg['heights_m']))} floor spots x {len(cfg['heights_m'])} heights x 6 directions), room height {room_height_m:.2f} m")
 
     with Views(scene, views, px, int(cfg["workers"])) as vw:
         removed = np.zeros(n, bool)

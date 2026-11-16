@@ -83,6 +83,8 @@ def room(window=False, table=False, big_fog=False):
     if big_fog:
         # a large cloud right in front of several viewpoints: removing it changes > 5% of those views
         b.add(rng.normal([-0.5, 0.9, 0.5], 0.08, (25, 3)), [0.08, 0.08, 0.08], 0.15, [0.9, 0.9, 1.0], "cloud")
+    # a shoe on the floor of the walkway: opaque, small, below the grid's height band. Real, must stay
+    b.add(rng.normal([0.6, 0.07, 0.6], [0.06, 0.03, 0.03], (40, 3)), [0.02, 0.02, 0.02], 0.95, [0.9, 0.4, 0.1], "shoe")
     # junk far outside, behind a solid wall (z side has no window)
     b.add(rng.normal([0.0, 1.2, -(HALF + 1.5)], 0.1, (40, 3)), [0.05, 0.05, 0.05], 0.8, [0, 0, 1], "junk")
     return b.scene()
@@ -132,6 +134,11 @@ def test_planted_floaters_are_removed(plain):
     for k in ("faint", "blob", "fog", "junk"):
         assert not keep[tag == k].any(), f"{k}: {keep[tag == k].sum()} of {(tag == k).sum()} kept"
     assert stats["status"] == "PASS"
+
+
+def test_shoe_on_the_floor_is_kept(plain):
+    scene, tag, grid, keep, stats = plain
+    assert keep[tag == "shoe"].all()
 
 
 def test_stats_add_up(plain):
