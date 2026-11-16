@@ -670,17 +670,6 @@ async function bootstrap() {
     // Dev builds only: lets screenshot scripts place the camera
     if (import.meta.env.DEV) {
       (window as unknown as { __movementController?: FirstPersonMovementController }).__movementController = movementController;
-      // Rearrange phase 0 proof (move furniture): console / script harness, never in a site build
-      if (searchParams.get('rearrange') === 'proof') {
-        void import('./layout/proof.js').then(({ mountRearrangeProof }) =>
-          mountRearrangeProof({
-            scene: renderer.scene,
-            getMesh: () => renderer.splatMesh,
-            getGrid: () => loadedGrid,
-            worldFromSplat: manifest.transform.world_from_splat,
-          })
-        );
-      }
     }
 
     // 6b. Tag Mode UI & POIs Loading (Round 2)
