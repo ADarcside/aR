@@ -47,7 +47,26 @@ export interface Venue {
   geometry: {
     corridor: { floors: VenueRect[]; ceilings: VenueRect[]; walls: VenueWall[]; height_m: number };
     stand_ins: VenueStandIn[];
+    /** Corridor balcony: floor outside the wall, railing (grill) edges, and the view it looks out on */
+    balcony?: {
+      floors: VenueRect[];
+      rails: VenueWall[];
+      rail_m: number;
+      view: { kind: string; edge: [number, number]; facing: [number, number]; ground_y: number };
+    };
+    /** Posters on the wall facing the balcony and potted plants (decorative) */
+    decor?: { posters: VenuePoster[]; plants: { x: number; z: number; r: number }[] };
   };
+}
+
+export interface VenuePoster {
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  facing: [number, number];
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -82,6 +101,13 @@ export function validateVenue(data: unknown, sceneId: string): string[] {
     if (!Array.isArray(c.floors) || !c.floors.every(f => isNums(f, [4]))) errs.push('geometry.corridor.floors must be [x0, z0, x1, z1] lists');
     if (!Array.isArray(c.ceilings) || !c.ceilings.every(f => isNums(f, [5]))) errs.push('geometry.corridor.ceilings must be [x0, z0, x1, z1, y] lists');
     if (!Array.isArray(c.walls) || !c.walls.every(w => isNums(w, [6]))) errs.push('geometry.corridor.walls must be [ax, az, bx, bz, y0, y1] lists');
+  }
+  const b = g && isObj(g.balcony) ? g.balcony : null;
+  if (g && g.balcony !== undefined) {
+    const v = b && isObj(b.view) ? b.view : null;
+    if (!b || !Array.isArray(b.rails) || !b.rails.every(w => isNums(w, [6])) || !Array.isArray(b.floors) || !v || typeof v.kind !== 'string' || !isNums(v.edge, [2]) || !isNums(v.facing, [2])) {
+      errs.push('geometry.balcony needs floors, rails and a view (kind, edge, facing)');
+    }
   }
   if (g && !Array.isArray(g.stand_ins)) errs.push('geometry.stand_ins must be a list');
   else if (g) {

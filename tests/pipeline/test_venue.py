@@ -224,3 +224,49 @@ def test_scanned_second_room_drops_in(venue_dir: Path):
     desk = next(p for p in res["pois"]["pois"] if p["name"] == "Desk")
     assert reachable(free, cell_of(grid, 0.0, 0.0), cell_of(grid, desk["position"]["x"], desk["position"]["z"]))
     assert v["geometry"]["stand_ins"] == []
+
+
+BALCONY = {"leg": 0, "at": 0.5, "toward": [0, 1], "width_m": 2.0, "depth_m": 1.2, "rail_m": 1.0, "view": "jungle"}
+
+
+def balcony_config(tmp: Path, **changes) -> Path:
+    path = write_config(tmp, STAND_IN, END_STRAIGHT)
+    cfg = json.loads(path.read_text())
+    cfg["corridor"]["balcony"] = {**BALCONY, **changes}
+    path.write_text(json.dumps(cfg))
+    return path
+
+
+def test_balcony_is_walkable_with_railing_view_and_tag(venue_dir: Path):
+    res = compose(balcony_config(venue_dir), venue_dir / "out")
+    grid, v = res["grid"], res["venue"]
+    free = free_mask(grid)
+    # Corridor runs x -2.23 .. -5.23 at z 0 (half width 0.75); the balcony juts out on +z past the 0.23 m wall
+    mid_x = (-2.0 + END_STRAIGHT["x"]) / 2
+    on_balcony = cell_of(grid, mid_x, 0.75 + 0.23 + 0.6)
+    assert free[on_balcony]
+    assert reachable(free, cell_of(grid, 0.0, 0.0), on_balcony)
+    # Not walkable within the agent radius of the railing, nor past it
+    assert not free[cell_of(grid, mid_x, 0.75 + 0.23 + 1.2 - 0.1)]
+    past = cell_of(grid, mid_x, 0.75 + 0.23 + 1.2 + 0.3)
+    assert past[0] >= grid["height"] or not free[past]  # off the grid counts as blocked
+    b = v["geometry"]["balcony"]
+    assert b["view"]["kind"] == "jungle" and b["view"]["facing"] == [0.0, 1.0]
+    assert len(b["rails"]) == 3 and all(r[5] == 1.0 for r in b["rails"])
+    tag = next(p for p in res["pois"]["pois"] if p["name"] == "Balcony")
+    assert "metadata" not in tag  # belongs to no room, so its name never gets a room prefix
+    decor = v["geometry"]["decor"]
+    assert [p["kind"] for p in decor["posters"]] == ["namma-space", "map", "team"]
+    assert len(decor["plants"]) == 4
+    # Plants block walking where they stand
+    plant = decor["plants"][0]
+    assert not free[cell_of(grid, plant["x"], plant["z"])]
+
+
+def test_balcony_rejects_unbuilt_view_and_rooms_in_the_way(venue_dir: Path):
+    with pytest.raises(ValueError, match="not built yet"):
+        compose(balcony_config(venue_dir, view="beach"), venue_dir / "out")
+    with pytest.raises(ValueError, match="square"):
+        compose(balcony_config(venue_dir, toward=[1, 1]), venue_dir / "out")
+    with pytest.raises(ValueError, match="runs into a room"):
+        compose(balcony_config(venue_dir, at=0.05, width_m=1.0), venue_dir / "out")

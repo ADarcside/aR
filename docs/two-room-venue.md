@@ -37,6 +37,24 @@ corridor, the two doors facing each other. It is 3.0 m long between wall faces, 
 hostel corridor width), 3.0 m high (about Room 2's measured 3.04 m storey), with 0.23 m walls
 (9-inch brick).
 
+## Corridor balcony and decor
+
+`corridor.balcony` adds a walk-out balcony: `leg` (which corridor leg), `at` (0 to 1 along it),
+`toward` (the side it juts out on), `width_m` 2.0, `depth_m` 1.2, `rail_m` 1.0 (a waist-high grill
+of vertical bars on the three open sides). It is walkable, routes can end there (search "Balcony"),
+and the railing keeps walkers back like a wall.
+
+`view` picks what the balcony looks out on. It is drawn in code (painted layers and cut-out animals,
+people and birds that move a little), so there are no image files to download.
+- Built: `jungle` (cartoon jungle, hills, river, mountains).
+- Future work: `beach`, `mountains`, `prp` (VIT Vellore's PRP building, drawn from a couple of
+  photos). To add one, write a view like `viewer/src/venue/views/jungle.ts`, register it in
+  `views/index.ts` and in `BALCONY_VIEWS` in `pipeline/venue.py`.
+
+`corridor.decor` hangs posters on the wall facing the balcony (`namma-space`, `map`, `team`; painters
+in `viewer/src/venue/decor.ts`) and puts potted plants at the balcony's outer corners and by the
+doors (`"plants": false` to drop them). Plants block walking where they stand.
+
 ## When Room 2's model arrives
 
 1. Put its published scene in `viewer/public/<room2 scene id>/`.

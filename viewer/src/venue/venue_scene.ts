@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import type { Venue, VenueRect, VenueWall } from './venue.js';
+import { buildDecor } from './decor.js';
 
 const CORRIDOR_WALL = new THREE.Color('#dcd6c9');
 const CORRIDOR_CEILING = new THREE.Color('#c9c3b6');
@@ -174,6 +175,10 @@ export function buildVenueGroup(venue: Venue): THREE.Group {
     }
     group.add(box);
   }
+  const decor = buildDecor(venue);
+  group.add(decor);
+  /** Call every frame with the time in seconds: moves the balcony view's animals, people and birds */
+  group.userData.update = decor.userData.update;
   return group;
 }
 

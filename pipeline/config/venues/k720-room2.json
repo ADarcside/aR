@@ -81,6 +81,27 @@
         -1,
         0
       ]
+    },
+    "balcony": {
+      "leg": 0,
+      "at": 0.5,
+      "toward": [
+        0,
+        1
+      ],
+      "width_m": 2.0,
+      "depth_m": 1.2,
+      "rail_m": 1.0,
+      "view": "jungle",
+      "_views": "view is a setting; only 'jungle' is built so far. Future: beach, mountains, prp (VIT PRP building, needs photos)."
+    },
+    "decor": {
+      "posters": [
+        "namma-space",
+        "map",
+        "team"
+      ],
+      "plants": true
     }
   }
 }

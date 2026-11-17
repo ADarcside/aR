@@ -213,9 +213,12 @@ async function bootstrap() {
     const venueReady: Promise<Venue | null> = searchParams.get('venue') === 'off'
       ? Promise.resolve(null)
       : fetchVenue(resolveAssetUrl('venue.json', manifestUrl), manifest.scene_id);
+    let venueTick: ((t: number) => void) | null = null;
     void venueReady.then(venue => {
       if (!venue) return;
-      renderer.scene.add(buildVenueGroup(venue));
+      const group = buildVenueGroup(venue);
+      renderer.scene.add(group);
+      venueTick = (group.userData.update as ((t: number) => void) | undefined) ?? null;
       if (import.meta.env.DEV) (window as unknown as { __venue?: Venue }).__venue = venue;
     });
 
@@ -1338,6 +1341,7 @@ async function bootstrap() {
       }
 
       multiplayer?.update(dt);
+      venueTick?.(currentTime / 1000);
       rearrange?.update();
 
       // Update route ribbon animation and POI label overlays (Adjust mode: floor pin under the tag)

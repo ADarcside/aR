@@ -193,6 +193,83 @@ def footprint_venue(room: Room) -> List[float]:
 
 
 # ---------------------------------------------------------------------------------------------------
+# Corridor balcony and decor
+# ---------------------------------------------------------------------------------------------------
+
+BALCONY_VIEWS = ("jungle",)  # future: "beach", "mountains", "prp" (see docs/two-room-venue.md)
+
+
+def leg_frame(a, b, toward):
+    """(along, side) of venue points relative to corridor leg a -> b; side grows towards `toward`."""
+    u = unit((b[0] - a[0], b[1] - a[1]))
+    t = unit(toward)
+    if abs(u[0] * t[0] + u[1] * t[1]) > 1e-6:
+        raise ValueError("balcony.toward must be square to its corridor leg")
+
+    def frame(x, z):
+        dx, dz = x - a[0], z - a[1]
+        return dx * u[0] + dz * u[1], dx * t[0] + dz * t[1]
+
+    def point(along, side):
+        return (a[0] + u[0] * along + t[0] * side, a[1] + u[1] * along + t[1] * side)
+
+    return frame, point, u, t
+
+
+def balcony_layout(cfg: Optional[Dict[str, Any]], path, corr_w: float, wall_t: float) -> Optional[Dict[str, Any]]:
+    """Where the balcony goes: on corridor leg `leg`, `at` (0..1) along it, on the `toward` side."""
+    if not cfg:
+        return None
+    view = cfg.get("view", "jungle")
+    if view not in BALCONY_VIEWS:
+        raise ValueError(f"balcony.view {view!r} is not built yet (have: {', '.join(BALCONY_VIEWS)})")
+    leg = int(cfg.get("leg", 0))
+    a, b = path[leg], path[leg + 1]
+    frame, point, u, t = leg_frame(a, b, cfg["toward"])
+    length = math.hypot(b[0] - a[0], b[1] - a[1])
+    at_m = float(cfg.get("at", 0.5)) * length
+    w, depth, rail = float(cfg.get("width_m", 2.0)), float(cfg.get("depth_m", 1.2)), float(cfg.get("rail_m", 1.0))
+    half = corr_w / 2
+    outer = half + wall_t + depth
+    corners = [point(at_m + s * w / 2, side) for s in (-1, 1) for side in (half, outer)]
+    edge = point(at_m, outer)
+    return {
+        "frame": frame, "point": point, "at_m": at_m, "width_m": w, "depth_m": depth, "rail_m": rail,
+        "corners": corners, "centre": point(at_m, half + wall_t + depth / 2),
+        "view": {
+            "kind": view,
+            "edge": [round(edge[0], 3), round(edge[1], 3)],   # middle of the railing
+            "facing": [round(t[0], 6), round(t[1], 6)],      # looking out
+            "ground_y": float(cfg.get("ground_y_m", -6.0)),  # the corridor is on an upper floor
+        },
+    }
+
+
+def decor_layout(corr: Dict[str, Any], bal, path, corr_w: float, wall_t: float, wall_side: Optional[float] = None) -> Dict[str, Any]:
+    """Posters on the wall facing the balcony, plants at its outer corners and by the doors."""
+    cfg = corr.get("decor", {})
+    out: Dict[str, Any] = {"posters": [], "plants": []}
+    if not bal or cfg.get("off"):
+        return out
+    half = corr_w / 2
+    point, t = bal["point"], bal["view"]["facing"]
+    for k, kind in zip((-1, 0, 1), cfg.get("posters", ["namma-space", "map", "team"])):
+        x, z = point(bal["at_m"] + k * 0.9, (wall_side if wall_side is not None else -half) + 0.01)
+        out["posters"].append({"kind": kind, "x": round(x, 3), "y": 1.55, "z": round(z, 3), "w": 0.6, "h": 0.85,
+                               "facing": [t[0], t[1]]})
+    if cfg.get("plants", True):
+        outer = half + wall_t + bal["depth_m"]
+        spots = [(bal["at_m"] + s * (bal["width_m"] / 2 - 0.3), outer - 0.3) for s in (-1, 1)]
+        a, b = path[0], path[1]
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        spots += [(wall_t + 0.35, -half + 0.3), (length - wall_t - 0.35, -half + 0.3)]
+        for along, side in spots:
+            x, z = point(along, side)
+            out["plants"].append({"x": round(x, 3), "z": round(z, 3), "r": 0.2})
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------
 # Raster helpers (cell centres of the venue grid)
 # ---------------------------------------------------------------------------------------------------
 
@@ -394,6 +471,11 @@ def compose(config_path: Path, out_dir: Path) -> Dict[str, Any]:
     for px, pz in path:
         xs += [px - corr_w, px + corr_w]
         zs += [pz - corr_w, pz + corr_w]
+    bal = balcony_layout(corr.get("balcony"), path, corr_w, wall_t)
+    if bal:
+        for px, pz in bal["corners"]:
+            xs.append(px)
+            zs.append(pz)
     origin = (math.floor(min(xs) / cell) * cell, math.floor(min(zs) / cell) * cell)
     width = int(math.ceil((max(xs) - origin[0]) / cell))
     height = int(math.ceil((max(zs) - origin[1]) / cell))
@@ -427,7 +509,30 @@ def compose(config_path: Path, out_dir: Path) -> Dict[str, Any]:
     for room in rooms:
         door[room.key] &= ~corridor & ~fp[room.key]
         doors |= door[room.key]
-    open_area = corridor | doors
+    # Balcony: an opening in the corridor wall (gap) and the floor outside it, with a railing round it
+    bal_gap = np.zeros_like(corridor)
+    bal_floor = np.zeros_like(corridor)
+    if bal:
+        along, side = bal["frame"](R.X, R.Z)
+        inband = np.abs(along - bal["at_m"]) <= bal["width_m"] / 2
+        half = corr_w / 2
+        bal_gap = inband & (side > half) & (side <= half + wall_t) & ~corridor
+        bal_floor = inband & (side > half + wall_t) & (side <= half + wall_t + bal["depth_m"])
+        if (bal_floor | bal_gap)[any_room].any():
+            raise ValueError("the balcony runs into a room: move it (corridor.balcony.at) or turn it (toward)")
+    balcony = bal_gap | bal_floor
+    open_area = corridor | doors | balcony
+    # Decor that stands on the floor (plants) blocks walking like furniture
+    # The far wall sits on a cell edge: hang posters on that edge, not on the ideal line
+    wall_side = None
+    if bal:
+        _, side = bal["frame"](R.X, R.Z)
+        if corridor.any():
+            wall_side = float(side[corridor].min()) - cell / 2
+    decor = decor_layout(corr, bal, path, corr_w, wall_t, wall_side)
+    props = np.zeros_like(corridor)
+    for plant in decor["plants"]:
+        props |= np.hypot(R.X - plant["x"], R.Z - plant["z"]) <= plant["r"]
 
     # Walk grid
     free = np.zeros_like(corridor)
@@ -454,13 +559,14 @@ def compose(config_path: Path, out_dir: Path) -> Dict[str, Any]:
     room_open = np.zeros_like(corridor)
     for room in rooms:
         room_open |= fp[room.key]
-    free |= corridor & erode(open_area | room_open, radius / cell)
+    free |= (corridor | balcony) & erode((open_area | room_open) & ~props, radius / cell)
     for room in rooms:
         free |= lane[room.key]
     if occ is not None:
         for i in range(layers["count"]):
             top = layers["y0_m"] + (i + 1) * layers["dy_m"]
-            occ[i][corridor] = top > corr_h
+            occ[i][corridor | balcony] = top > corr_h
+            occ[i][props & (top <= 1.0)] = True
             for room in rooms:
                 passage = door[room.key] | carve[room.key]
                 occ[i][passage & (top <= room.door.height_m)] = False
@@ -490,6 +596,8 @@ def compose(config_path: Path, out_dir: Path) -> Dict[str, Any]:
     def corridor_wall(r, c, nr, nc):
         if nr < 0 or nc < 0 or nr >= height or nc >= width:
             return [(0.0, corr_h)]
+        if bal_floor[r, c]:
+            return []  # railing, drawn separately
         here_door = which_door(r, c)
         if open_area[nr, nc]:
             there_door = which_door(nr, nc)
@@ -502,8 +610,8 @@ def compose(config_path: Path, out_dir: Path) -> Dict[str, Any]:
 
     geometry: Dict[str, Any] = {
         "corridor": {
-            "floors": mask_rects(open_area, R),
-            "ceilings": [rc + [corr_h] for rc in mask_rects(corridor, R)]
+            "floors": mask_rects(corridor | doors | bal_gap, R),
+            "ceilings": [rc + [corr_h] for rc in mask_rects(corridor | bal_gap, R)]
             + [rc + [room.door.height_m] for room in rooms for rc in mask_rects(door[room.key], R)],
             "walls": edge_walls(R, open_area, corridor_wall),
             "height_m": corr_h,
@@ -537,6 +645,18 @@ def compose(config_path: Path, out_dir: Path) -> Dict[str, Any]:
             "label_at": [round(cx, 3), round(min(h, 2.4), 3), round(cz, 3)],
         })
     geometry["stand_ins"] = stand_ins
+    if bal:
+        def rail(r, c, nr, nc):
+            if nr < 0 or nc < 0 or nr >= height or nc >= width or not open_area[nr, nc]:
+                return [(0.0, bal["rail_m"])]
+            return []
+        geometry["balcony"] = {
+            "floors": mask_rects(bal_floor, R),
+            "rails": edge_walls(R, bal_floor, rail),
+            "rail_m": bal["rail_m"],
+            "view": bal["view"],
+        }
+    geometry["decor"] = {"posters": decor["posters"], "plants": decor["plants"]}
 
     # Tags: every room's, in the venue frame, with the room name; stand-in tags from the config
     pois: List[Dict[str, Any]] = []
@@ -566,6 +686,14 @@ def compose(config_path: Path, out_dir: Path) -> Dict[str, Any]:
                 q["yaw_deg"] = int(round((q["yaw_deg"] - deg(room.placement.theta)) % 360))
             q["metadata"] = {**q.get("metadata", {}), "room": room.label}
             pois.append(q)
+    if bal:
+        cx, cz = bal["centre"]
+        pois.append({
+            "schema_version": 1, "poi_id": stable_id("poi", scene_id, "balcony"), "scene_id": scene_id,
+            "name": "Balcony", "category": "facility", "aliases": ["Corridor balcony", "View"],
+            "description": f"Generated corridor balcony with a cartoon {bal['view']['kind']} view (decorative, not part of a scan).",
+            "position": {"x": round(cx, 3), "y": 1.2, "z": round(cz, 3)},
+        })
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     poi_set = {"schema_version": 1, "scene_id": scene_id, "updated_at": now, "pois": pois}
     validate_pois(poi_set)

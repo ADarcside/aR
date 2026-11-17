@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { validateVenue, roomAt, namesFromRoom, roomTag, poiRoom, baseName, type Venue } from '../../viewer/src/venue/venue.js';
 import { buildVenueGroup, wallNormal, wallShade } from '../../viewer/src/venue/venue_scene.js';
+import { grillPieces, POSTERS, bakeShade } from '../../viewer/src/venue/decor.js';
+import { BALCONY_VIEWS } from '../../viewer/src/venue/views/index.js';
 import { searchPois } from '../../viewer/src/nav/search.js';
 import type { POI } from '../../viewer/src/contracts/types.js';
 
@@ -109,5 +111,62 @@ describe('venue geometry', () => {
     const s = wallShade(w);
     expect(s).toBeGreaterThan(0.72);
     expect(s).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('corridor balcony and decor', () => {
+  const withBalcony = (): Venue => {
+    const v = venue();
+    v.geometry.balcony = {
+      floors: [[-5.6, 0.95, -3.6, 2.15]],
+      rails: [[-5.6, 2.15, -5.6, 0.95, 0, 1], [-3.6, 0.95, -3.6, 2.15, 0, 1], [-3.6, 2.15, -5.6, 2.15, 0, 1]],
+      rail_m: 1,
+      view: { kind: 'jungle', edge: [-4.6, 2.15], facing: [0, 1], ground_y: -6 },
+    };
+    v.geometry.decor = { posters: [{ kind: 'map', x: -4.6, y: 1.55, z: -0.74, w: 0.6, h: 0.85, facing: [0, 1] }], plants: [{ x: -3.9, z: 1.85, r: 0.2 }] };
+    return v;
+  };
+
+  it('accepts a balcony and rejects one without a view', () => {
+    expect(validateVenue(withBalcony(), 'scn_tworoomjoina')).toEqual([]);
+    const bad = withBalcony() as unknown as { geometry: { balcony: { view?: unknown } } };
+    delete bad.geometry.balcony.view;
+    expect(validateVenue(bad, 'scn_tworoomjoina').join()).toMatch(/balcony/);
+  });
+
+  it('grill: top and bottom rail plus bars about every 11 cm, waist high', () => {
+    const pieces = grillPieces([[0, 0, 2, 0, 0, 1]], 1);
+    // 2 rails + bars at 0, 0.11, ... 2.0 (19 gaps -> 19 or 20 bars incl. both ends)
+    expect(pieces.length).toBeGreaterThanOrEqual(20);
+    const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    pieces[0].decompose(pos, q, sc);
+    expect(pos.y).toBeCloseTo(1); // top rail at the railing height
+    expect(sc.x).toBeGreaterThan(2);
+  });
+
+  it('has the jungle view and the three posters; more views can be added by name', () => {
+    expect(Object.keys(BALCONY_VIEWS)).toEqual(['jungle']);
+    expect(Object.keys(POSTERS).sort()).toEqual(['map', 'namma-space', 'team']);
+  });
+
+  it('builds the balcony into the venue group with an update hook', () => {
+    const g = buildVenueGroup(withBalcony());
+    expect(g.getObjectByName('balcony-grill')).toBeInstanceOf(THREE.InstancedMesh);
+    expect(g.getObjectByName('balcony-view-jungle')).toBeTruthy();
+    expect(g.getObjectByName('plant')).toBeTruthy();
+    expect(typeof g.userData.update).toBe('function');
+    expect(() => (g.userData.update as (t: number) => void)(1.5)).not.toThrow();
+  });
+
+  it('bakes brighter colour on faces towards the light', () => {
+    const geo = bakeShade(new THREE.BoxGeometry(1, 1, 1), new THREE.Color(1, 1, 1));
+    const col = geo.getAttribute('color');
+    const nrm = geo.getAttribute('normal');
+    let top = 0, bottom = 0;
+    for (let i = 0; i < col.count; i++) {
+      if (nrm.getY(i) > 0.9) top = col.getX(i);
+      if (nrm.getY(i) < -0.9) bottom = col.getX(i);
+    }
+    expect(top).toBeGreaterThan(bottom);
   });
 });
