@@ -692,10 +692,10 @@ def clean_published_scene(scene_dir: Path, out_dir: Path, cfg: Optional[Dict[str
 
 
 def write_published(scene_dir: Path, out_dir: Path, clean_ply: Optional[Path], work: Path,
-                    lite_decimate: str = "30%") -> Dict[str, Any]:
+                    lite_decimate: str = "30%", lite_ply: Optional[Path] = None) -> Dict[str, Any]:
     """Writes full.spz (spz v3) from clean_ply, rebuilds Lite from it, copies grid/pois untouched and patches
     only sha256 / bytes / gaussians of full and lite in the manifest text, so every other byte stays identical.
-    clean_ply None = copy the input scene unchanged."""
+    clean_ply None = copy the input scene unchanged. lite_ply = a ready Lite PLY to use instead of decimating."""
     out_dir.mkdir(parents=True, exist_ok=True)
     if clean_ply is None:
         for name in ("full.spz", "lite.spz", "manifest.json", "grid.json", "pois.json"):
@@ -703,8 +703,9 @@ def write_published(scene_dir: Path, out_dir: Path, clean_ply: Optional[Path], w
                 shutil.copy2(scene_dir / name, out_dir / name)
         return {}
     splat_transform("-w", "--spz-version", "3", str(clean_ply), str(out_dir / "full.spz"))
-    lite_ply = work / "lite_clean.ply"
-    splat_transform("-w", "-g", "cpu", str(clean_ply), "--decimate-adaptive", lite_decimate, str(lite_ply))
+    if lite_ply is None:
+        lite_ply = work / "lite_clean.ply"
+        splat_transform("-w", "-g", "cpu", str(clean_ply), "--decimate-adaptive", lite_decimate, str(lite_ply))
     splat_transform("-w", "--spz-version", "3", str(lite_ply), str(out_dir / "lite.spz"))
     for name in ("grid.json", "pois.json"):
         if (scene_dir / name).exists():

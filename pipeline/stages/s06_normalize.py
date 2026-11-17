@@ -357,8 +357,14 @@ def run_s06_normalize(
         keep = np.zeros(len(data), dtype=bool)
         keep[kept_idx[f_keep]] = True
         floor_rows = fb.backing_rows(f_p, f_col, names, m, fb.merged_config(fb_cfg)) if len(f_p) else None
+        if floor_rows is not None:
+            # S07 keeps the sheet out of the Lite ranking and appends this coarser copy instead
+            np.savez(r_dir / "floor_backing_lite.npz", full_rows=len(floor_rows),
+                     rows=fb.lite_backing_rows(f_p, f_col, names, m, fb.merged_config(fb_cfg)))
         floater_metrics["floor"] = {k: v for k, v in fb_stats.items() if not k.startswith("per_view")}
         clean_stats["kept"] = int(keep.sum())
+    if floor_rows is None and (r_dir / "floor_backing_lite.npz").exists():
+        (r_dir / "floor_backing_lite.npz").unlink()
     write_ply_subset(ply_path, clean_path, data, keep)
     if floor_rows is not None:
         from pipeline import floor as fb

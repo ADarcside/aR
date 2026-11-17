@@ -187,6 +187,12 @@ def test_s06_recovers_floor_scale_and_origin_with_tape(synthetic_run):
     splat = np.asarray(json.loads((run / "transform.json").read_text())["world_from_splat"])
     assert splat.shape == (16,)
     data = np.frombuffer((run / "clean.ply").read_bytes().split(b"end_header\n", 1)[1], dtype="<f4").reshape(-1, 62)
+    # The floor backing (pipeline/floor.py) is the last rows: a flat sheet just under the floor
+    n_back = int(np.load(run / "floor_backing_lite.npz")["full_rows"])
+    assert n_back > 0
+    back = nz.apply(m, data[-n_back:, :3].astype(np.float64))
+    assert np.allclose(back[:, 1], -0.012, atol=1e-3)
+    data = data[:-n_back]
     w = nz.apply(m, data[:, :3].astype(np.float64))
     assert np.percentile(w[:, 1], 5) == pytest.approx(0.0, abs=0.02)
     assert np.percentile(w[:, 1], 99.9) == pytest.approx(2.6, abs=0.05)

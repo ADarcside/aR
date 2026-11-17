@@ -73,3 +73,16 @@ def test_disabled_keeps_everything():
     scene, tag = with_blobs()
     keep, p, col, stats = fb.floor_backing(scene, make_grid(scene), {**CFG, "enabled": False}, TOP)
     assert keep.all() and len(p) == 0 and stats == {"enabled": False}
+
+
+def test_lite_backing_is_a_quarter_and_wider():
+    names = ["x", "y", "z"] + [f"rot_{i}" for i in range(4)] + [f"scale_{i}" for i in range(3)] + ["opacity"] + \
+            [f"f_dc_{i}" for i in range(3)]
+    g = np.arange(0, 1.0, 0.01)
+    xx, zz = np.meshgrid(g, g)
+    p = np.c_[xx.ravel(), np.full(xx.size, -0.012), zz.ravel()]
+    col = np.full((len(p), 3), 0.5)
+    cfg = fb.merged_config({})
+    rows = fb.lite_backing_rows(p, col, names, np.eye(4), cfg)
+    assert len(rows) == len(p) // 4
+    assert np.allclose(np.exp(rows[:, names.index("scale_0")]), 2 * cfg["backing_sigma_m"])

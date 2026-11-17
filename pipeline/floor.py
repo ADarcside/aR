@@ -43,7 +43,9 @@ DEFAULTS: Dict[str, Any] = {
     "backing_opacity": 0.99,
     "floor_band_m": [-0.03, 0.03],  # Gaussians that make the floor surface, used for the backing colour
     "floor_alpha": 0.2,         # top-down floor-layer alpha that counts as floor
-    "floor_fill_m": 0.03,       # backing also covers gaps up to this far from seen floor
+    "floor_fill_m": 0.0,        # backing covers seen floor plus gaps up to this far; 0 = the whole room floor
+                                # (edges sit under walls and furniture, where nobody sees them)
+    "colour_blur_px": 1.0,      # smoothing of the top-down floor colour, in backing steps
     "remove_below_m": 0.02,     # candidates: centre lower than this under the floor
     "wall_margin_m": 0.05,      # and this far inside the walls
     "put_back_px": 1.0,
@@ -76,10 +78,22 @@ def backing(scene: fl.Scene, grid: Dict[str, Any], cfg: Dict[str, Any]) -> Tuple
     seen = alpha > float(cfg["floor_alpha"])
     if not seen.any():
         return np.zeros((0, 3)), np.zeros((0, 3))
-    colour = img / np.maximum(alpha[..., None], 1e-6)
-    _, (iy, ix) = ndi.distance_transform_edt(~seen, return_indices=True)
-    colour = np.clip(colour[iy, ix], 0, 1)
-    cover = ndi.binary_dilation(seen, iterations=max(0, int(round(float(cfg["floor_fill_m"]) / res))))
+    # Alpha-weighted smoothing (normalised convolution): faint, noisy floor pixels count little, gaps are
+    # filled smoothly from their surroundings instead of in flat patches. Wider passes fill bigger gaps.
+    colour = np.zeros_like(img)
+    filled = np.zeros(alpha.shape, bool)
+    for px in (float(cfg["colour_blur_px"]), 4 * float(cfg["colour_blur_px"]), 16 * float(cfg["colour_blur_px"])):
+        wsum = ndi.gaussian_filter(alpha, px)
+        csum = np.stack([ndi.gaussian_filter(img[..., k], px) for k in range(3)], -1)
+        ok = (wsum > 0.05) & ~filled
+        colour[ok] = csum[ok] / wsum[ok, None]
+        filled |= ok
+    if not filled.all():
+        _, (iy, ix) = ndi.distance_transform_edt(~filled, return_indices=True)
+        colour = colour[iy, ix]
+    colour = np.clip(colour, 0, 1)
+    fill = float(cfg["floor_fill_m"])
+    cover = ndi.binary_dilation(seen, iterations=int(round(fill / res))) if fill > 0 else np.ones_like(seen)
 
     xs = x0 + (np.arange(w_px) + 0.5) * res
     zs = z0 + (np.arange(h_px) + 0.5) * res
@@ -212,13 +226,46 @@ def clean_published_scene(scene_dir: Path, out_dir: Path, cfg: Optional[Dict[str
     np.save(work / "keep.npy", keep)
     np.savez(work / "backing.npz", p=p, col=col)
     clean = work / "full_clean.ply"
-    if stats.get("status") == "PASS":
+    if stats.get("status") != "PASS":
+        stats.update(fl.write_published(scene_dir, out_dir, None, work))
+    else:
         fl.write_ply(full_ply, clean, data, keep)
-        rows = backing_rows(p, col, names, m, cfg)
-        append_rows(clean, rows)
-    stats.update(fl.write_published(scene_dir, out_dir, clean if stats.get("status") == "PASS" else None, work))
+        append_rows(clean, backing_rows(p, col, names, m, cfg))
+        lite = write_lite(full_ply, data, keep, p, col, names, m, cfg, work)
+        stats.update(fl.write_published(scene_dir, out_dir, clean, work, lite_ply=lite))
     (work / "stats.json").write_text(json.dumps(stats, indent=1))
     return stats
+
+
+def write_lite(full_ply: Path, data: np.ndarray, keep: np.ndarray, p: np.ndarray, col: np.ndarray,
+               names: Sequence[str], m: np.ndarray, cfg: Dict[str, Any], work: Path,
+               decimate: str = "30%") -> Path:
+    """Lite = the kept room splats decimated on their own, plus the backing at twice the step. The CPU decimator
+    only takes about 2.1 M splats in one block, and decimating the flat sheet wastes Lite's budget anyway."""
+    kept, lite = work / "lite_kept_in.ply", work / "lite_clean.ply"
+    fl.write_ply(full_ply, kept, data, keep)
+    fl.splat_transform("-w", "-g", "cpu", str(kept), "--decimate-adaptive", decimate, str(lite))
+    append_rows(lite, lite_backing_rows(p, col, ply_names(lite), m, cfg))
+    return lite
+
+
+def lite_backing_rows(p: np.ndarray, col: np.ndarray, names: Sequence[str], world_from_splat: np.ndarray,
+                      cfg: Dict[str, Any]) -> np.ndarray:
+    """The backing for Lite: every other point each way, twice as wide, so it stays closed at a quarter the count."""
+    if not len(p):
+        return np.zeros((0, len(names)), dtype="<f4")
+    step = 2 * float(cfg["backing_step_m"])
+    cell = np.floor((p[:, [0, 2]] - p[:, [0, 2]].min(0)) / step + 1e-6).astype(np.int64)
+    _, first = np.unique(cell, axis=0, return_index=True)
+    coarse = {**cfg, "backing_step_m": step, "backing_sigma_m": 2 * float(cfg["backing_sigma_m"])}
+    return backing_rows(p[first], col[first], names, world_from_splat, coarse)
+
+
+def ply_names(ply: Path) -> list:
+    """Vertex property names of a binary PLY (the decimator may reorder or drop columns)."""
+    raw = open(ply, "rb").read(65536)
+    header = raw[:raw.index(b"end_header")].decode("ascii")
+    return [l.split()[-1] for l in header.splitlines() if l.startswith("property float")]
 
 
 def append_rows(ply: Path, rows: np.ndarray) -> None:
