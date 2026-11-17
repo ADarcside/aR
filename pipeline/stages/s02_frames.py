@@ -226,6 +226,8 @@ def run_s02_frames(
     keep_max = int(f_cfg.get("keep_max", 600))
     keep_target_raw = f_cfg.get("keep_target", [200, 400])
     keep_target = (int(keep_target_raw[0]), int(keep_target_raw[1]))
+    if max_width is None and f_cfg.get("max_width"):
+        max_width = int(f_cfg["max_width"])  # --max-width on the command line wins
 
     if allow_low_frame_count_for_testing:
         keep_min = 1
