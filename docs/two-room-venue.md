@@ -50,6 +50,11 @@ people and birds that move a little), so there are no image files to download.
 - Future work: `beach`, `mountains`, `prp` (VIT Vellore's PRP building, drawn from a couple of
   photos). To add one, write a view like `viewer/src/venue/views/jungle.ts`, register it in
   `views/index.ts` and in `BALCONY_VIEWS` in `pipeline/venue.py`.
+- Future work (user, 17 Nov, decide later): a realistic view, one compressed 360° CC0 photo
+  (about 400 KB, 250 KB on phones, loaded only near the corridor), optionally with light motion
+  on top (a few birds). A photo can't have walking animals; real moving animals would need video or
+  3D models, too heavy. Note: Poly Haven is blocked from the cloud sessions, so the photo would
+  have to come from the user's laptop.
 
 `corridor.decor` hangs posters on the wall facing the balcony (`namma-space`, `map`, `team`; painters
 in `viewer/src/venue/decor.ts`) and puts potted plants at the balcony's outer corners and by the
