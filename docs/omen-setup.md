@@ -41,7 +41,7 @@ curl -sSL -o ~/bin/micromamba https://github.com/mamba-org/micromamba-releases/r
 chmod +x ~/bin/micromamba
 export MAMBA_ROOT_PREFIX=~/mamba
 ~/bin/micromamba create -y -n tools -c conda-forge \
-  python=3.10 colmap "libopenimageio=3.1" ffmpeg ninja opencv numpy numba \
+  python=3.10 "colmap>=4.1" "libopenimageio=3.1" ffmpeg ninja opencv numpy numba \
   jsonschema=4.23.0 pyyaml pytest "nodejs>=22.12" uv
 ```
 
