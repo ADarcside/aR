@@ -40,8 +40,9 @@ mkdir -p ~/bin
 curl -sSL -o ~/bin/micromamba https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64
 chmod +x ~/bin/micromamba
 export MAMBA_ROOT_PREFIX=~/mamba
-~/bin/micromamba create -y -n tools -c conda-forge \
-  python=3.10 "colmap>=4.1" "libopenimageio=3.1" ffmpeg ninja opencv numpy numba \
+# CONDA_OVERRIDE_CUDA: in WSL micromamba cannot see the driver, so it would pick the CPU-only COLMAP
+CONDA_OVERRIDE_CUDA=13.1 ~/bin/micromamba create -y -n tools -c conda-forge \
+  python=3.10 "colmap=4.1.1=cuda_130*" "libopenimageio=3.1" ffmpeg ninja opencv numpy numba \
   jsonschema=4.23.0 pyyaml pytest "nodejs>=22.12" uv
 ```
 
