@@ -226,6 +226,31 @@ class TestStage03Poses:
         assert out["gate_g3"]["discarded_frames"] == 1
         assert (temp_dir / "out" / "poses.json").is_file()
 
+    def test_run_s03_poses_reuse_existing_skips_colmap(self, temp_dir, monkeypatch):
+        import pipeline.stages.s03_poses as s03
+        s0 = temp_dir / "sparse" / "0"
+        s0.mkdir(parents=True)
+        (s0 / "cameras.txt").write_text("1 SIMPLE_RADIAL 1920 1080 1200 960 540 0.01\n")
+        (s0 / "images.txt").write_text("".join(
+            f"{i} 1.0 0.0 0.0 0.0 0.0 0.0 0.0 1 frame_{i:03d}.jpg\n10 10 1\n" for i in range(1, 10)))
+        (s0 / "points3D.txt").write_text("1 0 0 1 255 255 255 0.5 1 0 2 0\n")
+        cfg = temp_dir / "cfg.yaml"
+        cfg.write_text("colmap:\n  reuse_existing: true\n  min_registered_ratio: 0.85\n")
+        img_dir = temp_dir / "frames"
+        img_dir.mkdir()
+        monkeypatch.setattr(s03.shutil, "which", lambda name: "/usr/bin/colmap")
+        def boom(*a, **k):
+            raise AssertionError("COLMAP must not run when reuse_existing is set")
+        monkeypatch.setattr(s03, "execute_colmap", boom)
+        out = run_s03_poses(
+            sparse_dir=temp_dir / "sparse",
+            total_input_images=10,
+            output_dir=temp_dir / "out",
+            config_path=cfg,
+            image_dir=img_dir,
+        )
+        assert out["gate_g3"]["passed"] is True
+
 
 class TestStage04Train:
     def test_splatfacto_command_builder(self):
