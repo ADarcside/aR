@@ -122,7 +122,7 @@ _G: Dict[str, Any] = {}
 
 
 def _view(name: str):
-    from PIL import Image
+    import cv2
     g = _G
     cams, cfg, p = g["cams"], g["cfg"], g["p"]
     u, v, ok = project(cams, name, p)
@@ -143,7 +143,7 @@ def _view(name: str):
     i, occ, dd, cos, u, v = i[good], occ[good], dd[good], cos[good], u[i][good], v[i][good]
     if not len(i):
         return name, None
-    img = np.asarray(Image.open(g["frames"] / name), dtype=np.float32) / 255.0
+    img = cv2.imread(str(g["frames"] / name), cv2.IMREAD_COLOR)[..., ::-1].astype(np.float32) / 255.0
     sharp = float(ndi.laplace(img.mean(-1)[::2, ::2]).var())
     col = np.stack([ndi.map_coordinates(img[..., k], [v, u], order=1) for k in range(3)], -1)
     wt = (cams["f"] * cos / dd) ** 2 * cos ** 2 * (1 - occ) ** 2

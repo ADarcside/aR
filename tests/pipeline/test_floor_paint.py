@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 import pytest
-from PIL import Image
+import cv2
 
 from pipeline import floaters as fl
 from pipeline import floor_paint as fp
@@ -31,7 +31,7 @@ def cameras(tmp_path, scene, tag):
                 r = fl.camera(e, e + d)
                 img, _ = fl.render(green, e, e + d, (W, H), fov, rot=r)
                 name = f"f{k:03d}.png"
-                Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(tmp_path / name)
+                cv2.imwrite(str(tmp_path / name), (np.clip(img, 0, 1) * 255).astype(np.uint8)[..., ::-1])
                 cams["cams"][name] = {"c": e, "R": r}
                 k += 1
     return cams
