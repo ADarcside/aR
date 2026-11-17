@@ -44,6 +44,8 @@ import { parseLayout, type PublishedLayout } from './layout/layout_file.js';
 import { ViewerError } from './types.js';
 import { preventPageZoom, resetPageZoom } from './ui/no_page_zoom.js';
 import type { NavGrid, POI } from './contracts/types.js';
+import { fetchVenue, namesFromRoom, roomAt, type Venue } from './venue/venue.js';
+import { buildVenueGroup } from './venue/venue_scene.js';
 
 // AR guide (VITE_AR=1 builds only): the route card's AR button opens ar.html; loaded on demand
 if (import.meta.env.VITE_AR === '1') registerArGuide(() => import('./ar/ar_entry.js').then(m => m.arGuide));
@@ -203,6 +205,19 @@ async function bootstrap() {
 
     // Apply transform at runtime on splat object (never rewriting file per Hard Rule 8)
     renderer.setWorldFromSplat(manifest.transform.world_from_splat);
+
+    // Venue (venue.json beside the manifest, optional): rooms joined through a generated corridor.
+    // The manifest already has the combined grid, tags and bounds; this adds the corridor, stand-in
+    // boxes and the other rooms' splats. No file = a one-room scene as before. ?venue=off skips it.
+    const manifestUrl = resolveManifestUrl(sceneParam, baseUrl);
+    const venueReady: Promise<Venue | null> = searchParams.get('venue') === 'off'
+      ? Promise.resolve(null)
+      : fetchVenue(resolveAssetUrl('venue.json', manifestUrl), manifest.scene_id);
+    void venueReady.then(venue => {
+      if (!venue) return;
+      renderer.scene.add(buildVenueGroup(venue));
+      if (import.meta.env.DEV) (window as unknown as { __venue?: Venue }).__venue = venue;
+    });
 
     // 5. Collision Providers (Ghost is default)
     ghostProvider = new GhostCollisionProvider(manifest.bounds);
@@ -538,9 +553,7 @@ async function bootstrap() {
           },
           applyPois: list => {
             if (mode === 'admin') return;
-            activePois = list;
-            navUI.setPois(activePois);
-            routeView.setPois(activePois);
+            showPois(list);
             if (targetPoi) targetPoi = activePois.find(p => p.poi_id === targetPoi!.poi_id) ?? targetPoi;
           },
           applyPlanMoves: (objects, moves, movedPois) => {
@@ -634,7 +647,10 @@ async function bootstrap() {
           activeMode = 'Grid';
           movementController?.setCollision(gridProvider);
           ui.setMode(activeMode);
-          void startRearrange(gridData, gridAsset.sha256);
+          // Rearrange works on one scanned room; a joined venue doesn't offer it (yet)
+          void venueReady.then(venue => {
+            if (!venue) void startRearrange(gridData, gridAsset.sha256);
+          });
         })
         .catch(err => {
           console.warn('[Viewer] Optional NavGrid could not be loaded:', err);
@@ -685,6 +701,36 @@ async function bootstrap() {
     let draggingPoi: POI | null = null;
     let activePois: POI[] = [];
     let manifestPois: POI[] = [];
+
+    // Joined venue: places in the room you are in keep their names, places in the other room read
+    // "Room2_Bed"; they swap as you walk into the other room (the corridor keeps the last room).
+    // Tag mode always shows the real names.
+    let venueNow: Venue | null = null;
+    let hereRoom: string | null = null;
+    let visitorPois: POI[] = [];
+    const showPois = (list: POI[]) => {
+      visitorPois = list;
+      activePois = venueNow ? namesFromRoom(list, hereRoom) : list;
+      navUI.setPois(activePois);
+      routeView.setPois(activePois);
+      const fresh = (p: POI | null) => (p ? (activePois.find(q => q.poi_id === p.poi_id) ?? p) : null);
+      targetPoi = fresh(targetPoi);
+      routeFrom = fresh(routeFrom);
+    };
+    const updateHereRoom = (x: number, z: number) => {
+      if (!venueNow || isTagMode) return;
+      const room = roomAt(venueNow, x, z);
+      if (!room || room.label === hereRoom) return;
+      hereRoom = room.label;
+      if (visitorPois.length) showPois(visitorPois);
+    };
+    void venueReady.then(venue => {
+      if (!venue || isTagMode) return;
+      venueNow = venue;
+      hereRoom = roomAt(venue, manifest.start_pose.x, manifest.start_pose.z)?.label ?? venue.rooms[0].label;
+      if (visitorPois.length) showPois(visitorPois);
+      if (movementController) updateHereRoom(movementController.pose.x, movementController.pose.z);
+    });
 
     const draftStore = new PoiDraftStore(manifest.scene_id);
     const initialDraft = isTagMode ? draftStore.load() : null;
@@ -888,9 +934,11 @@ async function bootstrap() {
       }
       if (!isTagMode || initialDraft === null) {
         // AR floor marks ("Mark 1A"...) are for the AR page only; tag mode still shows them to edit
-        activePois = isTagMode ? poiList : visiblePlaces(poiList);
-        navUI.setPois(activePois);
-        routeView.setPois(activePois);
+        if (isTagMode) {
+          activePois = poiList;
+          navUI.setPois(activePois);
+          routeView.setPois(activePois);
+        } else showPois(visiblePlaces(poiList));
         if (tagUI) {
           tagUI.setPois(activePois);
         }
@@ -1094,6 +1142,23 @@ async function bootstrap() {
 
       ui.showProgress(1.0);
 
+      // Venue: the other scanned rooms' splats, in the background once the first room shows.
+      // Same quality rule as the main scene: lite on phones (or ?quality=lite), else full.
+      void venueReady.then(async venue => {
+        for (const room of venue?.rooms ?? []) {
+          if (room.kind !== 'scan' || room.primary || !room.world_from_splat || !room.splats) continue;
+          const pick = (liteFirst || liteOnly) && room.splats.lite ? room.splats.lite : (room.splats.full ?? room.splats.lite);
+          if (!pick) continue;
+          const asset = { ...pick, uri: resolveAssetUrl(pick.uri, manifestUrl) };
+          try {
+            const buffer = await fetchAssetWithVerification(asset);
+            await renderer.addSplat({ ...asset, buffer }, room.world_from_splat);
+          } catch (err) {
+            console.warn(`[Viewer] ${room.label} could not be loaded:`, err);
+          }
+        }
+      });
+
       // Adaptive quality, driven by the measured FPS (see the render loop):
       //  - slow (< 20 fps for 3 s): first lower the render resolution (down to 0.75, keeping the
       //    full scene's detail), and only then go back from full to lite and lower it further
@@ -1212,6 +1277,7 @@ async function bootstrap() {
 
         movementController.update(dt);
         const pose = movementController.pose;
+        updateHereRoom(pose.x, pose.z);
         // Walk mode head bob / sway / sprint FOV are camera-only (zero and BASE_FOV_DEG in free roam)
         const off = movementController.cameraOffset;
         camera.position.set(

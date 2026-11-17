@@ -23,6 +23,7 @@ import { buildFloorPlanWithMasks, layoutTags, type FloorPlan, type PlanLayout, t
 import { ensureTokens, THEME } from './tokens.js';
 import { isPhone, isTouchDevice } from './device.js';
 import MINIMAP_CSS from './minimap.css?raw';
+import { baseName } from '../venue/venue.js';
 
 export interface MinimapMapping {
   minX: number;
@@ -545,7 +546,7 @@ export class MinimapUI {
       ctx.strokeStyle = isSelected ? THEME.ink : THEME.copper;
       ctx.stroke();
 
-      const letter = (poi.name || '?').trim().charAt(0).toUpperCase();
+      const letter = (baseName(poi) || '?').trim().charAt(0).toUpperCase();
       ctx.font = 'bold 9px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
       ctx.fillStyle = isSelected ? THEME.ink : THEME.white;
       ctx.textAlign = 'center';

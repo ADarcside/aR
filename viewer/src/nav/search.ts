@@ -6,6 +6,7 @@
  */
 
 import type { POI } from '../contracts/types.js';
+import { poiRoom } from '../venue/venue.js';
 
 const NUMBER_WORDS: Record<string, string> = {
   zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5',
@@ -103,7 +104,10 @@ export function searchPois(
     const alias = Math.max(0, ...(poi.aliases ?? []).map(a => fieldScore(qs, tokens(a)) * 0.95));
     const cat = poi.category ? fieldScore(qs, tokens(poi.category)) * 0.6 : 0;
     const desc = poi.description ? fieldScore(qs, tokens(poi.description)) * 0.5 : 0;
-    const score = Math.max(name, alias, cat, desc);
+    // Joined venues: the room name narrows a search ("bunk k720") without beating an exact name
+    const room = poiRoom(poi);
+    const inRoom = room ? fieldScore(qs, [...tokens(poi.name), ...tokens(room)]) * 0.9 : 0;
+    const score = Math.max(name, alias, cat, desc, inRoom);
     if (score > 0) hits.push({ poi, score });
   }
   hits.sort((a, b) => {

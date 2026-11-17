@@ -1,0 +1,86 @@
+{
+  "schema": "venue/1",
+  "scene_id": "scn_tworoomjoina",
+  "name": "K-720 and Room 2",
+  "_layout": "Stand-in layout (user, 17 Nov): the rooms are in different hostels, so a short straight corridor joins the two doors, which face each other. Corridor 3.0 m long between wall faces, 1.5 m wide (usual Indian hostel corridor, above the fire-code minimum), 3.0 m high (same storey height as Room 2's measured 3.04 m); walls 0.23 m (9-inch brick).",
+  "wall_thickness_m": 0.23,
+  "rooms": [
+    {
+      "key": "k720",
+      "label": "K-720",
+      "scene_dir": "../../../viewer/public/scn_hostelroomac",
+      "door": {
+        "x": -2.905,
+        "z": -0.02,
+        "out": [
+          -1,
+          0
+        ],
+        "width_m": 0.87,
+        "height_m": 1.77
+      },
+      "pois": [
+        {
+          "name": "K-720",
+          "category": "room",
+          "x": 0.12,
+          "z": 0.132,
+          "aliases": [
+            "Room 1",
+            "First room"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "room2",
+      "label": "Room 2",
+      "stand_in": {
+        "length_m": 4.76,
+        "width_m": 1.8,
+        "height_m": 3.04
+      },
+      "door": {
+        "x": -2.38,
+        "z": 0.0,
+        "out": [
+          -1,
+          0
+        ],
+        "width_m": 0.88,
+        "height_m": 2.0
+      },
+      "pois": [
+        {
+          "name": "Room 2",
+          "category": "room",
+          "x": 0.0,
+          "z": 0.0,
+          "aliases": [
+            "Sharing room",
+            "Second room"
+          ]
+        },
+        {
+          "name": "Door",
+          "category": "exit",
+          "x": -2.1,
+          "z": 0.0
+        }
+      ]
+    }
+  ],
+  "corridor": {
+    "width_m": 1.5,
+    "height_m": 3.0,
+    "via": [],
+    "end": {
+      "x": -6.365,
+      "z": -0.02,
+      "in": [
+        -1,
+        0
+      ]
+    }
+  }
+}

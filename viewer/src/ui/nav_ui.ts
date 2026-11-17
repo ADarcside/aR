@@ -13,6 +13,7 @@ import { searchPois, type SearchHit } from '../nav/search.js';
 import { isTypingTarget } from './app_ui.js';
 import { ensureTokens, icon } from './tokens.js';
 import NAV_UI_CSS from './nav_ui.css?raw';
+import { poiRoom } from '../venue/venue.js';
 
 export interface NavUIOptions {
   container?: HTMLElement;
@@ -463,7 +464,7 @@ export class NavUI {
   showPoiCard(poi: POI, distanceM: number | null): void {
     this._currentPoiCardItem = poi;
     this._poiCardTitle.textContent = poi.name;
-    this._poiCardCategory.textContent = poi.category || 'other';
+    this._poiCardCategory.textContent = withRoom(poi.category || 'other', poi);
 
     if (distanceM !== null) {
       this._poiCardDist.textContent = `${distanceM.toFixed(1)} m`;
@@ -838,7 +839,7 @@ export class NavUI {
       row.setAttribute('aria-selected', index === this._selectedIndex ? 'true' : 'false');
       row.innerHTML = `
         <span class="nav-result-name">${escapeHtml(hit.poi.name)}</span>
-        <span class="nav-result-cat">${escapeHtml(hit.poi.category || 'other')}</span>
+        <span class="nav-result-cat">${escapeHtml(withRoom(hit.poi.category || 'other', hit.poi))}</span>
         ${formatResultDistance(this._hitDistances.get(hit.poi.poi_id) ?? null)}
       `;
 
@@ -885,4 +886,10 @@ export class NavUI {
     style.textContent = NAV_UI_CSS;
     document.head.appendChild(style);
   }
+}
+
+/** "study · K-720" in a joined venue, just the category in a one-room scene */
+function withRoom(category: string, poi: POI): string {
+  const room = poiRoom(poi);
+  return room ? `${category} · ${room}` : category;
 }

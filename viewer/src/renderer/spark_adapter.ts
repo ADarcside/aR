@@ -161,6 +161,49 @@ export class SparkSceneRenderer implements SceneRenderer {
    * and maps decode failures to E_SPZ.
    */
   async load(asset: AssetRef, onProgress: (p: number) => void): Promise<void> {
+    const mesh = await this._decode(asset, onProgress);
+    if (this._isDisposed) {
+      mesh.dispose();
+      return;
+    }
+    // Swap only once the new splat is decoded, so an upgrade (lite -> full) never shows a blank frame
+    if (this._splatMesh) {
+      this._scene.remove(this._splatMesh);
+      this._splatMesh.dispose();
+    }
+    this._splatMesh = mesh;
+    this._scene.add(mesh);
+
+    // Apply pending transform if one was provided
+    if (this._worldFromSplat) {
+      this._applyTransformToMesh(mesh, this._worldFromSplat);
+    }
+  }
+
+  /**
+   * Venue: another room's splat next to the main one, with its own world_from_splat (which includes
+   * the room's placement). `replaces` swaps out an earlier mesh of the same room once this one is ready.
+   */
+  async addSplat(asset: AssetRef, worldFromSplat: Matrix4Tuple | Mat4, replaces?: SplatMesh | null): Promise<SplatMesh> {
+    const mesh = await this._decode(asset, () => {});
+    if (this._isDisposed) {
+      mesh.dispose();
+      throw new ViewerError('E_WEBGL', 'Renderer has been disposed.');
+    }
+    this._applyTransformToMesh(mesh, worldFromSplat);
+    this._scene.add(mesh);
+    if (replaces) {
+      this._scene.remove(replaces);
+      replaces.dispose();
+      this._extraMeshes.delete(replaces);
+    }
+    this._extraMeshes.add(mesh);
+    return mesh;
+  }
+
+  private readonly _extraMeshes = new Set<SplatMesh>();
+
+  private async _decode(asset: AssetRef, onProgress: (p: number) => void): Promise<SplatMesh> {
     if (this._isDisposed) {
       throw new ViewerError('E_WEBGL', 'Renderer has been disposed.');
     }
@@ -208,19 +251,7 @@ export class SparkSceneRenderer implements SceneRenderer {
 
       // Property 'initialized: Promise<SplatMesh>' found in @sparkjsdev/spark/dist/types/SplatMesh.d.ts line 100
       await mesh.initialized;
-
-      // Swap only once the new splat is decoded, so an upgrade (lite -> full) never shows a blank frame
-      if (this._splatMesh) {
-        this._scene.remove(this._splatMesh);
-        this._splatMesh.dispose();
-      }
-      this._splatMesh = mesh;
-      this._scene.add(mesh);
-
-      // Apply pending transform if one was provided
-      if (this._worldFromSplat) {
-        this._applyTransformToMesh(mesh, this._worldFromSplat);
-      }
+      return mesh;
     } catch (err: unknown) {
       if (err instanceof ViewerError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -245,6 +276,11 @@ export class SparkSceneRenderer implements SceneRenderer {
       this._splatMesh.dispose();
       this._splatMesh = null;
     }
+    for (const mesh of this._extraMeshes) {
+      this._scene.remove(mesh);
+      mesh.dispose();
+    }
+    this._extraMeshes.clear();
 
     this._spark.dispose();
     this._renderer.dispose();
