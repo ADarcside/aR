@@ -1,0 +1,5 @@
+STATUS: FAIL
+FAILED_STAGE: s03_poses
+FAILED_GATE: G3
+FINISH_TIME: 2026-11-17T18:33:43.339430+05:30
+ERROR: Registered ratio (93.21%) is below threshold (95.00%)

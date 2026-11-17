@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "git_commit": "74fe5527489eb21d32b807cbe5a62d85ab3c95c5",
+  "created_at": "2026-11-17T10:52:01Z",
+  "tool_versions": {
+    "python": "3.10.22",
+    "ffmpeg": "ffmpeg version 9.0.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "ffprobe": "ffprobe version 9.0.1 Copyright (c) 2007-2026 the FFmpeg developers",
+    "opencv": "5.0.0",
+    "numpy": "2.2.6",
+    "colmap": "COLMAP 4.1.1 (Commit Unknown on Unknown with CUDA)"
+  },
+  "stages": {
+    "s01_validate": {
+      "gate": "G1",
+      "status": "passed",
+      "duration_s": 24.5,
+      "input_hash": "802918b959fd24c3_b3a3d54de8432bec",
+      "config_hash": "174a509013a9276a8e9677c343ff3493bd74b87c1b5037d141789093725c181d",
+      "metrics": {
+        "duration_s": 1902.013333,
+        "width": 3840,
+        "height": 2160,
+        "capture_id": "cap_sharingrm2aa",
+        "capture_valid": true,
+        "video_open": true
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "duration_s": 1902.013333,
+          "height": 2160
+        },
+        "threshold": {
+          "min_duration_s": 90.0,
+          "min_height_px": 1080
+        }
+      },
+      "error": null
+    },
+    "s02_frames": {
+      "gate": "G2",
+      "status": "passed",
+      "duration_s": 3498.558,
+      "input_hash": "802918b959fd24c336774011f48e937b03326595599cfbaed72a1e9cbc7443fd",
+      "config_hash": "174a509013a9276a8e9677c343ff3493bd74b87c1b5037d141789093725c181d",
+      "metrics": {
+        "candidate_fps": 2.0,
+        "total_candidates": 3804,
+        "kept_frames": 1400,
+        "median_sharpness": 7.8,
+        "keep_min": 150,
+        "keep_max": 1400,
+        "target_range": [
+          1200,
+          1400
+        ]
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": 1400,
+        "threshold": [
+          150,
+          1400
+        ]
+      },
+      "error": null
+    },
+    "s03_poses": {
+      "gate": "G3",
+      "status": "failed",
+      "duration_s": 4370.72,
+      "input_hash": "",
+      "config_hash": "",
+      "metrics": {
+        "total_input_images": 1400,
+        "registered_images": 1305,
+        "registered_ratio": 0.9321,
+        "num_components": 1,
+        "largest_component_images": 1305,
+        "largest_component_ratio": 0.9321,
+        "discarded_frames": 95,
+        "num_3d_points": 187143,
+        "mean_reproj_px": 0.821,
+        "mean_track_length": 7.69
+      },
+      "gate_result": {
+        "passed": false,
+        "measured": {
+          "total_input_images": 1400,
+          "registered_images": 1305,
+          "registered_ratio": 0.9321,
+          "num_components": 1,
+          "largest_component_images": 1305,
+          "largest_component_ratio": 0.9321,
+          "discarded_frames": 95,
+          "num_3d_points": 187143,
+          "mean_reproj_px": 0.821,
+          "mean_track_length": 7.69
+        },
+        "threshold": {
+          "min_registered_ratio": 0.95,
+          "max_reproj_px": 1.0,
+          "min_largest_component_ratio": 0.8
+        }
+      },
+      "error": "Registered ratio (93.21%) is below threshold (95.00%)"
+    }
+  },
+  "updated_at": "2026-11-17T13:03:12Z"
+}

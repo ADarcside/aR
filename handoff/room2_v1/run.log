@@ -1,0 +1,36 @@
+
+>>> Running Stage S01: Video & Metadata Validation (Gate G1)...
+[s01_validate] Gate G1 PASSED: duration=1902.01s (>= 90.0s), height=2160px (>= 1080px)
+
+>>> Running Stage S02: Frame Extraction & Filtering (Gate G2)...
+[s02_frames] Gate G2 PASSED: 1400 frames kept (bounds [150, 1400], target (1200, 1400))
+
+>>> Running Stage S03: COLMAP Camera Poses & SfM Quality (Gate G3)...
+[s03_poses] Running feature_extractor: colmap feature_extractor --database_path /home/aditya/aR/runs/room2_v1/colmap.db --image_path /home/aditya/aR/runs/room2_v1/frames --ImageReader.camera_model SIMPLE_RADIAL --ImageReader.single_camera 1
+[s03_poses] Running matcher: colmap exhaustive_matcher --database_path /home/aditya/aR/runs/room2_v1/colmap.db
+[s03_poses] Running mapper: colmap global_mapper --database_path /home/aditya/aR/runs/room2_v1/colmap.db --image_path /home/aditya/aR/runs/room2_v1/frames --output_path /home/aditya/aR/runs/room2_v1/colmap/sparse
+[s03_poses] Running model_converter: colmap model_converter --input_path /home/aditya/aR/runs/room2_v1/colmap/sparse/0 --output_path /home/aditya/aR/runs/room2_v1/colmap/sparse/0 --output_type TXT
+
+[GATE FAILURE] Gate G3 in s03_poses: Registered ratio (93.21%) is below threshold (95.00%)
+  Measured:  {'total_input_images': 1400, 'registered_images': 1305, 'registered_ratio': 0.9321, 'num_components': 1, 'largest_component_images': 1305, 'largest_component_ratio': 0.9321, 'discarded_frames': 95, 'num_3d_points': 187143, 'mean_reproj_px': 0.821, 'mean_track_length': 7.69}
+  Threshold: {'min_registered_ratio': 0.95, 'max_reproj_px': 1.0, 'min_largest_component_ratio': 0.8}
+
+==============================================================================
+                    NAMMA SPACE PIPELINE EXECUTION SUMMARY
+==============================================================================
+ Run Directory: runs/room2_v1
+ Git Commit:    74fe5527489e
+ Overall:       FAILED (GATE G3) (Total time: 7895.78s)
+------------------------------------------------------------------------------
+ STAGE          | GATE | STATUS    | TIME     | KEY METRIC / SUMMARY          
+------------------------------------------------------------------------------
+ s01_validate   | G1   | PASSED    | 24.50s   | dur=1902.0s, h=2160px         
+ s02_frames     | G2   | PASSED    | 3498.56s | kept=1400/3804 frames         
+ s03_poses      | G3   | FAILED    | 4370.72s | comp=1, kept=93.2%, err=0.821px
+ s04_train      | G4   | PENDING   | -        | Not reached                   
+ s05_export     | G5   | PENDING   | -        | Not reached                   
+ s06_normalize  | G6   | PENDING   | -        | Not reached                   
+ s07_compress   | G7   | PENDING   | -        | Not reached                   
+ s08_manifest   | G8   | PENDING   | -        | Not reached                   
+==============================================================================
+
