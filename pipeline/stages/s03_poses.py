@@ -409,11 +409,19 @@ def run_s03_poses(
     # "global" = COLMAP 4.x global_mapper (GLOMAP), much faster than incremental on 400+ frames
     use_global_mapper = str(c_cfg.get("mapper", "incremental")).lower() == "global"
     colmap_timeout_s = int(c_cfg.get("timeout_s", 1800))
+    # Resume: keep an existing finished COLMAP model and only re-evaluate Gate G3 on it
+    reuse_existing = bool(c_cfg.get("reuse_existing", False))
 
     s_dir = Path(sparse_dir)
+    has_model = s_dir.is_dir() and (
+        (s_dir / "images.txt").is_file()
+        or any((d / "images.txt").is_file() for d in s_dir.iterdir() if d.is_dir() and d.name.isdigit())
+    )
+    if reuse_existing and has_model:
+        print(f"[s03_poses] colmap.reuse_existing: keeping the model in {s_dir}, skipping COLMAP")
 
     # Real Executor: If colmap is installed and image_dir is given, run colmap
-    if image_dir and Path(image_dir).is_dir() and shutil.which("colmap"):
+    if image_dir and Path(image_dir).is_dir() and shutil.which("colmap") and not (reuse_existing and has_model):
         # colmap mapper refuses an output_path that does not exist yet
         s_dir.mkdir(parents=True, exist_ok=True)
         db_path = out_dir / "colmap.db"
