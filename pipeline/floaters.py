@@ -668,7 +668,7 @@ def spz_header(path: Path) -> Tuple[int, int]:
 
 
 def clean_published_scene(scene_dir: Path, out_dir: Path, cfg: Optional[Dict[str, Any]] = None,
-                          room_height_m: Optional[float] = None, lite_decimate: str = "30%",
+                          room_height_m: Optional[float] = None,
                           work_dir: Optional[Path] = None, log=print) -> Dict[str, Any]:
     scene_dir, out_dir = Path(scene_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -683,15 +683,25 @@ def clean_published_scene(scene_dir: Path, out_dir: Path, cfg: Optional[Dict[str
     scene = Scene.from_splat(data, names, manifest_matrix(manifest))
     keep, stats = filter_floaters(scene, grid, cfg, room_height_m, log)
     np.save(work / "keep.npy", keep)
+    clean_ply = work / "full_clean.ply"
+    if stats.get("status") == "PASS":
+        write_ply(full_ply, clean_ply, data, keep)
+    stats.update(write_published(scene_dir, out_dir, clean_ply if stats.get("status") == "PASS" else None, work))
     (work / "stats.json").write_text(json.dumps(stats, indent=1))
-    if stats.get("status") != "PASS":
+    return stats
+
+
+def write_published(scene_dir: Path, out_dir: Path, clean_ply: Optional[Path], work: Path,
+                    lite_decimate: str = "30%") -> Dict[str, Any]:
+    """Writes full.spz (spz v3) from clean_ply, rebuilds Lite from it, copies grid/pois untouched and patches
+    only sha256 / bytes / gaussians of full and lite in the manifest text, so every other byte stays identical.
+    clean_ply None = copy the input scene unchanged."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if clean_ply is None:
         for name in ("full.spz", "lite.spz", "manifest.json", "grid.json", "pois.json"):
             if (scene_dir / name).exists():
                 shutil.copy2(scene_dir / name, out_dir / name)
-        return stats
-
-    clean_ply = work / "full_clean.ply"
-    write_ply(full_ply, clean_ply, data, keep)
+        return {}
     splat_transform("-w", "--spz-version", "3", str(clean_ply), str(out_dir / "full.spz"))
     lite_ply = work / "lite_clean.ply"
     splat_transform("-w", "-g", "cpu", str(clean_ply), "--decimate-adaptive", lite_decimate, str(lite_ply))
@@ -699,9 +709,7 @@ def clean_published_scene(scene_dir: Path, out_dir: Path, cfg: Optional[Dict[str
     for name in ("grid.json", "pois.json"):
         if (scene_dir / name).exists():
             shutil.copy2(scene_dir / name, out_dir / name)
-
-    # Manifest: only sha256 / bytes / gaussians of full and lite change. Edit the text in place so every
-    # other byte (transform, bounds, start pose, grid and pois entries) stays identical.
+    manifest = json.loads((scene_dir / "manifest.json").read_text())
     text = (scene_dir / "manifest.json").read_text()
     files = {}
     for kind, name in (("full", "full.spz"), ("lite", "lite.spz")):
@@ -718,9 +726,7 @@ def clean_published_scene(scene_dir: Path, out_dir: Path, cfg: Optional[Dict[str
                     raise RuntimeError(f"manifest: '{old_s}' is not unique, cannot patch in place")
                 text = text.replace(old_s, new_s)
     (out_dir / "manifest.json").write_text(text)
-    stats["files"] = files
-    (work / "stats.json").write_text(json.dumps(stats, indent=1))
-    return stats
+    return {"files": files}
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
