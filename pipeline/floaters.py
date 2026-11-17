@@ -254,9 +254,11 @@ def camera(eye, target) -> np.ndarray:
     return np.stack([r, -u, f])  # camera x right, y down, z forward
 
 
-def project(scene: Scene, eye, target, w: int, h: int, fov: float, idx: np.ndarray, near: float = 0.15):
-    """Indices kept (in front, near the frame), pixel centres, 2D covariance (with 0.3 px low pass), depth."""
-    v = camera(eye, target)
+def project(scene: Scene, eye, target, w: int, h: int, fov: float, idx: np.ndarray, near: float = 0.15,
+            rot: Optional[np.ndarray] = None):
+    """Indices kept (in front, near the frame), pixel centres, 2D covariance (with 0.3 px low pass), depth.
+    rot: world->camera rotation (x right, y down, z forward) instead of looking from eye at target."""
+    v = camera(eye, target) if rot is None else np.asarray(rot, float)
     pc = (scene.w[idx] - np.asarray(eye, float)) @ v.T
     z = pc[:, 2]
     fl = 0.5 * h / math.tan(math.radians(fov) / 2)
@@ -275,11 +277,12 @@ def project(scene: Scene, eye, target, w: int, h: int, fov: float, idx: np.ndarr
 
 
 def render(scene: Scene, eye, target, size: Tuple[int, int] = (256, 256), fov: float = 90.0,
-           mask: Optional[np.ndarray] = None, contrib: Optional[np.ndarray] = None, near: float = 0.15):
+           mask: Optional[np.ndarray] = None, contrib: Optional[np.ndarray] = None, near: float = 0.15,
+           rot: Optional[np.ndarray] = None):
     """Front-to-back alpha blending. Returns (rgb [h, w, 3], alpha [h, w])."""
     w, h = size
     idx = np.flatnonzero(mask) if mask is not None else np.arange(len(scene))
-    idx, px, py, ca, cb, cc, z = project(scene, eye, target, w, h, fov, idx, near)
+    idx, px, py, ca, cb, cc, z = project(scene, eye, target, w, h, fov, idx, near, rot)
     order = np.argsort(z, kind="stable").astype(np.int64)
     img = np.zeros((h, w, 3), np.float32)
     t_img = np.ones((h, w), np.float32)
