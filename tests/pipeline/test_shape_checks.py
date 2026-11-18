@@ -16,7 +16,7 @@ from pipeline.stages.s03_poses import parse_cameras_txt, parse_images_txt
 from pipeline.stages.s06_normalize import run_s06_normalize
 from pipeline.tools import marks as mk
 from tests.pipeline.test_s06 import (
-    TRUE_SCALE, build_run, measured_room_points_world, quick_floor, rot_x, rot_y,
+    TRUE_SCALE, build_run, measured_room_points_world, rot_x, rot_y,
 )
 
 ROOM_CFG = Path(__file__).resolve().parents[2] / "pipeline" / "config" / "room.yaml"
@@ -49,8 +49,24 @@ def stretched_room_run(tmp_path, stretch=1.8):
     return run
 
 
+def no_cleanups(cfg_path, tmp_path):
+    """The config with the floater filter, floor backing and floor repaint off: these tests check
+    G6's shape gates and the tape marks, and the clean-ups have their own tests. Keeps the CI
+    pipeline job inside its 15 minute limit."""
+    lines = Path(cfg_path).read_text().splitlines()
+    section = None
+    for i, line in enumerate(lines):
+        if line and not line.startswith(" "):
+            section = line.split(":")[0]
+        elif section in ("floaters", "floor", "floor_paint") and line.strip().startswith("enabled: true"):
+            lines[i] = line.replace("enabled: true", "enabled: false")
+    out = Path(tmp_path) / f"nocleanup_{Path(cfg_path).name}"
+    out.write_text("\n".join(lines) + "\n")
+    return out
+
+
 def config_with(tmp_path, **replace):
-    text = quick_floor(ROOM_CFG, tmp_path).read_text()
+    text = no_cleanups(ROOM_CFG, tmp_path).read_text()
     for key, value in replace.items():
         assert f"  {key}: fail" in text
         text = text.replace(f"  {key}: fail", f"  {key}: {value}")
@@ -107,7 +123,7 @@ def test_marks_add_then_check_measures_the_tape_pairs(tape_run, tmp_path):
     check = next(p for p in out["pairs"] if p["role"] == "check")
     assert check["vs_scale_pair_error_pct"] < 1.0
     # After S06: metres
-    run_s06_normalize(run, run / "capture.json", config_path=quick_floor(ROOM_CFG.parent / "default.yaml", tmp_path))
+    run_s06_normalize(run, run / "capture.json", config_path=no_cleanups(ROOM_CFG.parent / "default.yaml", tmp_path))
     out = mk.measure_pairs(run, cap)
     assert out["metres_from_transform"] is True
     for p in out["pairs"]:
