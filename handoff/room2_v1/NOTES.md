@@ -74,4 +74,38 @@ Re-ran S06–S08 using `pipeline/config/room_room2_narrow.yaml` (`grid.agent_rad
   - The connected walkable aisle spans $X \in [-1.90, -0.16]\text{ m}$ (span 1.74 m, 1.27 m²).
   - The walkable aisle does not reach the far end ($X \approx -4.2\text{ m}$) because dense furniture (bunk bed and desks) occupies the entire narrow width in the [0.2, 1.7] m body height band.
 
+## S06 bounds from measured box (Brief 28)
+
+Re-ran S06–S08 using `pipeline/config/room_room2_box.yaml` (`normalize.bounds_mode: measured_box`, `normalize.bounds_pad_m: 0.15`, `grid.agent_radius_m: 0.15`, `grid.min_free_m2: 0.3`).
+
+### What Happened
+- **Camera Path Center**: The world camera path `path_cams` spans from $X = -11.15\text{ m}$ (corridor outliers) to $X = +8.88\text{ m}$ (bulk $X \in [-4.11, 4.29]$). Computing the center along length placed the $4.76\text{ m}$ box at $X \in [-3.514, 1.246]$, $Z \in [-0.988, 0.812]$.
+- **Door Omission**: The entrance doorway sits at $X \in [3.6, 4.3]\text{ m}$, $Z \in [-0.3, 0.1]\text{ m}$. Because the box upper bound stopped at $X = 1.246\text{ m}$, the door was completely excluded from the grid bounds.
+- **Corridor Leakage**: The box covered the corridor ($X < -0.5\text{ m}$), generating 4.84 m² of walkable floor in the corridor/exterior area.
+- **Cleanups**:
+  - **Floaters**: FAIL (verify gate caught changed max 7.338% vs 5.0% threshold due to corridor/room boundary contrast; candidate removal safely aborted and input PLY left unchanged).
+  - **Floor Backing**: PASS (backing=107,310 Gaussians / 10.73 m², removed 123,399 below-floor Gaussians, hole max 0.0%, 287.5s).
+  - **Floor Repaint**: PASS (218,700 sheet points, 95.7% painted from photos, 55,890 floor-skin Gaussians replaced).
+- **Compression (S07)**: `full.spz` 22.14 MB (1,149,451 Gaussians), `lite.spz` 5.42 MB (287,438 Gaussians).
+
+### Before / After Metrics Comparison
+
+| Metric | Narrow Run (`b36e3cf`) | Measured Box (`room_room2_box.yaml`) | Target Criteria |
+|---|---|---|---|
+| `bounds_xz` | minX=-4.327, maxX=4.292<br>minZ=0.868, maxZ=1.817 | minX=-3.514, maxX=1.246<br>minZ=-0.988, maxZ=0.812 | Measured room box |
+| `grid_free_m2` | 1.27 m² | 7.76 m² | $\ge 3.0\text{ m}²$ |
+| `door_connected_area_m2` | 0.0 m² | 0.0 m² (door outside bounds) | $\ge 3.0\text{ m}²$ |
+| `door_reached` | False (aisle: -1.90 to -0.16) | False (box maxX 1.25 < door 3.60) | True (within 0.5m of door) |
+| `corridor_leakage_m2` | 0.0 m² | 4.84 m² ($X < -0.5\text{ m}$) | 0.0 m² |
+| `grid_path_free_pct` | 12.8% | 87.1% | $\ge 50\%$ |
+| `floaters` | PASS (33,652 removed) | FAIL (0 removed, verify 7.34%) | PASS |
+| `floor` | PASS (70,513 removed) | PASS (123,399 removed) | PASS |
+| `floor_paint` | PASS (68.2%) | PASS (95.7%) | PASS |
+| `full.spz` | 24.25 MB | 22.14 MB | $\le 100\text{ MB}$ |
+| `lite.spz` | 5.92 MB | 5.42 MB | $\le 30\text{ MB}$ |
+
+### Evaluation Summary
+Success criteria for Brief 28 were not fully met: while `grid_free_m2` and `grid_path_free_pct` passed, the door was excluded by the camera-path-centered box, corridor leakage occurred at $X < -0.5$, and floaters failed verification. Per Brief 28 instructions ("If not met, report the numbers and stop; do not keep lowering thresholds"), execution is stopped and numbers reported.
+
+
 
