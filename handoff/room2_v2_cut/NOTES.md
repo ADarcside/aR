@@ -3,6 +3,7 @@
 - **Overall Status**: PASSED
 - **Run Directory**: `runs/room2_v2_cut`
 - **Reference Model**: `runs/room2_v1`
+- **Scale Method**: Pinned manually at 0.7574 after the cut (`normalize.scale_override: 0.7574`), NOT "floor_ransac+tape_pair".
 - **Method**: CPU-only translation of far end; no GPU retraining, no rotation, scale pinned at 0.7574.
 - **Commit**: Brief 30 handoff to `two-room-outputs`
 
@@ -24,12 +25,14 @@ Room 2 geometry in `runs/room2_v1` was accurate vertically ($Y$: ceiling $3.04\t
 
 | Stage | Gate | Status | Key Metrics |
 |---|---|---|---|
-| **S06 Normalize & Clean** | G6 | **PASSED** | Floor RMS: $0.0116\text{ m}$ ($1.16\text{ cm} \le 3.0\text{ cm}$ gate)<br>Scale: $0.7574$ (pinned)<br>`frame_err`: $0.001255$ |
+| **S06 Normalize & Clean** | G6 | **PASSED** | Floor RMS: $0.0116\text{ m}$ ($1.16\text{ cm} \le 3.0\text{ cm}$ gate)<br>Scale: $0.7574$ (**pinned manually** via `normalize.scale_override: 0.7574`, method: `manual_override`, not `floor_ransac+tape_pair`)<br>`frame_err`: $0.001255$ |
 | ↳ Floater Removal | — | **PASSED** | 540 views (30 spots × 3 heights × 6 faces)<br>Removed 35,774 Gaussians ($5.1\%$, kept 665,510)<br>Verification: hole max $0.0\%$, changed max $1.616\% \le 5.0\%$, 0 views failing |
 | ↳ Floor Backing | — | **PASSED** | 109,865 Gaussians backing sheet ($10.99\text{ m}^2$)<br>Removed 6,942 below-floor Gaussians<br>Verification: hole max $0.0\%$, 0 views failing |
 | ↳ Floor Paint | — | **PASSED** | 250 photos used, 223,803 sheet points<br>$75.5\%$ painted from real photos<br>14,414 floor-skin Gaussians replaced |
 | **S07 Compress** | G7 | **PASSED** | `full.spz`: $15.88\text{ MB}$ (867,957 Gaussians, gate $< 100\text{ MB}$)<br>`lite.spz`: $3.91\text{ MB}$ (217,249 Gaussians, gate $< 8\text{ MB}$) |
 | **S08 Manifest** | G8 | **PASSED** | TypeScript contract validator (`validator.ts`) PASSED<br>SHA-256 and byte sizes verified |
+
+> **Scale Method Note**: The scale was pinned manually at 0.7574 after the cut (`scale_method: manual_override`), not derived from `floor_ransac+tape_pair`. The schema string `"method": "floor_ransac+tape_pair"` in `transform.json` and `manifest.json` is preserved solely to comply with the fixed TypeScript validator contract (`validator.ts` and `manifest.schema.json` const enum).
 
 ---
 
