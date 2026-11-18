@@ -34,3 +34,53 @@
  s08_manifest   | G8   | PENDING   | -        | Not reached                   
 ==============================================================================
 
+
+>>> Running Stage S03: COLMAP Camera Poses & SfM Quality (Gate G3)...
+[s03_poses] colmap.reuse_existing: keeping the model in runs/room2_v1/colmap/sparse, skipping COLMAP
+[s03_poses] Gate G3 PASSED: kept component '0' with 1305/1400 (93.2%) frames, discarded=95, reproj=0.821px
+
+>>> Running Stage S04: Gaussian Splat Training & Coordinate Check (Gate G4)...
+[s04_train] Running ns-train: ns-train splatfacto --output-dir /home/aditya/aR/runs/room2_v1 --experiment-name splatfacto_run --max-num-iterations 30000 --vis tensorboard --viewer.quit-on-train-completion True colmap --data /home/aditya/aR/runs/room2_v1 --images-path frames --colmap-path colmap/sparse/0 --downscale-factor 1 --orientation-method none --center-method none --auto-scale-poses False --eval-mode interval --eval-interval 8
+[s04_train] Running ns-eval: ns-eval --load-config /home/aditya/aR/runs/room2_v1/splatfacto_run/splatfacto/2026-11-18_092624/config.yml --output-path /home/aditya/aR/runs/room2_v1/metrics.json
+[s04_train WARNING] Measured PSNR (22.45 dB) is below threshold (24.00 dB), but train.psnr_gate is 'warn'. Continuing.
+[s04_train] Gate G4 PASSED: PSNR=22.45 dB (target 24.0 dB) [WARNING: PSNR below target], coord error=0.0000 m (< 0.01 m)
+
+>>> Running Stage S05: Splat Export & PLY Validation (Gate G5)...
+[s05_export] Running ns-export: ns-export gaussian-splat --load-config /home/aditya/aR/runs/room2_v1/splatfacto_run/splatfacto/2026-11-18_092624/config.yml --output-dir /home/aditya/aR/runs/room2_v1
+[s05_export] Gate G5 PASSED: 1110040 Gaussians exported, 62 float32 properties verified (262.54 MB)
+
+>>> Running Stage S06: Floor Alignment, Scale & Cleanup (Gate G6)...
+[s06_normalize] floor RMS 1.40 cm, scale 0.7574 (room_dims_median), kept 1110040/1110040 Gaussians -> runs/room2_v1/clean.ply
+
+>>> Running Stage S07: SPZ Compression Full & Lite (Gate G7)...
+[s07_compress] Reading runs/room2_v1/clean.ply...
+[s07_compress] Total Gaussians in clean.ply: 1,110,040
+[s07_compress] Converting full scene to SPZ v3 via splat-transform 3.10.1...
+[s07_compress] Wrote full.spz: 25,249,343 bytes (24.08 MB)
+[s07_compress] Selecting top 25% Gaussians by opacity * volume...
+[s07_compress] Converting lite subset (277,510 Gaussians) to SPZ v3...
+[s07_compress] Wrote lite.spz: 6,212,081 bytes (5.92 MB)
+[s07_compress] Gate G7 PASSED: full=24.08 MB (1,110,040 gs), lite=5.92 MB (277,510 gs)
+
+>>> Running Stage S08: Scene Manifest Generation & Validation (Gate G8)...
+[s08_manifest] Gate G8 PASSED: wrote runs/room2_v1/publish/scn_sharingrm2aa/manifest.json (1681 bytes)
+
+==============================================================================
+                    NAMMA SPACE PIPELINE EXECUTION SUMMARY
+==============================================================================
+ Run Directory: runs/room2_v1
+ Git Commit:    dfa709b7b2c0
+ Overall:       PASSED (Total time: 5335.86s)
+------------------------------------------------------------------------------
+ STAGE          | GATE | STATUS    | TIME     | KEY METRIC / SUMMARY          
+------------------------------------------------------------------------------
+ s01_validate   | G1   | PASSED    | 24.50s   | dur=1902.0s, h=2160px         
+ s02_frames     | G2   | PASSED    | 3498.56s | kept=1400/3804 frames         
+ s03_poses      | G3   | PASSED    | 21.42s   | comp=1, kept=93.2%, err=0.821px
+ s04_train      | G4   | PASSED    | 5022.98s | PSNR=22.4 dB, coord=0.0000m   
+ s05_export     | G5   | PASSED    | 190.16s  | gaussians=1,110,040, size=262.54MB
+ s06_normalize  | G6   | PASSED    | 56.81s   | floor=1.4cm, scale=0.757      
+ s07_compress   | G7   | PASSED    | 38.77s   | full=24.1MB (1,110,040), lite=5.9MB
+ s08_manifest   | G8   | PASSED    | 3.50s    | scene=scn_sharingrm2aa, manifest=1681B
+==============================================================================
+

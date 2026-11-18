@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "scene_id": "scn_sharingrm2aa",
+  "space_id": "spc_sharingrm2aa",
+  "version": 1,
+  "created_at": "2026-11-18T05:24:37Z",
+  "job_id": "job_sharingrm2aa",
+  "assets": {
+    "full": "ast_sharingrm2fl",
+    "lite": "ast_sharingrm2lt"
+  },
+  "asset_table": {
+    "ast_sharingrm2fl": {
+      "schema_version": 1,
+      "asset_id": "ast_sharingrm2fl",
+      "kind": "splat_full",
+      "format": "spz",
+      "uri": "full.spz",
+      "sha256": "90fea5f7c68154e21f2fcf8e43a8dc967f9ee7933fbf36f7d93b94cf59226c9d",
+      "bytes": 25249343,
+      "gaussians": 1110040
+    },
+    "ast_sharingrm2lt": {
+      "schema_version": 1,
+      "asset_id": "ast_sharingrm2lt",
+      "kind": "splat_lite",
+      "format": "spz",
+      "uri": "lite.spz",
+      "sha256": "9733ef5752edc674a047c176c40404ff59b63a1a0314b15f5c712fc5665822e8",
+      "bytes": 6212081,
+      "gaussians": 277510
+    }
+  },
+  "transform": {
+    "world_from_splat": [
+      -0.48899775266192014,
+      -0.12800274964911854,
+      0.5640153982895595,
+      0.0,
+      0.5341860114625636,
+      0.18314088514188875,
+      0.5046995114729527,
+      0.0,
+      -0.2216830588547153,
+      0.7236653838657645,
+      -0.0279626383788486,
+      0.0,
+      -0.015127297150648884,
+      1.6208348070994978,
+      -0.03485978611766608,
+      1.0
+    ],
+    "scale": 0.7573749900372164,
+    "method": "floor_ransac+tape_pair",
+    "residuals": {
+      "floor_rms_m": 0.014,
+      "scale_check_error_pct": null
+    }
+  },
+  "start_pose": {
+    "x": -0.148,
+    "z": 0.968,
+    "yaw_deg": 0.0
+  },
+  "eye_height_m": 1.5,
+  "bounds": {
+    "minX": -4.227,
+    "maxX": 4.192,
+    "minZ": 0.968,
+    "maxZ": 1.717
+  }
+}

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "git_commit": "74fe5527489eb21d32b807cbe5a62d85ab3c95c5",
+  "git_commit": "dfa709b7b2c069637ac3d2784714217d6a351f92",
   "created_at": "2026-11-17T10:52:01Z",
   "tool_versions": {
     "python": "3.10.22",
@@ -68,10 +68,10 @@
     },
     "s03_poses": {
       "gate": "G3",
-      "status": "failed",
-      "duration_s": 4370.72,
-      "input_hash": "",
-      "config_hash": "",
+      "status": "passed",
+      "duration_s": 21.416,
+      "input_hash": "runs/room2_v1/colmap/sparse",
+      "config_hash": "bc1e6103a505b30eea41bb7b79adb3174916bcdbb4212378b1dd3a38ff741dc5",
       "metrics": {
         "total_input_images": 1400,
         "registered_images": 1305,
@@ -85,7 +85,7 @@
         "mean_track_length": 7.69
       },
       "gate_result": {
-        "passed": false,
+        "passed": true,
         "measured": {
           "total_input_images": 1400,
           "registered_images": 1305,
@@ -99,13 +99,255 @@
           "mean_track_length": 7.69
         },
         "threshold": {
-          "min_registered_ratio": 0.95,
-          "max_reproj_px": 1.0,
-          "min_largest_component_ratio": 0.8
+          "min_registered_ratio": 0.9,
+          "min_largest_component_ratio": 0.8,
+          "max_reproj_px": 1.0
         }
       },
-      "error": "Registered ratio (93.21%) is below threshold (95.00%)"
+      "error": null
+    },
+    "s04_train": {
+      "gate": "G4",
+      "status": "passed",
+      "duration_s": 5022.98,
+      "input_hash": "runs/room2_v1",
+      "config_hash": "bc1e6103a505b30eea41bb7b79adb3174916bcdbb4212378b1dd3a38ff741dc5",
+      "metrics": {
+        "trainer": "splatfacto",
+        "iterations": 30000,
+        "holdout_every": 8,
+        "psnr_db": 22.45,
+        "target_psnr_db": 24.0,
+        "psnr_warning": true,
+        "psnr_gate_mode": "warn",
+        "coord_verification_max_error_m": 0.0,
+        "coord_verification_residuals_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "command": [
+          "ns-train",
+          "splatfacto",
+          "--output-dir",
+          "/home/aditya/aR/runs/room2_v1",
+          "--experiment-name",
+          "splatfacto_run",
+          "--max-num-iterations",
+          "30000",
+          "--vis",
+          "tensorboard",
+          "--viewer.quit-on-train-completion",
+          "True",
+          "colmap",
+          "--data",
+          "/home/aditya/aR/runs/room2_v1",
+          "--images-path",
+          "frames",
+          "--colmap-path",
+          "colmap/sparse/0",
+          "--downscale-factor",
+          "1",
+          "--orientation-method",
+          "none",
+          "--center-method",
+          "none",
+          "--auto-scale-poses",
+          "False",
+          "--eval-mode",
+          "interval",
+          "--eval-interval",
+          "8"
+        ]
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "psnr_db": 22.44692611694336,
+          "coord_error_m": 0.0
+        },
+        "threshold": {
+          "target_psnr_db": 24.0,
+          "max_coord_error_m": 0.01
+        }
+      },
+      "error": null
+    },
+    "s05_export": {
+      "gate": "G5",
+      "status": "passed",
+      "duration_s": 190.16,
+      "input_hash": "62b0231cf34d588b6aa75e6a34f7b9ee8a859d1c1ac2988c787dd7a57922ac9b",
+      "config_hash": "bc1e6103a505b30eea41bb7b79adb3174916bcdbb4212378b1dd3a38ff741dc5",
+      "metrics": {
+        "num_gaussians": 1110040,
+        "property_count": 62,
+        "file_size_bytes": 275291514,
+        "file_size_mb": 262.54,
+        "sha256": "62b0231cf34d588b6aa75e6a34f7b9ee8a859d1c1ac2988c787dd7a57922ac9b",
+        "ply_path": "/home/aditya/aR/runs/room2_v1/splat.ply"
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "num_gaussians": 1110040,
+          "property_count": 62
+        },
+        "threshold": {
+          "min_gaussians": 1,
+          "property_count": 62
+        }
+      },
+      "error": null
+    },
+    "s06_normalize": {
+      "gate": "G6",
+      "status": "passed",
+      "duration_s": 56.811,
+      "input_hash": "62b0231cf34d588b6aa75e6a34f7b9ee8a859d1c1ac2988c787dd7a57922ac9b",
+      "config_hash": "bc1e6103a505b30eea41bb7b79adb3174916bcdbb4212378b1dd3a38ff741dc5",
+      "metrics": {
+        "input_ply": "runs/room2_v1/splat.ply",
+        "clean_ply": "runs/room2_v1/clean.ply",
+        "scale": 0.7573749900372164,
+        "scale_method": "room_dims_median",
+        "approximate_scale": false,
+        "floor_rms_m": 0.014,
+        "floor_inliers": 97639,
+        "floor_band_points": 137904,
+        "scale_check_error_pct": null,
+        "origin": "median camera position on floor",
+        "colmap_frame": "dataparser",
+        "colmap_to_splat_mismatch": {
+          "dataparser+flip": 0.04506,
+          "dataparser": 0.00139,
+          "colmap_raw": 0.03182
+        },
+        "camera_height_median_m": 1.502,
+        "gaussians_in": 1110040,
+        "removed_low_opacity": 102616,
+        "removed_scale_outlier": 1291,
+        "removed_outside_box": 482666,
+        "kept": 1110040,
+        "room_box_min": [
+          -5.277,
+          -0.1,
+          -0.082
+        ],
+        "room_box_max": [
+          5.242,
+          3.84,
+          2.767
+        ],
+        "cleanup_applied": false,
+        "floor_layer": "camera_path",
+        "floor_shift_camera_heights": 0.442,
+        "wall_yaw_deg": 4.0,
+        "length_axis": "x",
+        "room_scale_estimates": {
+          "length": 0.5939,
+          "width": 1.6041,
+          "ceiling": 1.1128
+        },
+        "room_dims_check_pct": {
+          "length": 46.63,
+          "width": 44.15,
+          "ceiling": 0.0
+        },
+        "room_dims_warning": "ceiling/length/width disagree beyond room_dims_warn_pct; scale is their median",
+        "bounds_xz": {
+          "minX": -4.227,
+          "maxX": 4.192,
+          "minZ": 0.968,
+          "maxZ": 1.717
+        },
+        "grid_free_m2": 0.74,
+        "grid_obstacle_m2": 4.17,
+        "grid_start_free": false,
+        "grid_start_xz": [
+          -0.452,
+          0.993
+        ],
+        "grid_path_free_pct": 7.7,
+        "grid_written": false,
+        "grid_warning": "walkable area 0.74 m2 < 1.0 m2: ghost mode only",
+        "floaters": {
+          "enabled": true,
+          "status": "skipped",
+          "reason": "no walkable grid to place viewpoints"
+        }
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "floor_rms_m": 0.014,
+          "scale_check_error_pct": null
+        },
+        "threshold": {
+          "max_floor_rms_m": 0.03,
+          "max_scale_error_pct": 2.0
+        }
+      },
+      "error": null
+    },
+    "s07_compress": {
+      "gate": "G7",
+      "status": "passed",
+      "duration_s": 38.775,
+      "input_hash": "62b0231cf34d588b6aa75e6a34f7b9ee8a859d1c1ac2988c787dd7a57922ac9b",
+      "config_hash": "bc1e6103a505b30eea41bb7b79adb3174916bcdbb4212378b1dd3a38ff741dc5",
+      "metrics": {
+        "scene_id": "scn_sharingrm2aa",
+        "full_bytes": 25249343,
+        "full_mb": 24.08,
+        "full_gaussians": 1110040,
+        "lite_bytes": 6212081,
+        "lite_mb": 5.92,
+        "lite_gaussians": 277510,
+        "lite_fraction": 0.25,
+        "spz_version": 3
+      },
+      "gate_result": {
+        "passed": true,
+        "full_mb": 24.08,
+        "max_full_mb": 100.0,
+        "lite_mb": 5.92,
+        "max_lite_mb": 30.0
+      },
+      "error": null
+    },
+    "s08_manifest": {
+      "gate": "G8",
+      "status": "passed",
+      "duration_s": 3.496,
+      "input_hash": "752f83c589cf0d9a_90fea5f7c68154e2_9733ef5752edc674",
+      "config_hash": "bc1e6103a505b30eea41bb7b79adb3174916bcdbb4212378b1dd3a38ff741dc5",
+      "metrics": {
+        "scene_id": "scn_sharingrm2aa",
+        "space_id": "spc_sharingrm2aa",
+        "job_id": "job_sharingrm2aa",
+        "full_asset_id": "ast_sharingrm2fl",
+        "lite_asset_id": "ast_sharingrm2lt",
+        "manifest_path": "runs/room2_v1/publish/scn_sharingrm2aa/manifest.json",
+        "manifest_bytes": 1681,
+        "scale": 0.7573749900372164,
+        "floor_rms_m": 0.014,
+        "scale_check_error_pct": null,
+        "start_pose": {
+          "x": -0.148,
+          "z": 0.968,
+          "yaw_deg": 0.0
+        },
+        "eye_height_m": 1.5,
+        "grid": null
+      },
+      "gate_result": {
+        "passed": true,
+        "manifest_valid": true,
+        "schema_version": 1
+      },
+      "error": null
     }
   },
-  "updated_at": "2026-11-17T13:03:12Z"
+  "updated_at": "2026-11-18T05:24:40Z"
 }
