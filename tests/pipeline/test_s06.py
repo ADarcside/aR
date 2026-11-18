@@ -290,3 +290,34 @@ def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
     assert pct[idx(0.95)] < 2
     assert max(pct[idx(1.65)], pct[idx(1.75)]) > 10
     assert (run / "navgrid_layers.png").is_file()
+
+
+def test_s06_measured_box_bounds_mode(tmp_path):
+    pts, sizes = measured_room_points_world(np.random.default_rng(2))
+    run, _, _ = build_run(tmp_path, pts, sizes, cam_radius=(0.4, 2.0))
+    (run / "marks_2d.json").unlink()
+    cap = json.loads((run / "capture.json").read_text())
+    cap["room_dims_m"] = {"width": 4.0, "length": 6.0, "height": 2.8}
+    (run / "capture.json").write_text(json.dumps(cap))
+
+    room_cfg = Path(__file__).resolve().parents[2] / "pipeline" / "config" / "room.yaml"
+    cfg_text = Path(quick_floor(room_cfg, tmp_path)).read_text()
+    cfg_text += "\nnormalize:\n  bounds_mode: measured_box\n  bounds_pad_m: 0.15\n"
+    box_cfg = tmp_path / "box_config.yaml"
+    box_cfg.write_text(cfg_text)
+
+    tr = run_s06_normalize(run, run / "capture.json", config_path=box_cfg)
+    met = tr["metrics"]
+    assert met["bounds_mode"] == "measured_box"
+    assert tr["scale_method"] == "room_dims_median"
+    assert abs(tr["scale"]) == pytest.approx(TRUE_SCALE, rel=0.02)
+
+    # Box lands on the room: spans are length + 2*pad - 2*agent_radius
+    b = tr["bounds"]
+    spans = sorted([b["maxX"] - b["minX"], b["maxZ"] - b["minZ"]])
+    assert spans[0] == pytest.approx(4.0 + 2 * 0.15 - 0.50, abs=0.1)
+    assert spans[1] == pytest.approx(6.0 + 2 * 0.15 - 0.50, abs=0.1)
+    assert met["room_box_min"] is not None
+    assert met["room_box_max"] is not None
+    assert met["room_box_max"][1] == pytest.approx(2.8 + 0.3, abs=0.05)
+

@@ -254,6 +254,31 @@ def run_s06_normalize(
                     walls_xz = None
     world_cams = nz.apply(m, centers)
 
+    bounds_mode = str(n_cfg.get("bounds_mode", "walls"))
+    if bounds_mode == "measured_box":
+        if not dims:
+            fail("no room_dims_m in capture", "capture room_dims_m", "normalize.bounds_mode is measured_box but capture.json has no room_dims_m")
+        wcams = nz.apply(m, path_cams)
+        len_ax = 0 if np.var(wcams[:, 0]) >= np.var(wcams[:, 2]) else 2
+        wid_ax = 2 if len_ax == 0 else 0
+        pad = float(n_cfg.get("bounds_pad_m", 0.15))
+        c_len = 0.5 * (float(wcams[:, len_ax].min()) + float(wcams[:, len_ax].max()))
+        c_wid = float(np.median(wcams[:, wid_ax]))
+        half_len = float(dims["length"]) / 2.0 + pad
+        half_wid = float(dims["width"]) / 2.0 + pad
+        height_m = float(dims["height"])
+        if len_ax == 0:
+            room_box = {
+                "min": [round(c_len - half_len, 3), 0.0, round(c_wid - half_wid, 3)],
+                "max": [round(c_len + half_len, 3), round(height_m, 3), round(c_wid + half_wid, 3)],
+            }
+        else:
+            room_box = {
+                "min": [round(c_wid - half_wid, 3), 0.0, round(c_len - half_len, 3)],
+                "max": [round(c_wid + half_wid, 3), round(height_m, 3), round(c_len + half_len, 3)],
+            }
+        room_metrics["bounds_mode"] = "measured_box"
+
     floor_rms_m = floor["rms"] * scale
     world_xyz = nz.apply(m, xyz)
     keep, clean_stats = nz.cleanup_mask(
@@ -275,7 +300,13 @@ def run_s06_normalize(
     clean_path = r_dir / CLEAN_PLY_NAME
 
     kept_world = world_xyz[keep]
-    if walls_xz:
+    if bounds_mode == "measured_box" and room_box:
+        inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
+        bounds_xz = {
+            "minX": round(room_box["min"][0] + inset, 3), "maxX": round(room_box["max"][0] - inset, 3),
+            "minZ": round(room_box["min"][2] + inset, 3), "maxZ": round(room_box["max"][2] - inset, 3),
+        }
+    elif walls_xz:
         inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
         bounds_xz = {
             "minX": round(walls_xz[0][0] + inset, 3), "maxX": round(walls_xz[0][1] - inset, 3),
