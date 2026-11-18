@@ -3,11 +3,12 @@
   "scene_id": "scn_sharingrm2aa",
   "space_id": "spc_sharingrm2aa",
   "version": 1,
-  "created_at": "2026-11-18T05:24:37Z",
+  "created_at": "2026-11-18T05:55:42Z",
   "job_id": "job_sharingrm2aa",
   "assets": {
     "full": "ast_sharingrm2fl",
-    "lite": "ast_sharingrm2lt"
+    "lite": "ast_sharingrm2lt",
+    "grid": "ast_sharingrm2gd"
   },
   "asset_table": {
     "ast_sharingrm2fl": {
@@ -16,9 +17,9 @@
       "kind": "splat_full",
       "format": "spz",
       "uri": "full.spz",
-      "sha256": "90fea5f7c68154e21f2fcf8e43a8dc967f9ee7933fbf36f7d93b94cf59226c9d",
-      "bytes": 25249343,
-      "gaussians": 1110040
+      "sha256": "86fea9888d5a8b5f960a17dd2e458fdb934120ce9b7c24d65d04f3827109f01b",
+      "bytes": 24249978,
+      "gaussians": 1203860
     },
     "ast_sharingrm2lt": {
       "schema_version": 1,
@@ -26,9 +27,18 @@
       "kind": "splat_lite",
       "format": "spz",
       "uri": "lite.spz",
-      "sha256": "9733ef5752edc674a047c176c40404ff59b63a1a0314b15f5c712fc5665822e8",
-      "bytes": 6212081,
-      "gaussians": 277510
+      "sha256": "7f4949eecde8c97a9348ef3eb0c1e956a8cbc3bae29b74abd82996a1ab970076",
+      "bytes": 5920092,
+      "gaussians": 301330
+    },
+    "ast_sharingrm2gd": {
+      "schema_version": 1,
+      "asset_id": "ast_sharingrm2gd",
+      "kind": "grid",
+      "format": "json",
+      "uri": "grid.json",
+      "sha256": "dff9c267ace5b1272485bd64c34ca36fc715bf227e1baeffdab0420136d5c1b3",
+      "bytes": 21914
     }
   },
   "transform": {
@@ -58,15 +68,15 @@
     }
   },
   "start_pose": {
-    "x": -0.148,
-    "z": 0.968,
+    "x": -0.202,
+    "z": 0.893,
     "yaw_deg": 0.0
   },
   "eye_height_m": 1.5,
   "bounds": {
-    "minX": -4.227,
-    "maxX": 4.192,
-    "minZ": 0.968,
-    "maxZ": 1.717
+    "minX": -4.327,
+    "maxX": 4.292,
+    "minZ": 0.868,
+    "maxZ": 1.817
   }
 }

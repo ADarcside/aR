@@ -1,0 +1,260 @@
+{
+  "schema_version": 1,
+  "world_from_splat": [
+    -0.48899775266192014,
+    -0.12800274964911854,
+    0.5640153982895595,
+    0.0,
+    0.5341860114625636,
+    0.18314088514188875,
+    0.5046995114729527,
+    0.0,
+    -0.2216830588547153,
+    0.7236653838657645,
+    -0.0279626383788486,
+    0.0,
+    -0.015127297150648884,
+    1.6208348070994978,
+    -0.03485978611766608,
+    1.0
+  ],
+  "scale": 0.7573749900372164,
+  "method": "floor_ransac+tape_pair",
+  "scale_method": "room_dims_median",
+  "residuals": {
+    "floor_rms_m": 0.014,
+    "scale_check_error_pct": null
+  },
+  "start_pose_hint": {
+    "x": -0.202,
+    "z": 0.893
+  },
+  "bounds": {
+    "minX": -4.327,
+    "maxX": 4.292,
+    "minZ": 0.868,
+    "maxZ": 1.817
+  },
+  "metrics": {
+    "input_ply": "runs/room2_v1/splat.ply",
+    "clean_ply": "runs/room2_v1/clean.ply",
+    "scale": 0.7573749900372164,
+    "scale_method": "room_dims_median",
+    "approximate_scale": false,
+    "floor_rms_m": 0.014,
+    "floor_inliers": 97639,
+    "floor_band_points": 137904,
+    "scale_check_error_pct": null,
+    "origin": "median camera position on floor",
+    "colmap_frame": "dataparser",
+    "colmap_to_splat_mismatch": {
+      "dataparser+flip": 0.04506,
+      "dataparser": 0.00139,
+      "colmap_raw": 0.03182
+    },
+    "camera_height_median_m": 1.502,
+    "gaussians_in": 1110040,
+    "removed_low_opacity": 102616,
+    "removed_scale_outlier": 1291,
+    "removed_outside_box": 482666,
+    "kept": 974919,
+    "room_box_min": [
+      -5.277,
+      -0.1,
+      -0.082
+    ],
+    "room_box_max": [
+      5.242,
+      3.84,
+      2.767
+    ],
+    "cleanup_applied": false,
+    "floor_layer": "camera_path",
+    "floor_shift_camera_heights": 0.442,
+    "wall_yaw_deg": 4.0,
+    "length_axis": "x",
+    "room_scale_estimates": {
+      "length": 0.5939,
+      "width": 1.6041,
+      "ceiling": 1.1128
+    },
+    "room_dims_check_pct": {
+      "length": 46.63,
+      "width": 44.15,
+      "ceiling": 0.0
+    },
+    "room_dims_warning": "ceiling/length/width disagree beyond room_dims_warn_pct; scale is their median",
+    "bounds_xz": {
+      "minX": -4.327,
+      "maxX": 4.292,
+      "minZ": 0.868,
+      "maxZ": 1.817
+    },
+    "grid_free_m2": 1.27,
+    "grid_obstacle_m2": 4.17,
+    "grid_start_free": false,
+    "grid_start_xz": [
+      -0.202,
+      0.893
+    ],
+    "grid_path_free_pct": 12.8,
+    "grid_layers": 28,
+    "grid_layer_occupied_pct": [
+      15.1,
+      15.1,
+      26.9,
+      10.1,
+      6.5,
+      4.7,
+      4.1,
+      2.5,
+      2.1,
+      2.2,
+      1.3,
+      1.1,
+      1.6,
+      2.4,
+      2.7,
+      2.5,
+      5.5,
+      7.4,
+      6.7,
+      5.8,
+      3.8,
+      3.2,
+      10.3,
+      5.8,
+      4.2,
+      3.6,
+      4.3,
+      8.2
+    ],
+    "grid_written": true,
+    "floaters": {
+      "enabled": true,
+      "gaussians_in": 1110040,
+      "room_height_m": 3.04,
+      "room_height_source": "given",
+      "floor_spots": 7,
+      "eye_positions": 21,
+      "views": 126,
+      "render_px": 256,
+      "rules": {
+        "outside": {
+          "stage": "A",
+          "candidates": 640455,
+          "new_candidates": 640455,
+          "put_back": 640455,
+          "removed": 0,
+          "put_back_after_verify": 576280
+        },
+        "oversize": {
+          "stage": "A",
+          "candidates": 5263,
+          "new_candidates": 0,
+          "put_back": 0,
+          "removed": 0
+        },
+        "faint": {
+          "stage": "A2",
+          "candidates": 102616,
+          "new_candidates": 33637,
+          "put_back": 4,
+          "removed": 33633
+        },
+        "walk_fog": {
+          "stage": "B",
+          "candidates": 57,
+          "new_candidates": 57,
+          "put_back": 38,
+          "removed": 19
+        },
+        "free_air": {
+          "stage": "B",
+          "candidates": 2238,
+          "new_candidates": 1856,
+          "put_back": 1856,
+          "removed": 0,
+          "put_back_after_verify": 1452
+        }
+      },
+      "stage_A_s": 72.1,
+      "stage_A_refined": 330907,
+      "stage_A2_s": 18.1,
+      "stage_A2_refined": 0,
+      "stage_B_s": 26.1,
+      "stage_B_refined": 95,
+      "verify_s": 10.3,
+      "verify_first": {
+        "views": 126,
+        "hole_pct_max": 0.1282,
+        "hole_pct_mean": 0.01119,
+        "changed_pct_max": 2.113,
+        "changed_pct_mean": 0.6427,
+        "color_diff_mean": 0.00333,
+        "views_failing": [
+          9,
+          15,
+          16,
+          34,
+          52,
+          70,
+          88,
+          106,
+          123,
+          124
+        ],
+        "passed": false
+      },
+      "verify": {
+        "views": 126,
+        "hole_pct_max": 0.0,
+        "hole_pct_mean": 0.0,
+        "changed_pct_max": 0.005,
+        "changed_pct_mean": 0.0,
+        "color_diff_mean": 7e-05,
+        "views_failing": [],
+        "passed": true
+      },
+      "verify_retried_rules": [
+        "outside",
+        "free_air"
+      ],
+      "status": "PASS",
+      "kept": 1076388,
+      "removed": 33652,
+      "removed_pct": 3.03,
+      "total_s": 198.4,
+      "grid_free_cells_differing": 0,
+      "grid_layer_cells_differing": 15
+    },
+    "floor_paint": {
+      "sheet": 228941,
+      "painted_pct": 68.2,
+      "skin_removed": 30956,
+      "camera_frame": "dataparser"
+    },
+    "floor": {
+      "enabled": true,
+      "gaussians_in": 1076388,
+      "backing": 112000,
+      "backing_m2": 11.2,
+      "candidates": 70649,
+      "views": 126,
+      "put_back": 136,
+      "removed": 70513,
+      "verify": {
+        "views": 126,
+        "hole_pct_max": 0.0,
+        "hole_pct_mean": 0.0,
+        "changed_pct_max": 17.172,
+        "changed_pct_mean": 1.3908,
+        "color_diff_mean": 0.0036,
+        "views_failing": [],
+        "passed": true
+      },
+      "total_s": 65.1,
+      "status": "PASS"
+    }
+  }
+}
