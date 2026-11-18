@@ -35,7 +35,10 @@ normalize:
   min_opacity: 0.05
   scale_outlier_multiple: 6.0
   scale_outlier_min_m: 1.0     # only drop a big Gaussian if it is also over this size: plain floors/ceilings use large ones
-  room_dims_warn_pct: 5.0      # warn when wall-to-wall distance disagrees with capture room_dims_m
+  room_dims_warn_pct: 5.0      # limit for length/width/ceiling scale estimates disagreeing with their median
+  room_dims_gate: fail         # fail (stop the run) or warn; room 2 disagreed by 46% and passed on a warning
+  path_gate: fail              # fail or warn: the walked camera path must fit inside the taped room
+  path_span_tol_pct: 5.0       # allowed overshoot of the path span over the taped length/width
   room_box_pad_m: 0.3
 
 compress:

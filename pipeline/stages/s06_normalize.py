@@ -7,7 +7,9 @@ SPEC Section 6 (S6):
 - With a measured room size the walls are found, yaw is snapped to them, and cleanup + viewer bounds
   stop at the walls
 - Cleanup removes Gaussians only (opacity, scale outliers, outside room box + pad); never rotates the PLY
-- Gate G6: floor RMS <= max_floor_rms_m and scale check error <= max_scale_error_pct
+- Gate G6: floor RMS <= max_floor_rms_m and scale check error <= max_scale_error_pct; with a taped room
+  size, the size estimates agree within room_dims_warn_pct (room_dims_gate) and the walked camera
+  path fits inside the room (path_gate)
 Inputs found in the run dir: newest exported PLY, colmap/sparse/0/*.txt,
 Nerfstudio dataparser_transforms.json, optional marks_2d.json.
 """
@@ -254,6 +256,41 @@ def run_s06_normalize(
                     walls_xz = None
     world_cams = nz.apply(m, centers)
 
+    # Shape checks. A smooth stretch along one axis in the COLMAP poses keeps reprojection low,
+    # so S03 cannot see it (room 2, 17 Nov: 1.8x along the length, width and height correct).
+    # Both checks need the taped room size; "warn" lets a venue continue on purpose.
+    shape_errors: List[str] = []
+    shape_metrics: Dict[str, Any] = {}
+    dims_gate = str(n_cfg.get("room_dims_gate", "fail")).lower()
+    dims_limit = float(n_cfg.get("room_dims_warn_pct", 5.0))
+    dims_pct = room_metrics.get("room_dims_check_pct")
+    if dims_pct and max(dims_pct.values()) > dims_limit:
+        msg = (f"Room sizes disagree: {', '.join(f'{k} {v:.1f}%' for k, v in dims_pct.items())} "
+               f"from their median (limit {dims_limit}%); the model is stretched or the walls are wrong")
+        shape_metrics["room_dims_gate"] = dims_gate
+        if dims_gate == "fail":
+            shape_errors.append(msg)
+        else:
+            print(f"[s06_normalize WARNING] {msg}; room_dims_gate is 'warn', continuing.")
+    dims_all = capture.get("room_dims_m") or {}
+    if all(k in dims_all for k in ("length", "width")) and len(path_cams) >= 10:
+        path_gate = str(n_cfg.get("path_gate", "fail")).lower()
+        span = nz.path_span_check(nz.apply(m, path_cams)[:, [0, 2]], dims_all, float(n_cfg.get("path_span_tol_pct", 5.0)))
+        shape_metrics.update(span)
+        shape_metrics["path_gate"] = path_gate
+        if span["path_span_over"]:
+            msg = (f"Camera path spans {span['path_span_m']['long']} x {span['path_span_m']['short']} m, more than the "
+                   f"taped room allows ({span['path_span_limit_m']['long']} x {span['path_span_limit_m']['short']} m); "
+                   f"the poses are stretched or the scale is wrong")
+            if path_gate == "fail":
+                shape_errors.append(msg)
+            else:
+                print(f"[s06_normalize WARNING] {msg}; path_gate is 'warn', continuing.")
+    if pairs and not scale_pair:
+        shape_metrics["tape_check"] = "not run: no marks_2d.json (python -m pipeline.tools.marks)"
+    elif scale_pair:
+        shape_metrics["tape_check"] = "scale pair used" + (", check pair measured" if check_pair else ", no check pair")
+
     floor_rms_m = floor["rms"] * scale
     world_xyz = nz.apply(m, xyz)
     keep, clean_stats = nz.cleanup_mask(
@@ -397,6 +434,7 @@ def run_s06_normalize(
         **clean_stats,
         **floor_metrics,
         **room_metrics,
+        **shape_metrics,
         "bounds_xz": bounds_xz,
         **grid_metrics,
         **floater_metrics,
@@ -438,7 +476,9 @@ def run_s06_normalize(
         errors.append(f"Floor RMS {floor_rms_m:.4f} m > {max_rms} m")
     if scale_check_error_pct is not None and scale_check_error_pct > max_scale_err:
         errors.append(f"Scale check error {scale_check_error_pct:.2f}% > {max_scale_err}%")
-    threshold = {"max_floor_rms_m": max_rms, "max_scale_error_pct": max_scale_err}
+    errors.extend(shape_errors)
+    threshold = {"max_floor_rms_m": max_rms, "max_scale_error_pct": max_scale_err,
+                 "room_dims_max_pct": dims_limit, "path_span_tol_pct": float(n_cfg.get("path_span_tol_pct", 5.0))}
     if errors:
         fail(metrics, threshold, "; ".join(errors), metrics)
 

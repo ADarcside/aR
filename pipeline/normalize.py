@@ -406,3 +406,29 @@ def outer_walls(v: np.ndarray, bin_size: float, min_fraction: float = 0.25) -> T
     if len(peaks) < 2:
         return float(lo), float(hi)
     return float(centres[peaks[0]]), float(centres[peaks[-1]])
+
+
+# ---------------------------------------------------------------- shape checks
+
+def path_span_check(path_xz: np.ndarray, dims: Dict[str, Any], tol_pct: float = 5.0) -> Dict[str, Any]:
+    """
+    The walked camera path must fit inside the taped room. COLMAP can stretch a reconstruction
+    along one axis (forward/back walking in a narrow room) while reprojection stays low; the path
+    then spans more than the room (room 2: 8.4 m of path in a 4.76 m room).
+    Spans are measured along the path's own principal axes (2nd to 98th percentile), so no wall
+    detection is needed, and compared with the longer and shorter taped room sides.
+    """
+    xz = np.asarray(path_xz, dtype=np.float64)
+    centred = xz - xz.mean(axis=0)
+    _, _, vt = np.linalg.svd(centred, full_matrices=False)
+    proj = centred @ vt.T
+    spans = np.percentile(proj, 98, axis=0) - np.percentile(proj, 2, axis=0)
+    long_side = max(float(dims["length"]), float(dims["width"]))
+    short_side = min(float(dims["length"]), float(dims["width"]))
+    limits = (long_side * (1 + tol_pct / 100.0), short_side * (1 + tol_pct / 100.0))
+    over = [k for k, s, lim in (("long", spans[0], limits[0]), ("short", spans[1], limits[1])) if s > lim]
+    return {
+        "path_span_m": {"long": round(float(spans[0]), 3), "short": round(float(spans[1]), 3)},
+        "path_span_limit_m": {"long": round(limits[0], 3), "short": round(limits[1], 3)},
+        "path_span_over": over,
+    }
