@@ -1,0 +1,86 @@
+
+>>> Running Stage S01: Video & Metadata Validation (Gate G1)...
+[s01_validate] Gate G1 PASSED: duration=1902.01s (>= 90.0s), height=2160px (>= 1080px)
+
+>>> Running Stage S02: Frame Extraction & Filtering (Gate G2)...
+[s02_frames] Gate G2 PASSED: 1400 frames kept (bounds [150, 1400], target (1200, 1400))
+
+>>> Running Stage S03: COLMAP Camera Poses & SfM Quality (Gate G3)...
+[s03_poses] Running feature_extractor: colmap feature_extractor --database_path /home/aditya/aR/runs/room2_v1/colmap.db --image_path /home/aditya/aR/runs/room2_v1/frames --ImageReader.camera_model SIMPLE_RADIAL --ImageReader.single_camera 1
+[s03_poses] Running matcher: colmap exhaustive_matcher --database_path /home/aditya/aR/runs/room2_v1/colmap.db
+[s03_poses] Running mapper: colmap global_mapper --database_path /home/aditya/aR/runs/room2_v1/colmap.db --image_path /home/aditya/aR/runs/room2_v1/frames --output_path /home/aditya/aR/runs/room2_v1/colmap/sparse
+[s03_poses] Running model_converter: colmap model_converter --input_path /home/aditya/aR/runs/room2_v1/colmap/sparse/0 --output_path /home/aditya/aR/runs/room2_v1/colmap/sparse/0 --output_type TXT
+
+[GATE FAILURE] Gate G3 in s03_poses: Registered ratio (93.21%) is below threshold (95.00%)
+  Measured:  {'total_input_images': 1400, 'registered_images': 1305, 'registered_ratio': 0.9321, 'num_components': 1, 'largest_component_images': 1305, 'largest_component_ratio': 0.9321, 'discarded_frames': 95, 'num_3d_points': 187143, 'mean_reproj_px': 0.821, 'mean_track_length': 7.69}
+  Threshold: {'min_registered_ratio': 0.95, 'max_reproj_px': 1.0, 'min_largest_component_ratio': 0.8}
+
+==============================================================================
+                    NAMMA SPACE PIPELINE EXECUTION SUMMARY
+==============================================================================
+ Run Directory: runs/room2_v1
+ Git Commit:    74fe5527489e
+ Overall:       FAILED (GATE G3) (Total time: 7895.78s)
+------------------------------------------------------------------------------
+ STAGE          | GATE | STATUS    | TIME     | KEY METRIC / SUMMARY          
+------------------------------------------------------------------------------
+ s01_validate   | G1   | PASSED    | 24.50s   | dur=1902.0s, h=2160px         
+ s02_frames     | G2   | PASSED    | 3498.56s | kept=1400/3804 frames         
+ s03_poses      | G3   | FAILED    | 4370.72s | comp=1, kept=93.2%, err=0.821px
+ s04_train      | G4   | PENDING   | -        | Not reached                   
+ s05_export     | G5   | PENDING   | -        | Not reached                   
+ s06_normalize  | G6   | PENDING   | -        | Not reached                   
+ s07_compress   | G7   | PENDING   | -        | Not reached                   
+ s08_manifest   | G8   | PENDING   | -        | Not reached                   
+==============================================================================
+
+
+>>> Running Stage S03: COLMAP Camera Poses & SfM Quality (Gate G3)...
+[s03_poses] colmap.reuse_existing: keeping the model in runs/room2_v1/colmap/sparse, skipping COLMAP
+[s03_poses] Gate G3 PASSED: kept component '0' with 1305/1400 (93.2%) frames, discarded=95, reproj=0.821px
+
+>>> Running Stage S04: Gaussian Splat Training & Coordinate Check (Gate G4)...
+[s04_train] Running ns-train: ns-train splatfacto --output-dir /home/aditya/aR/runs/room2_v1 --experiment-name splatfacto_run --max-num-iterations 30000 --vis tensorboard --viewer.quit-on-train-completion True colmap --data /home/aditya/aR/runs/room2_v1 --images-path frames --colmap-path colmap/sparse/0 --downscale-factor 1 --orientation-method none --center-method none --auto-scale-poses False --eval-mode interval --eval-interval 8
+[s04_train] Running ns-eval: ns-eval --load-config /home/aditya/aR/runs/room2_v1/splatfacto_run/splatfacto/2026-11-18_092624/config.yml --output-path /home/aditya/aR/runs/room2_v1/metrics.json
+[s04_train WARNING] Measured PSNR (22.45 dB) is below threshold (24.00 dB), but train.psnr_gate is 'warn'. Continuing.
+[s04_train] Gate G4 PASSED: PSNR=22.45 dB (target 24.0 dB) [WARNING: PSNR below target], coord error=0.0000 m (< 0.01 m)
+
+>>> Running Stage S05: Splat Export & PLY Validation (Gate G5)...
+[s05_export] Running ns-export: ns-export gaussian-splat --load-config /home/aditya/aR/runs/room2_v1/splatfacto_run/splatfacto/2026-11-18_092624/config.yml --output-dir /home/aditya/aR/runs/room2_v1
+[s05_export] Gate G5 PASSED: 1110040 Gaussians exported, 62 float32 properties verified (262.54 MB)
+
+>>> Running Stage S06: Floor Alignment, Scale & Cleanup (Gate G6)...
+[s06_normalize] floor RMS 1.40 cm, scale 0.7574 (room_dims_median), kept 1110040/1110040 Gaussians -> runs/room2_v1/clean.ply
+
+>>> Running Stage S07: SPZ Compression Full & Lite (Gate G7)...
+[s07_compress] Reading runs/room2_v1/clean.ply...
+[s07_compress] Total Gaussians in clean.ply: 1,110,040
+[s07_compress] Converting full scene to SPZ v3 via splat-transform 3.10.1...
+[s07_compress] Wrote full.spz: 25,249,343 bytes (24.08 MB)
+[s07_compress] Selecting top 25% Gaussians by opacity * volume...
+[s07_compress] Converting lite subset (277,510 Gaussians) to SPZ v3...
+[s07_compress] Wrote lite.spz: 6,212,081 bytes (5.92 MB)
+[s07_compress] Gate G7 PASSED: full=24.08 MB (1,110,040 gs), lite=5.92 MB (277,510 gs)
+
+>>> Running Stage S08: Scene Manifest Generation & Validation (Gate G8)...
+[s08_manifest] Gate G8 PASSED: wrote runs/room2_v1/publish/scn_sharingrm2aa/manifest.json (1681 bytes)
+
+==============================================================================
+                    NAMMA SPACE PIPELINE EXECUTION SUMMARY
+==============================================================================
+ Run Directory: runs/room2_v1
+ Git Commit:    dfa709b7b2c0
+ Overall:       PASSED (Total time: 5335.86s)
+------------------------------------------------------------------------------
+ STAGE          | GATE | STATUS    | TIME     | KEY METRIC / SUMMARY          
+------------------------------------------------------------------------------
+ s01_validate   | G1   | PASSED    | 24.50s   | dur=1902.0s, h=2160px         
+ s02_frames     | G2   | PASSED    | 3498.56s | kept=1400/3804 frames         
+ s03_poses      | G3   | PASSED    | 21.42s   | comp=1, kept=93.2%, err=0.821px
+ s04_train      | G4   | PASSED    | 5022.98s | PSNR=22.4 dB, coord=0.0000m   
+ s05_export     | G5   | PASSED    | 190.16s  | gaussians=1,110,040, size=262.54MB
+ s06_normalize  | G6   | PASSED    | 56.81s   | floor=1.4cm, scale=0.757      
+ s07_compress   | G7   | PASSED    | 38.77s   | full=24.1MB (1,110,040), lite=5.9MB
+ s08_manifest   | G8   | PASSED    | 3.50s    | scene=scn_sharingrm2aa, manifest=1681B
+==============================================================================
+

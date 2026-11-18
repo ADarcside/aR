@@ -1,0 +1,17 @@
+{
+  "experiment_name": "splatfacto_run",
+  "method_name": "splatfacto",
+  "checkpoint": "/home/aditya/aR/runs/room2_v1/splatfacto_run/splatfacto/2026-11-18_092624/nerfstudio_models/step-000029999.ckpt",
+  "results": {
+    "psnr": 22.44692611694336,
+    "psnr_std": 5.849886417388916,
+    "ssim": 0.8809931874275208,
+    "ssim_std": 0.08907262235879898,
+    "lpips": 0.31485533714294434,
+    "lpips_std": 0.16936545073986053,
+    "num_rays_per_sec": 46916384.0,
+    "num_rays_per_sec_std": 4299106.5,
+    "fps": 22.658342361450195,
+    "fps_std": 2.0762603282928467
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "capture_id": "cap_sharingrm2aa",
+  "space_id": "spc_sharingrm2aa",
+  "space_name": "Hostel single-bed sharing room",
+  "device_model": "iPhone 16e",
+  "os_version": "iOS 26.5",
+  "resolution": {
+    "w": 3840,
+    "h": 2160
+  },
+  "fps": 30.0,
+  "captured_at": "2026-11-17T07:41:49Z",
+  "operator": "Team Namma Space",
+  "sop_version": "v1.3.0",
+  "lighting": "All room lights on",
+  "scale_pairs": [
+    {
+      "a": "A",
+      "b": "B",
+      "distance_m": 2.0,
+      "role": "scale"
+    },
+    {
+      "a": "door_bottom",
+      "b": "door_top",
+      "distance_m": 2.0,
+      "role": "check"
+    }
+  ],
+  "room_dims_m": {
+    "width": 1.80,
+    "length": 4.76,
+    "height": 3.04
+  },
+  "consent": {
+    "granted": true,
+    "reference": "sharing-room-consent-2026-11-17"
+  },
+  "notes": "Sharing room capture 17 Nov, length 4.76 m, height 3.04 m, width 1.80 m, door 2.00 x 0.88 m; iPhone 16e (iOS 26.5), 4K 30fps"
+}
