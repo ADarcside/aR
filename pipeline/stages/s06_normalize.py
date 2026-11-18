@@ -173,6 +173,7 @@ def run_s06_normalize(
     check_pair = next((p for p in pairs if p.get("role") == "check" and p["a"] in marks_world and p["b"] in marks_world), None)
 
     scale_check_error_pct: Optional[float] = None
+    scale_ov = scale_override or n_cfg.get("scale_override")
     if scale_pair:
         dist = np.linalg.norm(marks_world[scale_pair["a"]] - marks_world[scale_pair["b"]])
         scale = float(scale_pair["distance_m"]) / dist
@@ -180,8 +181,8 @@ def run_s06_normalize(
         if check_pair:
             measured = scale * np.linalg.norm(marks_world[check_pair["a"]] - marks_world[check_pair["b"]])
             scale_check_error_pct = float(abs(measured - check_pair["distance_m"]) / check_pair["distance_m"] * 100)
-    elif scale_override:
-        scale, scale_method = float(scale_override), "manual_override"
+    elif scale_ov:
+        scale, scale_method = float(scale_ov), "manual_override"
     else:
         if require_tape:
             fail("no tape marks", "marks_2d.json with the scale pair", "normalize.require_tape is set but no tape marks were given")
@@ -255,7 +256,14 @@ def run_s06_normalize(
     world_cams = nz.apply(m, centers)
 
     bounds_mode = str(n_cfg.get("bounds_mode", "walls"))
-    if bounds_mode == "measured_box":
+    if "room_box" in n_cfg:
+        rb = n_cfg["room_box"]
+        room_box = {
+            "min": [float(v) for v in rb["min"]],
+            "max": [float(v) for v in rb["max"]],
+        }
+        room_metrics["bounds_mode"] = "config_box"
+    elif bounds_mode == "measured_box":
         if not dims:
             fail("no room_dims_m in capture", "capture room_dims_m", "normalize.bounds_mode is measured_box but capture.json has no room_dims_m")
         wcams = nz.apply(m, path_cams)
@@ -300,7 +308,7 @@ def run_s06_normalize(
     clean_path = r_dir / CLEAN_PLY_NAME
 
     kept_world = world_xyz[keep]
-    if bounds_mode == "measured_box" and room_box:
+    if (bounds_mode in ("measured_box", "door_anchored") or "room_box" in n_cfg) and room_box:
         inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
         bounds_xz = {
             "minX": round(room_box["min"][0] + inset, 3), "maxX": round(room_box["max"][0] - inset, 3),

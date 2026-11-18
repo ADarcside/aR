@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -118,6 +119,10 @@ def convert_ply_to_spz(
     Always specifies --spz-version 3 per Decision 004.
     """
     spz_path.parent.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    node20_bin = Path("/home/aditya/.local/share/mamba/envs/node20/bin")
+    if node20_bin.is_dir():
+        env["PATH"] = f"{node20_bin}:{env.get('PATH', '')}"
     cmd = [
         "npx",
         "-y",
@@ -128,7 +133,7 @@ def convert_ply_to_spz(
         "--spz-version",
         str(spz_version),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, env=env)
     if res.returncode != 0:
         raise RuntimeError(
             f"splat-transform failed with exit code {res.returncode}:\n"
