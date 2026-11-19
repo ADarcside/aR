@@ -18,8 +18,8 @@ CFG = {"paint_step_m": 0.05, "paint_sigma_m": 0.035, "render_div": 2, "workers":
        "skin_thick_m": 0.05}
 
 
-def cameras(tmp_path, scene, tag):
-    green = fl.Scene(scene.w, scene.op, scene.sc, scene.cov, np.where((tag == "floor")[:, None], [0.1, 0.8, 0.2], scene.col))
+def cameras(tmp_path, scene, tag, colour=(0.1, 0.8, 0.2)):
+    green = fl.Scene(scene.w, scene.op, scene.sc, scene.cov, np.where((tag == "floor")[:, None], list(colour), scene.col))
     cams = {"w": W, "h": H, "f": F, "cx": W / 2, "cy": H / 2, "k1": 0.0, "cams": {}, "frame": "synthetic"}
     fov = 2 * math.degrees(math.atan((H / 2) / F))
     k = 0
@@ -70,3 +70,44 @@ def test_project_matches_renderer_convention():
     u, v, ok = fp.project(cams, "a", np.array([[0.0, 0.0, 1.0], [0.0, 1.0, -1.0]]))
     assert ok.tolist() == [True, False]
     assert u[0] == pytest.approx(W / 2) and v[0] == pytest.approx(H / 2)
+
+
+DARK = (0.05, 0.07, 0.15)  # dark blue-black tiles (Room 3): the sheet must follow the photos, not any fixed colour
+
+
+@pytest.fixture(scope="module")
+def dark_frames(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("dark")
+    scene, tag = room()
+    tag = np.asarray(tag)
+    return scene, tag, tmp, cameras(tmp, scene, tag, DARK)
+
+
+def test_dark_floor_takes_its_own_colour(dark_frames):
+    scene, tag, tmp, cams = dark_frames
+    keep, p, col, stats = fp.floor_paint(scene, np.ones(len(scene.w), bool), make_grid(scene), cams, tmp,
+                                         np.zeros((0, 3)), np.zeros((0, 3)), CFG, log=lambda *a: None)
+    assert stats["status"] == "painted"
+    assert np.abs(np.median(col, axis=0) - DARK).max() < 0.06
+
+
+def test_clean_floor_left_alone(dark_frames):
+    """Splat floor already the photo colour -> nothing repainted, nothing removed."""
+    scene, tag, tmp, cams = dark_frames
+    grid = make_grid(scene)
+    sp, _ = fp.sheet_points(grid, fp.merged_config(CFG))
+    keep = np.ones(len(scene.w), bool)
+    k2, p, col, stats = fp.floor_paint(scene, keep, grid, cams, tmp, sp, np.tile(DARK, (len(sp), 1)), CFG,
+                                       log=lambda *a: None)
+    assert stats["status"] == "skipped_clean", stats
+    assert len(p) == 0 and k2.all()
+
+
+def test_dirty_floor_still_painted(dark_frames):
+    """Splat floor a different colour from the photos -> repainted (the K-720 case)."""
+    scene, tag, tmp, cams = dark_frames
+    grid = make_grid(scene)
+    sp, _ = fp.sheet_points(grid, fp.merged_config(CFG))
+    k2, p, col, stats = fp.floor_paint(scene, np.ones(len(scene.w), bool), grid, cams, tmp, sp,
+                                       np.tile([0.45, 0.4, 0.35], (len(sp), 1)), CFG, log=lambda *a: None)
+    assert stats["status"] == "painted" and stats["check"]["clean"] is False and len(p)

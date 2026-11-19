@@ -324,6 +324,25 @@ def viewpoints(grid: Dict[str, Any], step_m: float = 0.6, heights: Sequence[floa
     return [((x, hh, z), (x + f[0], hh + f[1], z + f[2])) for x, z in pts for hh in heights for f in FACES]
 
 
+def room_heights(heights: Sequence[float], room_height_m: Optional[float], ceiling_gap_m: float = 0.2,
+                 tall_room_m: float = 3.2) -> Tuple[float, ...]:
+    """Viewpoint heights for this room. Heights within ceiling_gap_m of the ceiling come down below it (a low room);
+    a room taller than tall_room_m gets one more view at 85% of its height (a hall). A room between the two keeps
+    the configured heights exactly, so K-720 (2.6 m) and similar rooms see the same views as before."""
+    hs = [float(h) for h in heights]
+    if room_height_m is None or not np.isfinite(room_height_m) or room_height_m <= 0:
+        return tuple(hs)
+    top = room_height_m - ceiling_gap_m
+    hs = [min(h, top) if h > top else h for h in hs]
+    if room_height_m > tall_room_m:
+        hs.append(round(0.85 * room_height_m, 2))
+    out: List[float] = []
+    for h in hs:
+        if h > 0.1 and all(abs(h - o) > 0.05 for o in out):
+            out.append(round(h, 3))
+    return tuple(out)
+
+
 def room_box(grid: Dict[str, Any], room_height_m: float) -> Tuple[np.ndarray, np.ndarray]:
     c = float(grid["cell_m"]); ox, oz = grid["origin"]
     lo = np.array([ox, 0.0, oz])
@@ -533,6 +552,7 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
         h_src = "99th percentile of opaque Gaussians"
     else:
         h_src = "given"
+    cfg = {**cfg, "heights_m": list(room_heights(cfg["heights_m"], room_height_m))}
     views = viewpoints(grid, float(cfg["view_step_m"]), tuple(cfg["heights_m"]))
     px = int(cfg["render_px"])
     put_back = float(cfg["put_back_px"])
