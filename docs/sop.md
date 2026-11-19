@@ -1,4 +1,4 @@
-# Capture SOP (v1.6)
+# Capture SOP (v1.7)
 
 This is how one person with one phone captures an indoor space so the pipeline can turn it into a walkable 3D scene. It is written to be repeated on an unseen venue under time pressure, so every step is short and has a reason.
 
@@ -26,6 +26,8 @@ Version history is at the bottom.
    - C to D exactly **1.000 m** apart, roughly at right angles to A–B.
 
    Label the crosses A, B, C, D with a marker and take one photo of the tape measure along each pair. The pipeline currently takes scale from the room measurements (step 4.3), and the tape pairs are the fallback and a cross-check.
+
+   **Best: put a printed ArUco marker on each cross** (`python -m pipeline.tools.marks sheet --out marker_sheet`, print one per A4 page at 100%, marker centre on the cross, flat and still). After S03, `python -m pipeline.tools.marks aruco --run-dir runs/<run>` finds them in the frames and writes `marks_2d.json` with no clicking. With plain crosses, read each cross centre's pixel in 2+ frames in any image viewer and add it with `python -m pipeline.tools.marks add --run-dir runs/<run> --label A --frame frame_000123.jpg --u 812 --v 640`. Then `python -m pipeline.tools.marks check --run-dir runs/<run> --capture capture.json` measures both pairs in the model, and S06 uses them. Because A–B runs along the room and C–D across it, a model stretched along one axis shows up as a C–D error (room 2 was 1.8x too long and nothing measured it).
 6. **Phone settings.**
    - Charge to 100 % (or carry a power bank), free at least 25 GB, turn on Do Not Disturb.
    - iPhone: Camera > Video, **4K, 30 fps**, 1x lens, no zoom. Action mode, Cinematic and Night mode off. Settings > Camera > Formats: "Most Compatible" is fine.
@@ -176,7 +178,7 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 | G3 | S03 camera poses (COLMAP) | 95 % or more of frames registered, mean reprojection error 1.0 px or less, one main model; **plus a human look at the sparse cloud** | reshoot the weak area; try `colmap.mapper: incremental` |
 | G4 | S04 training | PSNR 24 dB or more (warning only); **plus a human look at the renders** | retrain with more frames or iterations |
 | G5 | S05 export | valid splat PLY | re-export |
-| G6 | S06 normalize | floor flat to 3 cm or less, scale check within 2 %; **plus a human look at the top and side views and `navgrid.png`** | recheck room measurements, adjust crop |
+| G6 | S06 normalize | floor flat to 3 cm or less, scale check within 2 %, room length/width/ceiling agree within 5 %, the walked camera path fits inside the taped room; **plus a human look at the top and side views and `navgrid.png`** | recheck room measurements; if the sizes disagree or the path is too long the model is stretched: re-film with sideways passes and wide end-to-end shots (or set `room_dims_gate`/`path_gate: warn` in a config copy and say so) |
 | G7 | S07 compress | full SPZ under 100 MB, lite under 30 MB | lower the Gaussian count |
 | G8 | S08 manifest | manifest validates against the schema | fix the manifest writer |
 
@@ -229,6 +231,7 @@ The AR guide is a bonus on top of the 3D room. Skip this section if there is no 
 | v1.0.0 | 24 Oct 2026 | First SOP, from the Round 1 master guide |
 | v1.4.0 | 15 Nov 2026 | Film the floor and wall behind movable furniture; check furniture boxes in tag mode after publishing |
 | v1.6.0 | 16 Nov 2026 | Floor-plan sketch before leaving the room (section 4, step 5); note on several rooms and floors |
+| v1.7.0 | 18 Nov 2026 | Tape marks without the COLMAP GUI (printed ArUco markers or typed pixels, `pipeline.tools.marks`); G6 now stops on room sizes disagreeing over 5 % and on a camera path longer than the room (lessons from room 2) |
 | v1.5.0 | 15 Nov 2026 | New section 10: setting up the AR guide at a venue (marks, build, QR sheet, phone steps) |
 | v1.3.0 | 29 Oct 2026 | Floor passes aimed 1 m ahead (operator out of shot), trouble-spot pass (high corners, shiny vents, curtains), close windows, lessons from the room_v2 reshoot |
 | v1.2.0 | 27 Oct 2026 | Full 30 to 35 min plan for K-720 (4 passes per surface, 0.2 m/s); 12 to 15 min plan kept as the quick plan |

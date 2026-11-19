@@ -262,6 +262,8 @@ def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
     assert met["room_dims_check_pct"]["length"] < 2.0
     assert met["room_dims_check_pct"]["width"] < 2.0
     assert "room_dims_warning" not in met
+    # The walked path fits inside the taped room (path_gate)
+    assert met["path_span_over"] == []
 
     b = tr["bounds"]
     spans = sorted([b["maxX"] - b["minX"], b["maxZ"] - b["minZ"]])
