@@ -300,7 +300,7 @@ def run_s06_normalize(
         if grid_meta["grid_free_m2"] >= min_free:
             doc = {k: grid_meta[k] for k in ("cell_m", "origin", "width", "height", "agent_radius_m")}
             doc["free_bits_b64"] = navgrid.encode_free_bits(free)
-            layers_cfg = grid_cfg.get("layers", {})
+            layers_cfg = navgrid.layers_for_room(grid_cfg.get("layers", {}), room_box["max"][1] if room_box else None)
             if layers_cfg.get("enabled", True):
                 occ, layer_meta = navgrid.build_layers(world_xyz, opacity, grid_meta, bounds_xz, layers_cfg)
                 doc["layers"] = {k: layer_meta[k] for k in ("y0_m", "dy_m", "count")}
@@ -339,7 +339,8 @@ def run_s06_normalize(
             free1 = navgrid.decode_free_bits(nav_doc["free_bits_b64"], nav_doc["width"], nav_doc["height"])
             f_stats["grid_free_cells_differing"] = int((free1 != free2).sum()) if free2.shape == free1.shape else -1
             if nav_doc.get("layers"):
-                occ2, _ = navgrid.build_layers(world_xyz[keep], opacity[keep], meta2, bounds_xz, grid_cfg.get("layers", {}))
+                occ2, _ = navgrid.build_layers(world_xyz[keep], opacity[keep], meta2, bounds_xz,
+                                                 navgrid.layers_for_room(grid_cfg.get("layers", {}), room_box["max"][1] if room_box else None))
                 lay = nav_doc["layers"]
                 occ1 = fl.decode_bits(lay["occupied_bits_b64"], lay["count"] * nav_doc["width"] * nav_doc["height"]).reshape(occ2.shape)
                 f_stats["grid_layer_cells_differing"] = int((occ1 != occ2).sum())
@@ -363,6 +364,12 @@ def run_s06_normalize(
             f_keep, f_p, f_col, fp_stats = fp.floor_paint(scene, f_keep, nav_doc, cams, r_dir / "frames", f_p, f_col, fp_cfg)
             sheet_cfg = fp.sheet_config(fp.merged_config(fp_cfg))
             floater_metrics["floor_paint"] = fp_stats
+            if fp_stats.get("status") == "skipped_clean":
+                # The splat floor already matches the photos: no sheet and no below-floor removals either
+                # (removals without the sheet can open holes; floor.py step 1 alone adds dark smudges)
+                f_keep = np.ones(len(kept_idx), dtype=bool)
+                f_p, f_col = np.zeros((0, 3)), np.zeros((0, 3))
+                fb_stats = {**fb_stats, "status": "skipped_clean", "removed": 0}
         keep = np.zeros(len(data), dtype=bool)
         keep[kept_idx[f_keep]] = True
         floor_rows = fb.backing_rows(f_p, f_col, names, m, sheet_cfg) if len(f_p) else None

@@ -17,6 +17,10 @@ The splat floor is a soft average of many frames. The photos themselves show it 
      backing colour, matched in brightness.
   5. The thin floor skin (splats in floor_skin_m, thinner than skin_thick_m) is removed only where the photos
      painted the floor. Objects, legs and everything under the beds stay.
+  6. Already clean? Before anything is replaced, the splat floor (top-down, from pipeline/floor.py) is compared
+     with the photo colours over the floor the photos saw: fine detail kept (high-pass ratio) and colour gap.
+     When the splat floor already matches the photos, nothing is repainted and S06 drops the floor step.
+     Every number here comes from the room's own photos and splats; there are no per-room colours.
 
 Command for an already published scene (after pipeline.floor):
   python -m pipeline.floor_paint --scene-dir <published dir> --floor-work <pipeline.floor work dir>
@@ -57,6 +61,11 @@ DEFAULTS: Dict[str, Any] = {
     "floor_skin_m": [-0.03, 0.02],
     "skin_thick_m": 0.01,
     "workers": 0,
+    "skip_if_clean": True,       # leave the floor alone when the splat floor already matches the photos
+    "clean_detail_ratio": 0.9,   # splat floor keeps at least this share of the photos' fine detail (high-pass std)
+    "clean_colour_gap": 0.025,   # and its smoothed colour is within this of the photos (median, 0-1 scale)
+                                 # K-720 (needed the repaint): detail 0.69, gap 0.040 -> repainted, well clear of both
+    "detail_sigma_m": 0.02,      # fine detail = features smaller than about this
 }
 
 
@@ -244,15 +253,58 @@ def sheet_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
                              "backing_sigma_m": cfg["paint_sigma_m"]})
 
 
+def clean_check(col: np.ndarray, seen: np.ndarray, shape: Tuple[int, int], p: np.ndarray,
+                fallback_p: np.ndarray, fallback_col: np.ndarray, cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Compares the splat floor (top-down colours) with the photo colours where the photos saw the floor."""
+    gh, gw = shape
+    out: Dict[str, Any] = {"photo_floor_rgb": None, "splat_floor_rgb": None, "detail_ratio": None,
+                           "colour_gap": None, "clean": False}
+    if not seen.any() or not len(fallback_p):
+        return out
+    _, j = cKDTree(fallback_p[:, [0, 2]]).query(p[:, [0, 2]])
+    splat = fallback_col[j].reshape(gh, gw, 3)
+    photo = col.reshape(gh, gw, 3)
+    inner = ndi.binary_erosion(seen.reshape(gh, gw), iterations=3)
+    if inner.sum() < 100:
+        return out
+    sg = float(cfg["detail_sigma_m"]) / float(cfg["paint_step_m"])
+    lum = lambda im: im @ np.array([0.299, 0.587, 0.114])
+    def highpass(im):
+        g = lum(im)
+        m = inner.astype(float)
+        w = np.maximum(ndi.gaussian_filter(m, sg), 1e-6)
+        return g - ndi.gaussian_filter(g * m, sg) / w
+    hp_photo, hp_splat = highpass(photo)[inner], highpass(splat)[inner]
+    smooth = lambda im: np.stack([ndi.gaussian_filter(im[..., k], 3 * sg) for k in range(3)], -1)
+    gap = np.abs(smooth(photo) - smooth(splat))[inner].mean(-1)
+    out.update({
+        "photo_floor_rgb": [round(float(v), 3) for v in np.median(photo[inner], 0)],
+        "splat_floor_rgb": [round(float(v), 3) for v in np.median(splat[inner], 0)],
+        # a plain floor has no fine detail to keep: only the colour gap decides
+        "detail_ratio": 1.0 if hp_photo.std() < 0.005 else round(float(hp_splat.std() / hp_photo.std()), 3),
+        "colour_gap": round(float(np.median(gap)), 4),
+    })
+    out["clean"] = bool(out["detail_ratio"] >= float(cfg["clean_detail_ratio"])
+                        and out["colour_gap"] <= float(cfg["clean_colour_gap"]))
+    return out
+
+
 def floor_paint(scene: fl.Scene, keep: np.ndarray, grid: Dict[str, Any], cams: Dict[str, Any], frames: Path,
                 fallback_p: np.ndarray, fallback_col: np.ndarray, cfg: Optional[Dict[str, Any]] = None,
                 log=print) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Dict[str, Any]]:
     """Returns (keep without the repainted skin, sheet points, sheet colours, stats)."""
     cfg = merged_config(cfg)
     p, col, seen, shape = paint_colours(scene, keep, grid, cams, frames, cfg, log)
+    check = clean_check(col, seen, shape, p, fallback_p, fallback_col, cfg)
+    log(f"[floor_paint] floor from photos rgb {check['photo_floor_rgb']}, splat floor rgb {check['splat_floor_rgb']}, "
+        f"detail kept {check['detail_ratio']}, colour gap {check['colour_gap']}")
+    if cfg["skip_if_clean"] and check["clean"]:
+        log("[floor_paint] splat floor already matches the photos: floor left as it is")
+        return keep, np.zeros((0, 3)), np.zeros((0, 3)), {"status": "skipped_clean", "check": check,
+                                                          "camera_frame": cams.get("frame")}
     final, painted = finish_colours(p, col, seen, shape, fallback_p, fallback_col)
     skin = skin_mask(scene, keep, p, painted, shape, cfg)
-    stats = {"sheet": int(len(p)), "painted_pct": round(100 * float(painted.mean()), 1),
+    stats = {"status": "painted", "check": check, "sheet": int(len(p)), "painted_pct": round(100 * float(painted.mean()), 1),
              "skin_removed": int(skin.sum()), "camera_frame": cams.get("frame")}
     log(f"[floor_paint] sheet {len(p)} points, {stats['painted_pct']}% painted from photos, "
         f"{stats['skin_removed']} floor-skin Gaussians replaced")
@@ -282,6 +334,11 @@ def clean_published_scene(scene_dir: Path, floor_work: Path, run_dir: Path, out_
     log(f"[floor_paint] cameras: {len(cams['cams'])} ({cams['frame']}, mismatch {cams['frame_err']:.4f})")
     keep2, p, col, stats = floor_paint(scene, keep, grid, cams, run_dir / "frames", bk["p"], bk["col"], cfg, log)
     np.savez(work / "paint.npz", keep=keep2, p=p, col=col)
+    if stats.get("status") == "skipped_clean":
+        # floor already clean: publish the scene as it came in (no sheet, no below-floor removals)
+        stats.update(fl.write_published(scene_dir, out_dir, None, work))
+        (work / "stats.json").write_text(json.dumps(stats, indent=1))
+        return stats
     sc = sheet_config(cfg)
     clean = work / "full_clean.ply"
     fl.write_ply(floor_work / "full_in.ply", clean, data, keep2)

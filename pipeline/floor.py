@@ -181,7 +181,7 @@ def floor_backing(scene: fl.Scene, grid: Dict[str, Any], cfg: Optional[Dict[str,
     wallgap = np.minimum.reduce([w[:, 0] - lo[0], hi[0] - w[:, 0], w[:, 2] - lo[2], hi[2] - w[:, 2]])
     cand = (w[:, 1] < -float(cfg["remove_below_m"])) & (wallgap > float(cfg["wall_margin_m"]))
     cand2 = np.r_[cand, np.zeros(nb, bool)]
-    views = fl.viewpoints(grid, float(cfg["view_step_m"]), tuple(cfg["heights_m"]))
+    views = fl.viewpoints(grid, float(cfg["view_step_m"]), fl.room_heights(cfg["heights_m"], room_height_m))
     stats: Dict[str, Any] = {"enabled": True, "gaussians_in": n, "backing": nb,
                              "backing_m2": round(nb * float(cfg["backing_step_m"]) ** 2, 2),
                              "candidates": int(cand.sum()), "views": len(views)}
