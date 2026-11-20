@@ -53,10 +53,13 @@ def extract_candidate_frames(
     video_path: Union[str, Path],
     extract_dir: Union[str, Path],
     candidate_fps: float = 4.0,
+    max_width: Optional[int] = None,
 ) -> List[Path]:
     """
     Extracts frames from video using ffmpeg at candidate_fps.
     Verified flags: -y, -i, -vf fps=<candidate_fps>, -q:v 2.
+    max_width: also scale candidates down to this width (never up) while extracting. A 4K video then
+    needs about a quarter of the temporary disk (Room 3: ~16 GB -> ~4 GB at 1920 px).
     """
     video = Path(video_path)
     out_dir = Path(extract_dir)
@@ -76,7 +79,7 @@ def extract_candidate_frames(
         "-i",
         str(video),
         "-vf",
-        f"fps={candidate_fps}",
+        f"fps={candidate_fps}" + (f",scale='min(iw,{int(max_width)})':-2:flags=area" if max_width else ""),
         "-q:v",
         "2",
         pattern,
@@ -271,6 +274,8 @@ def run_s02_frames(
     skip_ranges = parse_skip_ranges(f_cfg.get("skip_ranges"))  # per-run only (e.g. a hand over the lens)
     if max_width is None and f_cfg.get("max_width"):
         max_width = int(f_cfg["max_width"])  # --max-width on the command line wins
+    # Scale candidates while extracting (saves temp disk). Off unless set, so existing configs are unchanged.
+    extract_width = max_width if (f_cfg.get("extract_at_max_width") and max_width) else None
 
     if allow_low_frame_count_for_testing:
         keep_min = 1
@@ -296,6 +301,7 @@ def run_s02_frames(
         video_path=video_p,
         extract_dir=raw_candidates_dir,
         candidate_fps=candidate_fps,
+        max_width=extract_width,
     )
 
     candidate_paths, skipped = drop_skipped(candidate_paths, candidate_fps, skip_ranges)
@@ -354,6 +360,7 @@ def run_s02_frames(
 
     metrics = {
         "candidate_fps": candidate_fps,
+        "candidate_width": extract_width,
         "total_candidates": total_candidates,
         "skip_ranges_s": [list(r) for r in skip_ranges],
         "skipped_candidates": skipped,

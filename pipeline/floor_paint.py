@@ -17,6 +17,8 @@ The splat floor is a soft average of many frames. The photos themselves show it 
      backing colour, matched in brightness.
   5. The thin floor skin (splats in floor_skin_m, thinner than skin_thick_m) is removed only where the photos
      painted the floor. Objects, legs and everything under the beds stay.
+  5b. Uneven floor (glare from a window on shiny tiles, shadows, blotches)? The big patches are evened out to the
+     floor's own median colour; fine detail like tile lines is kept (flatten, auto by measured unevenness).
   6. Already clean? Before anything is replaced, the splat floor (top-down, from pipeline/floor.py) is compared
      with the photo colours over the floor the photos saw: fine detail kept (high-pass ratio) and colour gap.
      When the splat floor already matches the photos, nothing is repainted and S06 drops the floor step.
@@ -66,6 +68,11 @@ DEFAULTS: Dict[str, Any] = {
     "clean_colour_gap": 0.025,   # and its smoothed colour is within this of the photos (median, 0-1 scale)
                                  # K-720 (needed the repaint): detail 0.69, gap 0.040 -> repainted, well clear of both
     "detail_sigma_m": 0.02,      # fine detail = features smaller than about this
+    "flatten": "off",            # off | on | auto: even out big glare patches and blotches in the painted floor
+                                 # (off by default until auto is measured on K-720, so existing scenes are unchanged)
+    "flatten_sigma_m": 0.2,      # "big" = smoother than this; tile lines and grout (smaller) are kept
+    "flatten_clip": 0.08,        # fine detail kept up to this much brighter/darker than its surroundings
+    "flatten_uneven": 0.0,       # auto: flatten when the floor's big-patch brightness spread (std / median) is above this
 }
 
 
@@ -233,6 +240,31 @@ def finish_colours(p: np.ndarray, col: np.ndarray, seen: np.ndarray, shape: Tupl
     return np.clip(final, 0, 1).reshape(-1, 3), sm.ravel()
 
 
+def floor_unevenness(col: np.ndarray, shape: Tuple[int, int], cfg: Dict[str, Any]) -> float:
+    """Spread of the floor's large-scale brightness (std of the blurred luminance / median), away from the edges.
+    Glare patches, shadows and blotches raise it; an evenly lit floor (even a patterned one) keeps it low."""
+    gh, gw = shape
+    sg = float(cfg["flatten_sigma_m"]) / float(cfg["paint_step_m"])
+    lum = col.reshape(gh, gw, 3) @ np.array([0.299, 0.587, 0.114])
+    big = ndi.gaussian_filter(lum, sg, mode="nearest")
+    edge = max(1, int(round(sg)))
+    inner = big[edge:-edge, edge:-edge] if gh > 2 * edge + 4 and gw > 2 * edge + 4 else big
+    med = float(np.median(lum))
+    return round(float(inner.std() / max(med, 1e-3)), 4)
+
+
+def flatten_colours(col: np.ndarray, shape: Tuple[int, int], cfg: Dict[str, Any]) -> np.ndarray:
+    """Replaces the floor's large-scale colour (glare, shadows, blotches) with its median colour and keeps the fine
+    detail (tile lines), clipped to flatten_clip so sharp glare edges and dark spots don't come back."""
+    gh, gw = shape
+    sg = float(cfg["flatten_sigma_m"]) / float(cfg["paint_step_m"])
+    img = col.reshape(gh, gw, 3)
+    big = np.stack([ndi.gaussian_filter(img[..., k], sg, mode="nearest") for k in range(3)], -1)
+    c = float(cfg["flatten_clip"])
+    out = np.median(col, 0) + np.clip(img - big, -c, c)
+    return np.clip(out, 0, 1).reshape(-1, 3)
+
+
 def skin_mask(scene: fl.Scene, keep: np.ndarray, p: np.ndarray, painted: np.ndarray, shape: Tuple[int, int],
               cfg: Dict[str, Any]) -> np.ndarray:
     """Thin floor-surface splats lying where the photos painted the floor (to be replaced by the sheet)."""
@@ -305,9 +337,15 @@ def floor_paint(scene: fl.Scene, keep: np.ndarray, grid: Dict[str, Any], cams: D
         return keep, np.zeros((0, 3)), np.zeros((0, 3)), {"status": "skipped_clean", "check": check,
                                                           "camera_frame": cams.get("frame")}
     final, painted = finish_colours(p, col, seen, shape, fallback_p, fallback_col)
+    uneven = floor_unevenness(final, shape, cfg)
+    mode = str(cfg["flatten"]).lower()
+    flat = mode == "on" or (mode == "auto" and uneven > float(cfg["flatten_uneven"]))
+    if flat:
+        final = flatten_colours(final, shape, cfg)
     skin = skin_mask(scene, keep, p, painted, shape, cfg)
     stats = {"status": "painted", "check": check, "sheet": int(len(p)), "painted_pct": round(100 * float(painted.mean()), 1),
-             "skin_removed": int(skin.sum()), "camera_frame": cams.get("frame")}
+             "skin_removed": int(skin.sum()), "unevenness": uneven, "flattened": bool(flat),
+             "camera_frame": cams.get("frame")}
     log(f"[floor_paint] sheet {len(p)} points, {stats['painted_pct']}% painted from photos, "
         f"{stats['skin_removed']} floor-skin Gaussians replaced")
     return keep & ~skin, p, final, stats
