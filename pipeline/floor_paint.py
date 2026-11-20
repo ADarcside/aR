@@ -85,7 +85,9 @@ def world_cameras(run_dir: Path, world_from_splat: np.ndarray, splat_xyz: np.nda
     cams = parse_cameras_txt(sp / "cameras.txt")
     images = parse_images_txt(sp / "images.txt")
     pts = np.asarray([p["xyz"] for p in parse_points3D_txt(sp / "points3D.txt").values()])
-    dp_path = next(iter(sorted(run_dir.rglob("dataparser_transforms.json"))), None)
+    # the newest training run (a re-trained run keeps the old output folder; S06 picks the newest the same way)
+    found = sorted(run_dir.rglob("dataparser_transforms.json"), key=lambda p: p.stat().st_mtime)
+    dp_path = found[-1] if found else None
     if dp_path is None:
         raise FileNotFoundError(f"no dataparser_transforms.json under {run_dir}")
     t, s, frame, errs = nz.choose_colmap_frame(json.loads(dp_path.read_text()), pts, splat_xyz)
