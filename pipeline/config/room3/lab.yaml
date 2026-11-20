@@ -73,6 +73,7 @@ floaters:                     # automatic floater filter in S06 (pipeline/floate
   max_hole_pct: 0.05          # verify gate per view
   max_changed_pct: 5.0        # verify gate per view
   prune_unseen: false         # removing never-seen splats is not floater removal; keep off
+  unsupported: true           # Room 3: remove solid blobs floating at chest height (nothing hangs there, user 20 Nov)
 
 floor:                        # floor backing in S06 (pipeline/floor.py): clears the low-angle floor fog
   enabled: true

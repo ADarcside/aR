@@ -50,7 +50,7 @@ class Builder:
         return fl.Scene(p, np.concatenate(self.o), s, fl.covariances(q, s), np.vstack(self.c)), np.array(self.tag)
 
 
-def room(window=False, table=False, big_fog=False, solid_blob=False):
+def room(window=False, table=False, big_fog=False, solid_blob=False, stool=False, shelf=False):
     b = Builder()
     gap = (-0.4, 0.4, 0.8, 1.6) if window else None
     for sign in (-1, 1):
@@ -83,6 +83,12 @@ def room(window=False, table=False, big_fog=False, solid_blob=False):
     if solid_blob:
         # an opaque 20 cm cluster floating at chest height in the walkway, touching nothing (a training blob)
         b.add(rng.normal([0.5, 1.2, -0.5], 0.05, (600, 3)), [0.02, 0.02, 0.02], 0.98, [0.8, 0.7, 0.5], "solid_blob")
+    if stool:
+        # a stool seat 0.45 m up whose thin legs don't register in the grid: must stay
+        b.add(rng.normal([-0.6, 0.45, -0.6], [0.08, 0.02, 0.08], (400, 3)), [0.02, 0.02, 0.02], 0.98, [0.3, 0.2, 0.1], "stool")
+    if shelf:
+        # a box on a wall shelf at 1.3 m, sticking 0.3 m out of the +x wall, its bracket too thin to register
+        b.add(rng.normal([HALF - 0.15, 1.3, 0.0], [0.08, 0.05, 0.08], (400, 3)), [0.02, 0.02, 0.02], 0.98, [0.2, 0.5, 0.2], "shelf")
     if big_fog:
         # a large cloud right in front of several viewpoints: removing it changes > 5% of those views
         b.add(rng.normal([-0.5, 0.9, 0.5], 0.08, (25, 3)), [0.08, 0.08, 0.08], 0.15, [0.9, 0.9, 1.0], "cloud")
@@ -213,10 +219,27 @@ def test_one_bad_view_does_not_throw_away_every_removal():
 
 
 def test_floating_solid_cluster_is_removed_and_furniture_stays():
-    scene, tag = room(solid_blob=True, table=True)
+    scene, tag = room(solid_blob=True, table=True, stool=True, shelf=True)
     grid = make_grid(scene)
-    keep, stats = fl.filter_floaters(scene, grid, CFG, TOP, log=lambda *a: None)
+    keep, stats = fl.filter_floaters(scene, grid, {**CFG, "unsupported": True, "unsupported_max_fraction": 1.0}, TOP,
+                                    log=lambda *a: None)  # a tiny test scene: the share cap is for real scenes
     assert stats["status"] == "PASS"
     assert keep[tag == "solid_blob"].mean() < 0.05, keep[tag == "solid_blob"].mean()
     assert keep[tag == "shoe"].all() and keep[tag == "table"].all()
+    assert keep[tag == "stool"].all() and keep[tag == "shelf"].all()
     assert stats["unsupported_check"]["passed"]
+    assert len(stats["unsupported_clusters"]["clusters"]) == 1
+
+
+def test_floating_cluster_rule_is_off_by_default():
+    scene, tag = room(solid_blob=True)
+    grid = make_grid(scene)
+    keep, stats = fl.filter_floaters(scene, grid, CFG, TOP, log=lambda *a: None)
+    assert keep[tag == "solid_blob"].all() and "unsupported_check" not in stats
+
+
+def test_floating_cluster_cap_keeps_everything():
+    scene, tag = room(solid_blob=True)
+    grid = make_grid(scene)
+    keep, stats = fl.filter_floaters(scene, grid, {**CFG, "unsupported": True}, TOP, log=lambda *a: None)
+    assert stats["unsupported_clusters"]["capped"] and keep[tag == "solid_blob"].all()

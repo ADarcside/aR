@@ -66,10 +66,14 @@ DEFAULTS: Dict[str, Any] = {
     "max_hole_pct": 0.05,         # verify gate per view: alpha before > 0.97 and after < 0.9
     "max_changed_pct": 5.0,       # verify gate per view: colour change > 0.1
     "refine": True,               # second look at put-backs that are hidden behind other put-backs
-    "unsupported": True,          # stage B: small solid clusters floating at eye level with no floor/wall/ceiling support
+    "unsupported": False,         # stage B: small solid clusters floating at eye level with no floor/wall/ceiling support
+                                  # (off by default until tried on K-720; on in the Room 3 configs)
+    "unsupported_bottom_m": 0.6,  # cluster must start above this (stool and chair seats on thin legs stay)
     "unsupported_floor_m": 0.3,   # touching the layers below this counts as standing on the floor
-    "unsupported_top_m": 2.0,     # only clusters whose top is below this (fans and lights hang higher)
+    "unsupported_top_m": 2.0,     # only clusters whose top is below this and 0.8 x room height (fans and lights hang higher)
     "unsupported_max_m3": 0.02,   # and no bigger than this (a 30 cm blob); bigger floating things are left alone
+    "unsupported_max_clusters": 20,      # more clusters than this, or more than
+    "unsupported_max_fraction": 0.002,   # this share of all splats: something is off, keep everything
     "local_repair_rounds": 4,     # verify fails in a few views: put back only the removals seen in those views, re-verify
     "local_repair_px": 0.05,      # "seen" = shows at least this many pixels' worth in a failing view
     "solid_patch_px": 0,          # 0 = off. Guard: keep candidates that alone cover a solid patch
@@ -401,6 +405,19 @@ def rule_masks(scene: Scene, grid: Dict[str, Any], room_height_m: float, cfg: Di
         if cells.any():
             rules["unsupported"][inxz] = cells[li[inxz], row[inxz], col[inxz]]
             rules["unsupported"] &= (y > float(lay["y0_m"]))
+            lab, nc = ndi.label(cells, structure=ndi.generate_binary_structure(3, 2))
+            u = rules["unsupported"]
+            report = []
+            for k in range(1, nc + 1):
+                zz_, rr_, cc_ = np.nonzero(lab == k)
+                report.append({"x": round(ox + (cc_.mean() + 0.5) * c, 2), "z": round(oz + (rr_.mean() + 0.5) * c, 2),
+                               "y_m": [round(float(lay["y0_m"]) + zz_.min() * float(lay["dy_m"]), 2),
+                                       round(float(lay["y0_m"]) + (zz_.max() + 1) * float(lay["dy_m"]), 2)],
+                               "m3": round(len(zz_) * float(lay["dy_m"]) * c * c, 4)})
+            capped = nc > int(cfg["unsupported_max_clusters"]) or u.sum() > float(cfg["unsupported_max_fraction"]) * len(w)
+            if capped:
+                rules["unsupported"] = np.zeros(len(w), bool)
+            rules["_unsupported_report"] = {"clusters": report, "splats": int(u.sum()), "capped": bool(capped)}
     else:
         rules["free_air"] = np.zeros(len(w), bool)
         rules["unsupported"] = np.zeros(len(w), bool)
@@ -427,16 +444,20 @@ def unsupported_cells(occ: np.ndarray, lay: Dict[str, Any], grid: Dict[str, Any]
     top_l = int(np.floor((room_height_m - float(cfg["free_air_ceiling_m"]) - 0.2 - y0) / dy))
     if 0 <= top_l < L:
         support[np.unique(lab[top_l:])] = True
-    e = 2  # within 2 cells of the walkable bounds = against a wall
+    # the grid stops agent_radius short of the walls: anything within that + 0.15 m of its edge is against a wall
+    e = max(2, int(np.ceil((float(grid.get("agent_radius_m", 0.25)) + 0.15) / c)))
     for sl in (np.s_[:, :e, :], np.s_[:, -e:, :], np.s_[:, :, :e], np.s_[:, :, -e:]):
         support[np.unique(lab[sl])] = True
     support[0] = True
     idx = np.arange(n + 1)
     zz = np.indices(occ.shape)[0]
-    top = ndi.maximum(zz, lab, idx)
+    top = np.asarray(ndi.maximum(zz, lab, idx))
+    bot = np.asarray(ndi.minimum(zz, lab, idx))
     size = np.bincount(lab.ravel(), minlength=n + 1)
     max_cells = float(cfg["unsupported_max_m3"]) / (dy * c * c)
-    ok = (~support) & (size <= max_cells) & ((y0 + (np.asarray(top) + 1) * dy) <= float(cfg["unsupported_top_m"]))
+    top_m = min(float(cfg["unsupported_top_m"]), 0.8 * room_height_m)
+    ok = ((~support) & (size <= max_cells) & ((y0 + (top + 1) * dy) <= top_m)
+          & ((y0 + bot * dy) >= float(cfg["unsupported_bottom_m"])))
     return ok[lab]
 
 
@@ -602,10 +623,13 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
     px = int(cfg["render_px"])
     put_back = float(cfg["put_back_px"])
     rules = rule_masks(scene, grid, room_height_m, cfg)
+    uns_report = rules.pop("_unsupported_report", None)
     stats: Dict[str, Any] = {
         "enabled": True, "gaussians_in": n, "room_height_m": round(room_height_m, 3), "room_height_source": h_src,
         "floor_spots": len(views) // (6 * len(cfg["heights_m"])), "eye_positions": len(views) // 6, "views": len(views), "render_px": px, "rules": {},
     }
+    if uns_report:
+        stats["unsupported_clusters"] = uns_report
     log(f"[floaters] {n} Gaussians, {len(views)} views ({len(views) // (6 * len(cfg['heights_m']))} floor spots x {len(cfg['heights_m'])} heights x 6 directions), room height {room_height_m:.2f} m")
 
     with Views(scene, views, px, int(cfg["workers"])) as vw:
