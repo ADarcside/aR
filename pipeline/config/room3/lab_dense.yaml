@@ -38,7 +38,9 @@ train:
   # Room retrain: penalise needle-shaped Gaussians (spiky streaks at the AC vent, curtain, ceiling)
   # bilateral grid: learns each photo's own brightness/colour shift (phone darkens when facing the bright window),
   # so the room keeps one colour instead of haze and dark smears covering the difference. Built into nerfstudio 1.1.5.
-  model_args: ["--pipeline.model.use-scale-regularization", "True", "--pipeline.model.use-bilateral-grid", "True"]
+  # uint8 image cache: nerfstudio caches every photo in RAM as float32 (2,400 x 1920 px = ~60 GB); uint8 is ~15 GB
+  model_args: ["--pipeline.model.use-scale-regularization", "True", "--pipeline.model.use-bilateral-grid", "True",
+               "--pipeline.datamanager.cache-images-type", "uint8"]
 
 normalize:
   floor_band_fraction: 0.25
