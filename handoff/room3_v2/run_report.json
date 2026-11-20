@@ -1,0 +1,539 @@
+{
+  "schema_version": 1,
+  "git_commit": "abb208f884ae832ed2f7a22050145fefbd5ea729",
+  "created_at": "2026-11-19T10:22:04Z",
+  "tool_versions": {
+    "python": "3.10.22",
+    "ffmpeg": "ffmpeg version 9.0.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "ffprobe": "ffprobe version 9.0.1 Copyright (c) 2007-2026 the FFmpeg developers",
+    "opencv": "5.0.0",
+    "numpy": "2.2.6",
+    "colmap": "COLMAP 4.1.1 (Commit Unknown on Unknown with CUDA)"
+  },
+  "stages": {
+    "s01_validate": {
+      "gate": "G1",
+      "status": "passed",
+      "duration_s": 40.609,
+      "input_hash": "9bc07ded85ee49a2_51d6f6405240fe28",
+      "config_hash": "448201ff0a76b720bce3f78de9353452078d5e124b2d2b87b5507a072d15142d",
+      "metrics": {
+        "duration_s": 3096.218333,
+        "width": 3840,
+        "height": 2160,
+        "capture_id": "cap_hostelroom3a",
+        "capture_valid": true,
+        "video_open": true
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "duration_s": 3096.218333,
+          "height": 2160
+        },
+        "threshold": {
+          "min_duration_s": 90.0,
+          "min_height_px": 1080
+        }
+      },
+      "error": null
+    },
+    "s02_frames": {
+      "gate": "G2",
+      "status": "passed",
+      "duration_s": 4651.813,
+      "input_hash": "9bc07ded85ee49a22291dcdc1481e16c71fb3dbe31a3dd896ad942dd44b72674",
+      "config_hash": "448201ff0a76b720bce3f78de9353452078d5e124b2d2b87b5507a072d15142d",
+      "metrics": {
+        "candidate_fps": 2.0,
+        "total_candidates": 6156,
+        "skip_ranges_s": [
+          [
+            2021.0,
+            2029.0
+          ],
+          [
+            3022.0,
+            3029.0
+          ]
+        ],
+        "skipped_candidates": 36,
+        "kept_frames": 1400,
+        "median_sharpness": 14.27,
+        "keep_min": 150,
+        "keep_max": 1400,
+        "target_range": [
+          1200,
+          1400
+        ]
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": 1400,
+        "threshold": [
+          150,
+          1400
+        ]
+      },
+      "error": null
+    },
+    "s03_poses": {
+      "gate": "G3",
+      "status": "passed",
+      "duration_s": 34.403,
+      "input_hash": "runs/room3_v1/colmap/sparse",
+      "config_hash": "01f538dace741db52dd50ccb13e9e8fd55218aac63361592278e9ddd2cccc247",
+      "metrics": {
+        "total_input_images": 1400,
+        "registered_images": 1384,
+        "registered_ratio": 0.9886,
+        "num_components": 1,
+        "largest_component_images": 1384,
+        "largest_component_ratio": 0.9886,
+        "discarded_frames": 16,
+        "num_3d_points": 273847,
+        "mean_reproj_px": 0.834,
+        "mean_track_length": 6.23,
+        "far_cameras": {
+          "far_camera_factor": 3.0,
+          "cameras_in": 1384,
+          "far_cameras_dropped": 56,
+          "far_distance_ratio_min": 5.06,
+          "unpruned_copy": "/home/aditya/aR/runs/room3_v1/colmap/sparse_unpruned/0",
+          "points_in": 273847,
+          "points_dropped": 645,
+          "cameras_kept": 1328
+        }
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "total_input_images": 1400,
+          "registered_images": 1384,
+          "registered_ratio": 0.9886,
+          "num_components": 1,
+          "largest_component_images": 1384,
+          "largest_component_ratio": 0.9886,
+          "discarded_frames": 16,
+          "num_3d_points": 273847,
+          "mean_reproj_px": 0.834,
+          "mean_track_length": 6.23,
+          "far_cameras": {
+            "far_camera_factor": 3.0,
+            "cameras_in": 1384,
+            "far_cameras_dropped": 56,
+            "far_distance_ratio_min": 5.06,
+            "unpruned_copy": "/home/aditya/aR/runs/room3_v1/colmap/sparse_unpruned/0",
+            "points_in": 273847,
+            "points_dropped": 645,
+            "cameras_kept": 1328
+          }
+        },
+        "threshold": {
+          "min_registered_ratio": 0.95,
+          "min_largest_component_ratio": 0.8,
+          "max_reproj_px": 1.0
+        }
+      },
+      "error": null
+    },
+    "s04_train": {
+      "gate": "G4",
+      "status": "passed",
+      "duration_s": 5826.979,
+      "input_hash": "runs/room3_v1",
+      "config_hash": "01f538dace741db52dd50ccb13e9e8fd55218aac63361592278e9ddd2cccc247",
+      "metrics": {
+        "trainer": "splatfacto",
+        "iterations": 30000,
+        "holdout_every": 8,
+        "psnr_db": 23.95,
+        "target_psnr_db": 24.0,
+        "psnr_warning": true,
+        "psnr_gate_mode": "warn",
+        "coord_verification_max_error_m": 0.0,
+        "coord_verification_residuals_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "command": [
+          "ns-train",
+          "splatfacto",
+          "--output-dir",
+          "/home/aditya/aR/runs/room3_v1",
+          "--experiment-name",
+          "splatfacto_run",
+          "--max-num-iterations",
+          "30000",
+          "--vis",
+          "tensorboard",
+          "--viewer.quit-on-train-completion",
+          "True",
+          "--pipeline.model.use-scale-regularization",
+          "True",
+          "colmap",
+          "--data",
+          "/home/aditya/aR/runs/room3_v1",
+          "--images-path",
+          "frames",
+          "--colmap-path",
+          "colmap/sparse/0",
+          "--downscale-factor",
+          "1",
+          "--orientation-method",
+          "none",
+          "--center-method",
+          "none",
+          "--auto-scale-poses",
+          "False",
+          "--eval-mode",
+          "interval",
+          "--eval-interval",
+          "8"
+        ]
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "psnr_db": 23.951818466186523,
+          "coord_error_m": 0.0
+        },
+        "threshold": {
+          "target_psnr_db": 24.0,
+          "max_coord_error_m": 0.01
+        }
+      },
+      "error": null
+    },
+    "s05_export": {
+      "gate": "G5",
+      "status": "passed",
+      "duration_s": 327.388,
+      "input_hash": "0502e5157d3fb8b469673618893412b6eb5e316aacca8304d34a8c434be78814",
+      "config_hash": "01f538dace741db52dd50ccb13e9e8fd55218aac63361592278e9ddd2cccc247",
+      "metrics": {
+        "num_gaussians": 1766921,
+        "property_count": 62,
+        "file_size_bytes": 438198002,
+        "file_size_mb": 417.9,
+        "sha256": "0502e5157d3fb8b469673618893412b6eb5e316aacca8304d34a8c434be78814",
+        "ply_path": "/home/aditya/aR/runs/room3_v1/clean.ply"
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "num_gaussians": 1766921,
+          "property_count": 62
+        },
+        "threshold": {
+          "min_gaussians": 1,
+          "property_count": 62
+        }
+      },
+      "error": null
+    },
+    "s06_normalize": {
+      "gate": "G6",
+      "status": "passed",
+      "duration_s": 1231.624,
+      "input_hash": "025ff8c1f9abbbf24b537c2c7d79a1f8a776c869dee7d9f953a0433e6415100d",
+      "config_hash": "01f538dace741db52dd50ccb13e9e8fd55218aac63361592278e9ddd2cccc247",
+      "metrics": {
+        "input_ply": "runs/room3_v1/splat.ply",
+        "clean_ply": "runs/room3_v1/clean.ply",
+        "scale": 0.46360703439406664,
+        "scale_method": "room_dims_median",
+        "approximate_scale": false,
+        "floor_rms_m": 0.0062,
+        "floor_inliers": 39302,
+        "floor_band_points": 59802,
+        "scale_check_error_pct": null,
+        "origin": "median camera position on floor",
+        "colmap_frame": "dataparser",
+        "colmap_to_splat_mismatch": {
+          "dataparser+flip": 0.02571,
+          "dataparser": 0.00207,
+          "colmap_raw": 0.02476
+        },
+        "camera_height_median_m": 1.36,
+        "gaussians_in": 2136101,
+        "removed_low_opacity": 181501,
+        "removed_scale_outlier": 39,
+        "removed_outside_box": 34609,
+        "kept": 1831410,
+        "room_box_min": [
+          -4.03,
+          -0.1,
+          -2.584
+        ],
+        "room_box_max": [
+          3.853,
+          3.41,
+          2.416
+        ],
+        "cleanup_applied": false,
+        "floor_layer": "camera_path",
+        "floor_shift_camera_heights": -0.001,
+        "wall_yaw_deg": -7.5,
+        "length_axis": "x",
+        "room_scale_estimates": {
+          "length": 0.97,
+          "width": 1.0074,
+          "ceiling": 1.0149
+        },
+        "room_dims_check_pct": {
+          "length": 3.71,
+          "width": 0.0,
+          "ceiling": 0.74
+        },
+        "path_span_m": {
+          "long": 5.014,
+          "short": 2.569
+        },
+        "path_span_limit_m": {
+          "long": 6.353,
+          "short": 3.57
+        },
+        "path_span_over": [],
+        "path_gate": "fail",
+        "tape_check": "not run: no marks_2d.json (python -m pipeline.tools.marks)",
+        "bounds_xz": {
+          "minX": -2.98,
+          "maxX": 2.803,
+          "minZ": -1.534,
+          "maxZ": 1.366
+        },
+        "grid_free_m2": 2.74,
+        "grid_obstacle_m2": 10.53,
+        "grid_start_free": false,
+        "grid_start_xz": [
+          0.045,
+          -0.009
+        ],
+        "grid_path_free_pct": 40.2,
+        "grid_layers": 28,
+        "grid_layer_occupied_pct": [
+          21.0,
+          12.4,
+          12.7,
+          15.1,
+          25.0,
+          15.8,
+          15.8,
+          13.1,
+          6.3,
+          5.3,
+          5.5,
+          5.2,
+          8.2,
+          13.0,
+          18.6,
+          13.9,
+          8.2,
+          6.9,
+          5.9,
+          5.6,
+          6.5,
+          6.3,
+          7.3,
+          12.4,
+          21.5,
+          20.7,
+          15.7,
+          11.3
+        ],
+        "grid_written": true,
+        "floaters": {
+          "enabled": true,
+          "gaussians_in": 2136101,
+          "room_height_m": 2.61,
+          "room_height_source": "given",
+          "floor_spots": 19,
+          "eye_positions": 57,
+          "views": 342,
+          "render_px": 256,
+          "rules": {
+            "outside": {
+              "stage": "A",
+              "candidates": 65311,
+              "new_candidates": 65311,
+              "put_back": 16853,
+              "removed": 48458
+            },
+            "oversize": {
+              "stage": "A",
+              "candidates": 319,
+              "new_candidates": 6,
+              "put_back": 6,
+              "removed": 0
+            },
+            "faint": {
+              "stage": "A2",
+              "candidates": 181501,
+              "new_candidates": 173650,
+              "put_back": 0,
+              "removed": 173650
+            },
+            "walk_fog": {
+              "stage": "B",
+              "candidates": 535,
+              "new_candidates": 385,
+              "put_back": 19,
+              "removed": 366
+            },
+            "free_air": {
+              "stage": "B",
+              "candidates": 972,
+              "new_candidates": 710,
+              "put_back": 41,
+              "removed": 669
+            }
+          },
+          "stage_A_s": 261.2,
+          "stage_A_refined": 29817,
+          "stage_A2_s": 86.5,
+          "stage_A2_refined": 0,
+          "stage_B_s": 150.0,
+          "stage_B_refined": 0,
+          "verify_s": 79.6,
+          "verify": {
+            "views": 342,
+            "hole_pct_max": 0.0259,
+            "hole_pct_mean": 0.00108,
+            "changed_pct_max": 3.218,
+            "changed_pct_mean": 0.1156,
+            "color_diff_mean": 0.00076,
+            "views_failing": [],
+            "passed": true
+          },
+          "verify_retried_rules": [],
+          "status": "PASS",
+          "kept": 1912958,
+          "removed": 223143,
+          "removed_pct": 10.45,
+          "total_s": 672.3,
+          "grid_free_cells_differing": 0,
+          "grid_layer_cells_differing": 14
+        },
+        "floor_paint": {
+          "status": "painted",
+          "check": {
+            "photo_floor_rgb": [
+              0.514,
+              0.514,
+              0.508
+            ],
+            "splat_floor_rgb": [
+              0.492,
+              0.492,
+              0.486
+            ],
+            "detail_ratio": 0.708,
+            "colour_gap": 0.0499,
+            "clean": false
+          },
+          "sheet": 437400,
+          "painted_pct": 67.4,
+          "skin_removed": 58965,
+          "camera_frame": "dataparser"
+        },
+        "floor": {
+          "enabled": true,
+          "gaussians_in": 1912958,
+          "backing": 215171,
+          "backing_m2": 21.52,
+          "candidates": 24068,
+          "views": 342,
+          "put_back": 1485,
+          "removed": 22583,
+          "verify": {
+            "views": 342,
+            "hole_pct_max": 0.0,
+            "hole_pct_mean": 0.0,
+            "changed_pct_max": 9.828,
+            "changed_pct_mean": 0.5108,
+            "color_diff_mean": 0.0023,
+            "views_failing": [],
+            "passed": true
+          },
+          "total_s": 267.1,
+          "status": "PASS"
+        }
+      },
+      "gate_result": {
+        "passed": true,
+        "measured": {
+          "floor_rms_m": 0.0062,
+          "scale_check_error_pct": null
+        },
+        "threshold": {
+          "max_floor_rms_m": 0.03,
+          "max_scale_error_pct": 2.0,
+          "room_dims_max_pct": 5.0,
+          "path_span_tol_pct": 5.0
+        }
+      },
+      "error": null
+    },
+    "s07_compress": {
+      "gate": "G7",
+      "status": "passed",
+      "duration_s": 60.163,
+      "input_hash": "f5daafae4794282b1c450b90b6abb8a07ee7fc8ca7b3b5cb1194008979cb8090",
+      "config_hash": "01f538dace741db52dd50ccb13e9e8fd55218aac63361592278e9ddd2cccc247",
+      "metrics": {
+        "scene_id": "scn_hostelroom3a",
+        "full_bytes": 43565370,
+        "full_mb": 41.55,
+        "full_gaussians": 2268810,
+        "lite_bytes": 5361039,
+        "lite_mb": 5.11,
+        "lite_gaussians": 329120,
+        "lite_fraction": 0.12,
+        "spz_version": 3
+      },
+      "gate_result": {
+        "passed": true,
+        "full_mb": 41.55,
+        "max_full_mb": 100.0,
+        "lite_mb": 5.11,
+        "max_lite_mb": 30.0
+      },
+      "error": null
+    },
+    "s08_manifest": {
+      "gate": "G8",
+      "status": "passed",
+      "duration_s": 3.786,
+      "input_hash": "946e2dbb98d38f06_d54156fb74304de3_ef90bc42b0f93a58_af5f25d3a557ce4f",
+      "config_hash": "01f538dace741db52dd50ccb13e9e8fd55218aac63361592278e9ddd2cccc247",
+      "metrics": {
+        "scene_id": "scn_hostelroom3a",
+        "space_id": "spc_hostelroom3a",
+        "job_id": "job_hostelroom3a",
+        "full_asset_id": "ast_hostelroomfl",
+        "lite_asset_id": "ast_hostelroomlt",
+        "manifest_path": "runs/room3_v1/publish/scn_hostelroom3a/manifest.json",
+        "manifest_bytes": 1996,
+        "scale": 0.46360703439406664,
+        "floor_rms_m": 0.0062,
+        "scale_check_error_pct": null,
+        "start_pose": {
+          "x": 0.045,
+          "z": -0.009,
+          "yaw_deg": 0.0
+        },
+        "eye_height_m": 1.5,
+        "grid": "grid.json"
+      },
+      "gate_result": {
+        "passed": true,
+        "manifest_valid": true,
+        "schema_version": 1
+      },
+      "error": null
+    }
+  },
+  "updated_at": "2026-11-20T06:29:53Z"
+}
