@@ -66,6 +66,8 @@ DEFAULTS: Dict[str, Any] = {
     "max_hole_pct": 0.05,         # verify gate per view: alpha before > 0.97 and after < 0.9
     "max_changed_pct": 5.0,       # verify gate per view: colour change > 0.1
     "refine": True,               # second look at put-backs that are hidden behind other put-backs
+    "local_repair_rounds": 4,     # verify fails in a few views: put back only the removals seen in those views, re-verify
+    "local_repair_px": 0.05,      # "seen" = shows at least this many pixels' worth in a failing view
     "solid_patch_px": 0,          # 0 = off. Guard: keep candidates that alone cover a solid patch
     "prune_unseen": False,        # remove Gaussians no view sees (not floater removal; keep off)
     "workers": 0,                 # 0 = all cores
@@ -625,6 +627,39 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
         gate = verify(removed)
         stats["verify_s"] = round(time.time() - ts, 1)
         retried: List[str] = []
+        local_rounds: List[Dict[str, Any]] = []
+        # Some views fail: put back only removals that show in those views (seen in the original scene from
+        # there), biggest first (a cloud right in front of the camera, not the faint dust around it), keep every
+        # other removal, and verify all views again. Thresholds step down to local_repair_px.
+        floor_px = float(cfg["local_repair_px"])
+        steps = [t for t in (4.0, 1.0, 0.25) if t > floor_px][: max(0, int(cfg["local_repair_rounds"]) - 1)] + [floor_px]
+        for thr in steps[: int(cfg["local_repair_rounds"])]:
+            if gate["passed"] or not removed.any():
+                break
+            bad = [vw.views[i] for i in gate["views_failing"]]
+            ridx = np.flatnonzero(removed)
+            back = np.zeros(n, bool)
+            for i, v in vw.map(_visible_view, [(view, None, ridx) for view in bad]):
+                back[i[v > thr]] = True
+            if not back.any():
+                continue
+            for k in removed_by:
+                m = removed_by[k] & removed & back
+                if k in stats["rules"] and m.any():
+                    r = stats["rules"][k]
+                    r["put_back_local"] = r.get("put_back_local", 0) + int(m.sum())
+                    r["put_back"] = r.get("put_back", 0) + int(m.sum())
+            removed &= ~back
+            local_rounds.append({"views_failing": len(bad), "min_px": thr, "put_back": int(back.sum()),
+                                 "changed_pct_max": gate["changed_pct_max"], "hole_pct_max": gate["hole_pct_max"]})
+            log(f"[floaters] verify failed in {len(bad)} view(s) (hole {gate['hole_pct_max']}%, changed "
+                f"{gate['changed_pct_max']}%): put back {int(back.sum())} removals seen there, verifying again")
+            gate = verify(removed)
+        if local_rounds:
+            stats["verify_local_repair"] = local_rounds
+            for k in removed_by:
+                if k in stats["rules"]:
+                    stats["rules"][k]["removed"] = int((removed_by[k] & removed).sum())
         if not gate["passed"]:
             # Put back every rule whose removals still fill a hole in the final scene, then verify once more
             resid = hole_fill_score(vw, ~removed, removed)

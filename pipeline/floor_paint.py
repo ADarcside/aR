@@ -73,6 +73,8 @@ DEFAULTS: Dict[str, Any] = {
     "flatten_sigma_m": 0.2,      # "big" = smoother than this; tile lines and grout (smaller) are kept
     "flatten_clip": 0.08,        # fine detail kept up to this much brighter/darker than its surroundings
     "flatten_chroma_gap": 0.04,  # patches this far from the floor's own colour (a rug, a mat) are left alone
+    "flatten_colour": "keep",    # keep: colour casts stay (safe with rugs); even: also even out colour casts
+                                 # (window light, a coloured lamp) to the floor's own colour, for one-colour floors
     "flatten_uneven": None,      # auto: flatten when unevenness (std / median of big-patch brightness) is above this;
                                  # not calibrated yet, so auto does nothing until a number is set
 }
@@ -272,6 +274,11 @@ def flatten_colours(col: np.ndarray, shape: Tuple[int, int], cfg: Dict[str, Any]
     gap = np.linalg.norm(big_chroma - np.median(chroma.reshape(-1, 3), 0), axis=-1)
     wgt = np.exp(-(gap / max(float(cfg["flatten_chroma_gap"]), 1e-6)) ** 2)   # 1 on the floor's own colour, ~0 on a rug
     new_lum = wgt * target + (1 - wgt) * lum
+    if str(cfg.get("flatten_colour", "keep")).lower() == "even":
+        # one-colour floor: large-scale colour casts go to the floor's median colour, fine colour detail stays
+        med_c = np.median(chroma.reshape(-1, 3), 0)
+        chroma = med_c + np.clip(chroma - big_chroma, -c, c)
+        new_lum = target
     out = chroma + new_lum[..., None]
     return np.clip(out, 0, 1).reshape(-1, 3)
 

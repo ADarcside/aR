@@ -148,3 +148,18 @@ def test_flatten_keeps_a_rug_and_auto_needs_a_threshold():
     assert np.abs(flat[100, 80] - col[100, 80]).max() < 0.02  # rug centre untouched
     assert np.abs(flat[100, 250] - 0.45).max() < 0.02         # plain floor stays plain
     assert fp.DEFAULTS["flatten_uneven"] is None
+
+
+def test_flatten_colour_even_removes_a_light_cast():
+    import numpy as np
+    from pipeline import floor_paint as fp
+    cfg = fp.merged_config({"flatten_colour": "even"})
+    gh, gw = 200, 300
+    col = np.full((gh, gw, 3), 0.45)
+    yy, xx = np.mgrid[0:gh, 0:gw]
+    cast = np.exp(-(((xx - 80) ** 2 + (yy - 100) ** 2) / (2 * 50.0 ** 2)))
+    col[..., 2] += 0.25 * cast; col[..., 1] -= 0.08 * cast             # purple lamp light
+    flat = fp.flatten_colours(col.reshape(-1, 3), (gh, gw), cfg).reshape(gh, gw, 3)
+    assert np.abs(flat[100, 80] - flat[100, 280]).max() <= cfg["flatten_clip"] + 0.01
+    keep = fp.flatten_colours(col.reshape(-1, 3), (gh, gw), fp.merged_config({})).reshape(gh, gw, 3)
+    assert keep[100, 80, 2] - keep[100, 280, 2] > 0.15                 # default keeps colour patches
