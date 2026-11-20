@@ -91,3 +91,10 @@ def test_walls_outside_the_walk_unchanged():
     v = np.concatenate([rng.normal(-3.1, 0.01, 20000), rng.normal(3.2, 0.01, 20000), rng.uniform(-3.1, 3.2, 20000),
                         rng.normal(3.6, 0.01, 1500)])  # weak junk past the wall: ignored, wall already clear of the walk
     assert nz.outer_walls(v, 0.03, walked=(-2.5, 2.5), clearance=0.15) == nz.outer_walls(v, 0.03)
+
+
+def test_long_real_excursion_kept():
+    """A big venue: most frames in one area plus a long walk down a corridor (15% of frames) are all real."""
+    rng = np.random.default_rng(0)
+    c = np.r_[rng.normal(0, 1, (170, 3)), np.c_[np.linspace(3, 12, 30), np.zeros(30), np.zeros(30)]]
+    assert not far_cameras(c).any()

@@ -501,7 +501,10 @@ def run_s03_poses(
         max_far = float(c_cfg.get("max_far_camera_ratio", 0.10))
         prune = prune_far_cameras(largest["dir"], float(c_cfg.get("far_camera_factor", 3.0)), max_far)
         metrics["far_cameras"] = prune
-        if prune.get("refused"):
+        if prune.get("refused") and str(c_cfg.get("far_camera_gate", "fail")).lower() == "warn":
+            print(f"[s03_poses WARNING] {prune['far_cameras_dropped']} of {prune['cameras_in']} cameras sit far from the walk; "
+                  "far_camera_gate is 'warn': model kept as COLMAP made it, continuing")
+        elif prune.get("refused"):
             fail_gate(
                 gate="G3",
                 stage="s03_poses",
