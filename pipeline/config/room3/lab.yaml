@@ -18,6 +18,7 @@ frames:
   keep_target: [1200, 1400] # spread evenly over the whole video (uniform subsample); covers waist/chest/head/overhead passes
 
 colmap:
+  reuse_existing: true     # Room 3 re-run (20 Nov): keep the finished COLMAP model; S03 then drops far cameras
   camera_model: SIMPLE_RADIAL
   mapper: global          # global (COLMAP 4.x global_mapper) or incremental
   timeout_s: 21600        # per COLMAP command (6 h); only a guard against a hung process

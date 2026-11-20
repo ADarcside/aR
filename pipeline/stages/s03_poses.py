@@ -494,6 +494,29 @@ def run_s03_poses(
             metrics=metrics,
         )
 
+    # Cameras COLMAP placed far from the walk (wild poses) are dropped before training (pipeline/colmap_prune.py).
+    # Gate G3 above is judged on the model as COLMAP made it.
+    if bool(c_cfg.get("drop_far_cameras", True)) and largest.get("dir"):
+        from pipeline.colmap_prune import prune_far_cameras
+        max_far = float(c_cfg.get("max_far_camera_ratio", 0.10))
+        prune = prune_far_cameras(largest["dir"], float(c_cfg.get("far_camera_factor", 3.0)), max_far)
+        metrics["far_cameras"] = prune
+        if prune.get("refused"):
+            fail_gate(
+                gate="G3",
+                stage="s03_poses",
+                measured=prune,
+                threshold=f"far cameras <= {max_far:.0%} of registered",
+                message=(f"{prune['far_cameras_dropped']} of {prune['cameras_in']} cameras sit far from the walk: the "
+                         f"COLMAP model is unreliable; the model was left untouched"),
+                report_path=report_path,
+                duration_s=time.time() - start_time,
+                metrics=metrics,
+            )
+        if prune["far_cameras_dropped"]:
+            print(f"[s03_poses] dropped {prune['far_cameras_dropped']} of {prune['cameras_in']} cameras placed far from the walk "
+                  f"(> {prune['far_camera_factor']}x the median distance); {prune['points_dropped']} points left with < 2 views removed")
+
     poses_data = {
         "schema_version": 1,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
