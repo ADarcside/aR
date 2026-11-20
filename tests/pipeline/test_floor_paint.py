@@ -135,3 +135,16 @@ def test_flatten_evens_out_glare_and_keeps_tile_lines():
 def test_flatten_is_off_by_default():
     from pipeline import floor_paint as fp
     assert fp.DEFAULTS["flatten"] == "off"
+
+
+def test_flatten_keeps_a_rug_and_auto_needs_a_threshold():
+    import numpy as np
+    from pipeline import floor_paint as fp
+    cfg = fp.merged_config({})
+    gh, gw = 200, 300
+    col = np.full((gh, gw, 3), 0.45)
+    col[50:150, 30:130] = [0.6, 0.25, 0.2]                    # 0.7 m red rug
+    flat = fp.flatten_colours(col.reshape(-1, 3), (gh, gw), cfg).reshape(gh, gw, 3)
+    assert np.abs(flat[100, 80] - col[100, 80]).max() < 0.02  # rug centre untouched
+    assert np.abs(flat[100, 250] - 0.45).max() < 0.02         # plain floor stays plain
+    assert fp.DEFAULTS["flatten_uneven"] is None

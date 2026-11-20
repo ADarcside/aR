@@ -72,7 +72,9 @@ DEFAULTS: Dict[str, Any] = {
                                  # (off by default until auto is measured on K-720, so existing scenes are unchanged)
     "flatten_sigma_m": 0.2,      # "big" = smoother than this; tile lines and grout (smaller) are kept
     "flatten_clip": 0.08,        # fine detail kept up to this much brighter/darker than its surroundings
-    "flatten_uneven": 0.0,       # auto: flatten when the floor's big-patch brightness spread (std / median) is above this
+    "flatten_chroma_gap": 0.04,  # patches this far from the floor's own colour (a rug, a mat) are left alone
+    "flatten_uneven": None,      # auto: flatten when unevenness (std / median of big-patch brightness) is above this;
+                                 # not calibrated yet, so auto does nothing until a number is set
 }
 
 
@@ -254,14 +256,23 @@ def floor_unevenness(col: np.ndarray, shape: Tuple[int, int], cfg: Dict[str, Any
 
 
 def flatten_colours(col: np.ndarray, shape: Tuple[int, int], cfg: Dict[str, Any]) -> np.ndarray:
-    """Replaces the floor's large-scale colour (glare, shadows, blotches) with its median colour and keeps the fine
-    detail (tile lines), clipped to flatten_clip so sharp glare edges and dark spots don't come back."""
+    """Evens out the floor's large-scale brightness (glare, shadows, blotches) to its median brightness and keeps the
+    fine detail (tile lines), clipped to flatten_clip so sharp glare edges and dark spots don't come back.
+    Brightness only: colour (chroma) is kept, and patches whose colour differs from the floor's (a rug, a mat, a
+    different tile) are left alone, faded by flatten_chroma_gap."""
     gh, gw = shape
     sg = float(cfg["flatten_sigma_m"]) / float(cfg["paint_step_m"])
-    img = col.reshape(gh, gw, 3)
-    big = np.stack([ndi.gaussian_filter(img[..., k], sg, mode="nearest") for k in range(3)], -1)
+    img = col.reshape(gh, gw, 3).astype(np.float64)
+    lum = img @ np.array([0.299, 0.587, 0.114])
+    big = ndi.gaussian_filter(lum, sg, mode="nearest")
     c = float(cfg["flatten_clip"])
-    out = np.median(col, 0) + np.clip(img - big, -c, c)
+    target = float(np.median(lum)) + np.clip(lum - big, -c, c)
+    chroma = img - lum[..., None]
+    big_chroma = np.stack([ndi.gaussian_filter(chroma[..., k], sg, mode="nearest") for k in range(3)], -1)
+    gap = np.linalg.norm(big_chroma - np.median(chroma.reshape(-1, 3), 0), axis=-1)
+    wgt = np.exp(-(gap / max(float(cfg["flatten_chroma_gap"]), 1e-6)) ** 2)   # 1 on the floor's own colour, ~0 on a rug
+    new_lum = wgt * target + (1 - wgt) * lum
+    out = chroma + new_lum[..., None]
     return np.clip(out, 0, 1).reshape(-1, 3)
 
 
@@ -339,7 +350,8 @@ def floor_paint(scene: fl.Scene, keep: np.ndarray, grid: Dict[str, Any], cams: D
     final, painted = finish_colours(p, col, seen, shape, fallback_p, fallback_col)
     uneven = floor_unevenness(final, shape, cfg)
     mode = str(cfg["flatten"]).lower()
-    flat = mode == "on" or (mode == "auto" and uneven > float(cfg["flatten_uneven"]))
+    thr = cfg.get("flatten_uneven")
+    flat = mode == "on" or (mode == "auto" and thr is not None and uneven > float(thr))
     if flat:
         final = flatten_colours(final, shape, cfg)
     skin = skin_mask(scene, keep, p, painted, shape, cfg)
