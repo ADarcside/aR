@@ -97,8 +97,7 @@ floor_paint:                  # floor repaint in S06 (pipeline/floor_paint.py): 
   occluder_opacity: 0.5       # solid splats above the floor that hide it from a photo
   top_views: 6                # median of the best views per floor spot
   skip_if_clean: true         # leave the floor alone when the splat floor already matches this room's photos
-  flatten: "on"               # even out window glare and blotches on the shiny tiles; tile lines kept
-  flatten_colour: even        # one-colour tiles: window light and the purple lamp under the bed are casts, not rugs
+  flatten: "off"              # tried 20 Nov (on + even colour): user preferred the photo-painted floor
 
 grid:
   cell_m: 0.05

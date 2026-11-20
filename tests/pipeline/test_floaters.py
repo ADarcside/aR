@@ -50,7 +50,7 @@ class Builder:
         return fl.Scene(p, np.concatenate(self.o), s, fl.covariances(q, s), np.vstack(self.c)), np.array(self.tag)
 
 
-def room(window=False, table=False, big_fog=False):
+def room(window=False, table=False, big_fog=False, solid_blob=False):
     b = Builder()
     gap = (-0.4, 0.4, 0.8, 1.6) if window else None
     for sign in (-1, 1):
@@ -80,6 +80,9 @@ def room(window=False, table=False, big_fog=False):
     b.add(rng.normal([0.3, 1.2, 0.3], 0.01, (30, 3)), [0.015, 0.015, 0.015], 0.6, [1, 0, 0], "blob")
     # a wisp of fog over the walkway
     b.add(rng.normal([-0.2, 0.9, 0.3], 0.03, (12, 3)), [0.03, 0.03, 0.03], 0.15, [0.9, 0.9, 1.0], "fog")
+    if solid_blob:
+        # an opaque 20 cm cluster floating at chest height in the walkway, touching nothing (a training blob)
+        b.add(rng.normal([0.5, 1.2, -0.5], 0.05, (600, 3)), [0.02, 0.02, 0.02], 0.98, [0.8, 0.7, 0.5], "solid_blob")
     if big_fog:
         # a large cloud right in front of several viewpoints: removing it changes > 5% of those views
         b.add(rng.normal([-0.5, 0.9, 0.5], 0.08, (25, 3)), [0.08, 0.08, 0.08], 0.15, [0.9, 0.9, 1.0], "cloud")
@@ -207,3 +210,13 @@ def test_one_bad_view_does_not_throw_away_every_removal():
     assert stats["status"] == "PASS" and stats["removed"] > 0
     assert "verify_local_repair" in stats
     assert not keep[tag == "junk"].any() and keep[tag == "blob"].mean() < 0.1 and keep[tag == "faint"].mean() < 0.1
+
+
+def test_floating_solid_cluster_is_removed_and_furniture_stays():
+    scene, tag = room(solid_blob=True, table=True)
+    grid = make_grid(scene)
+    keep, stats = fl.filter_floaters(scene, grid, CFG, TOP, log=lambda *a: None)
+    assert stats["status"] == "PASS"
+    assert keep[tag == "solid_blob"].mean() < 0.05, keep[tag == "solid_blob"].mean()
+    assert keep[tag == "shoe"].all() and keep[tag == "table"].all()
+    assert stats["unsupported_check"]["passed"]

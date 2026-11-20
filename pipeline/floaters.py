@@ -66,6 +66,10 @@ DEFAULTS: Dict[str, Any] = {
     "max_hole_pct": 0.05,         # verify gate per view: alpha before > 0.97 and after < 0.9
     "max_changed_pct": 5.0,       # verify gate per view: colour change > 0.1
     "refine": True,               # second look at put-backs that are hidden behind other put-backs
+    "unsupported": True,          # stage B: small solid clusters floating at eye level with no floor/wall/ceiling support
+    "unsupported_floor_m": 0.3,   # touching the layers below this counts as standing on the floor
+    "unsupported_top_m": 2.0,     # only clusters whose top is below this (fans and lights hang higher)
+    "unsupported_max_m3": 0.02,   # and no bigger than this (a 30 cm blob); bigger floating things are left alone
     "local_repair_rounds": 4,     # verify fails in a few views: put back only the removals seen in those views, re-verify
     "local_repair_px": 0.05,      # "seen" = shows at least this many pixels' worth in a failing view
     "solid_patch_px": 0,          # 0 = off. Guard: keep candidates that alone cover a solid patch
@@ -75,7 +79,7 @@ DEFAULTS: Dict[str, Any] = {
 
 # Each stage is scored with the earlier stages' results fixed. Structure first: when walls are still out
 # for scoring, faint or foggy splats in front of them look like they fill a hole and get put back.
-STAGES = (("A", ("outside", "oversize")), ("A2", ("faint",)), ("B", ("walk_fog", "free_air")))
+STAGES = (("A", ("outside", "oversize")), ("A2", ("faint",)), ("B", ("walk_fog", "free_air", "unsupported")))
 STAGE_B = STAGES[-1][1]
 FACES = ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0))
 
@@ -392,9 +396,48 @@ def rule_masks(scene: Scene, grid: Dict[str, Any], room_height_m: float, cfg: Di
         wallgap = np.minimum.reduce([w[:, 0] - lo[0], hi[0] - w[:, 0], w[:, 2] - lo[2], hi[2] - w[:, 2]])
         rules["free_air"] = ((dist > float(cfg["free_air_dist_m"])) & (wallgap > float(cfg["free_air_wall_m"]))
                              & (y > fy0) & (y < room_height_m - float(cfg["free_air_ceiling_m"])))
+        rules["unsupported"] = np.zeros(len(w), bool)
+        cells = unsupported_cells(occ, lay, grid, room_height_m, cfg)
+        if cells.any():
+            rules["unsupported"][inxz] = cells[li[inxz], row[inxz], col[inxz]]
+            rules["unsupported"] &= (y > float(lay["y0_m"]))
     else:
         rules["free_air"] = np.zeros(len(w), bool)
+        rules["unsupported"] = np.zeros(len(w), bool)
     return rules
+
+
+def unsupported_cells(occ: np.ndarray, lay: Dict[str, Any], grid: Dict[str, Any], room_height_m: float,
+                      cfg: Dict[str, Any]) -> np.ndarray:
+    """Occupied layer cells forming a small solid cluster that floats: it touches no floor, wall or ceiling
+    and nothing connects it to them (furniture stands on the floor, shelves and hooks join a wall, lamps and
+    fans hang from the ceiling). Only clusters whose top is below unsupported_top_m (eye level, where they
+    block the walk; fans and lights higher up are left alone) and up to unsupported_max_m3 are returned."""
+    from scipy import ndimage as ndi
+    if not cfg.get("unsupported", True) or occ is None or not occ.any():
+        return np.zeros_like(occ, dtype=bool)
+    dy, y0, c = float(lay["dy_m"]), float(lay["y0_m"]), float(grid["cell_m"])
+    lab, n = ndi.label(occ, structure=ndi.generate_binary_structure(3, 2))
+    if n == 0:
+        return np.zeros_like(occ, dtype=bool)
+    L = occ.shape[0]
+    support = np.zeros(n + 1, bool)
+    floor_l = max(1, int(np.ceil((float(cfg["unsupported_floor_m"]) - y0) / dy)))
+    support[np.unique(lab[:floor_l])] = True
+    top_l = int(np.floor((room_height_m - float(cfg["free_air_ceiling_m"]) - 0.2 - y0) / dy))
+    if 0 <= top_l < L:
+        support[np.unique(lab[top_l:])] = True
+    e = 2  # within 2 cells of the walkable bounds = against a wall
+    for sl in (np.s_[:, :e, :], np.s_[:, -e:, :], np.s_[:, :, :e], np.s_[:, :, -e:]):
+        support[np.unique(lab[sl])] = True
+    support[0] = True
+    idx = np.arange(n + 1)
+    zz = np.indices(occ.shape)[0]
+    top = ndi.maximum(zz, lab, idx)
+    size = np.bincount(lab.ravel(), minlength=n + 1)
+    max_cells = float(cfg["unsupported_max_m3"]) / (dy * c * c)
+    ok = (~support) & (size <= max_cells) & ((y0 + (np.asarray(top) + 1) * dy) <= float(cfg["unsupported_top_m"]))
+    return ok[lab]
 
 
 # ---------------------------------------------------------------------------------- parallel views
@@ -623,6 +666,10 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
             after = vw.map(_render_view, [(v, ~rem_mask) for v in vw.views])
             return compare(before, after, float(cfg["max_hole_pct"]), float(cfg["max_changed_pct"]))
 
+        # Floating solid clusters change a close view a lot by design (they are what blocks the view), so they
+        # are held out of the change gate and checked for holes only, after everything else has passed.
+        uns = removed_by.get("unsupported", np.zeros(n, bool)) & removed
+        removed &= ~uns
         ts = time.time()
         gate = verify(removed)
         stats["verify_s"] = round(time.time() - ts, 1)
@@ -683,6 +730,28 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
                 f"put back rules {retried}, verifying again")
             stats["verify_first"] = {k: v for k, v in gate.items() if not k.startswith("per_view")}
             gate = verify(removed)
+
+        if uns.any() and gate["passed"]:
+            after = vw.map(_render_view, [(v, ~(removed | uns)) for v in vw.views])
+            ug = compare(before, after, float(cfg["max_hole_pct"]), 1e9)
+            ok_u = ug["hole_pct_max"] <= float(cfg["max_hole_pct"])
+            stats["unsupported_check"] = {"removed": int(uns.sum()) if ok_u else 0, "hole_pct_max": ug["hole_pct_max"],
+                                          "changed_pct_max": ug["changed_pct_max"], "passed": bool(ok_u)}
+            if ok_u:
+                removed |= uns
+            if "unsupported" in stats["rules"]:
+                r = stats["rules"]["unsupported"]
+                if ok_u:
+                    r["removed"] = int(uns.sum())
+                else:
+                    r["put_back"] = r.get("put_back", 0) + int(uns.sum())
+                    r["removed"] = 0
+            log(f"[floaters] floating clusters: {int(uns.sum())} Gaussians, hole max {ug['hole_pct_max']}% -> "
+                f"{'removed' if ok_u else 'kept'}")
+        elif uns.any() and "unsupported" in stats["rules"]:
+            r = stats["rules"]["unsupported"]
+            r["put_back"] = r.get("put_back", 0) + int(uns.sum())
+            r["removed"] = 0
 
     stats["verify"] = gate
     stats["verify_retried_rules"] = retried
