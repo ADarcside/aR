@@ -97,7 +97,7 @@ grid:
   cell_m: 0.05
   height_band_m: [0.2, 1.7]
   n_min: 3
-  agent_radius_m: 0.25
+  agent_radius_m: 0.2       # Room 3: 0.6 m aisle between the furniture and the cupboards (0.25 m erodes it); default stays 0.25
   occupied_opacity_sum: 6.0   # a 5 cm cell is blocked when its Gaussians' opacities in the height band add up to this
   min_opacity: 0.2            # fainter Gaussians are ignored for collision
   min_obstacle_m2: 0.05       # smaller blobs are floaters, not furniture
