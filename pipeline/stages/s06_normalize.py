@@ -222,7 +222,12 @@ def run_s06_normalize(
             r = nz.yaw_rotation(yaw) @ r
             m = nz.build_world_from_splat(r, scale, origin)
             wv = nz.apply(m, xyz[mid])
-            walls_xz = {ax: list(nz.outer_walls(wv[:, ax], 0.02 * cam_y)) for ax in (0, 2)}
+            # A wall inside the walked area is furniture (room 3: a cupboard front and a bed end were taken
+            # for walls); outer_walls then looks beyond the walk on that side
+            wcv = nz.apply(m, path_cams)
+            walked = {ax: tuple(np.percentile(wcv[:, ax], [2, 98])) for ax in (0, 2)}
+            walls_xz = {ax: list(nz.outer_walls(wv[:, ax], 0.02 * cam_y, walked=walked[ax], clearance=0.1 * cam_y))
+                        for ax in (0, 2)}
             span = {ax: walls_xz[ax][1] - walls_xz[ax][0] for ax in (0, 2)}
             length_axis = 0 if span[0] >= span[2] else 2
             estimates = {

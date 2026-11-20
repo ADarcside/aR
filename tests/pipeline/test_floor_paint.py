@@ -111,3 +111,55 @@ def test_dirty_floor_still_painted(dark_frames):
     k2, p, col, stats = fp.floor_paint(scene, np.ones(len(scene.w), bool), grid, cams, tmp, sp,
                                        np.tile([0.45, 0.4, 0.35], (len(sp), 1)), CFG, log=lambda *a: None)
     assert stats["status"] == "painted" and stats["check"]["clean"] is False and len(p)
+
+
+def test_flatten_evens_out_glare_and_keeps_tile_lines():
+    import numpy as np
+    from pipeline import floor_paint as fp
+    cfg = fp.merged_config({})
+    gh, gw = 200, 300
+    yy, xx = np.mgrid[0:gh, 0:gw]
+    lum = np.full((gh, gw), 0.45)
+    lum[(xx % 80) < 2] = 0.30                                              # tile lines (grout)
+    lum += 0.35 * np.exp(-(((xx - 200) ** 2 + (yy - 100) ** 2) / (2 * 60.0 ** 2)))  # window glare patch (~0.4 m)
+    col = np.repeat(lum.reshape(-1, 1), 3, 1)
+    before = fp.floor_unevenness(col, (gh, gw), cfg)
+    flat = fp.flatten_colours(col, (gh, gw), cfg)
+    after = fp.floor_unevenness(flat, (gh, gw), cfg)
+    assert before > 0.1 and after < before / 3
+    img = flat[:, 0].reshape(gh, gw)
+    assert img[100, 83] - img[100, 80] > 0.05                              # grout line still darker
+    assert abs(img[100, 200] - img[100, 120]) <= cfg["flatten_clip"]          # glare 0.35 brighter -> at most the clip
+
+
+def test_flatten_is_off_by_default():
+    from pipeline import floor_paint as fp
+    assert fp.DEFAULTS["flatten"] == "off"
+
+
+def test_flatten_keeps_a_rug_and_auto_needs_a_threshold():
+    import numpy as np
+    from pipeline import floor_paint as fp
+    cfg = fp.merged_config({})
+    gh, gw = 200, 300
+    col = np.full((gh, gw, 3), 0.45)
+    col[50:150, 30:130] = [0.6, 0.25, 0.2]                    # 0.7 m red rug
+    flat = fp.flatten_colours(col.reshape(-1, 3), (gh, gw), cfg).reshape(gh, gw, 3)
+    assert np.abs(flat[100, 80] - col[100, 80]).max() < 0.02  # rug centre untouched
+    assert np.abs(flat[100, 250] - 0.45).max() < 0.02         # plain floor stays plain
+    assert fp.DEFAULTS["flatten_uneven"] is None
+
+
+def test_flatten_colour_even_removes_a_light_cast():
+    import numpy as np
+    from pipeline import floor_paint as fp
+    cfg = fp.merged_config({"flatten_colour": "even"})
+    gh, gw = 200, 300
+    col = np.full((gh, gw, 3), 0.45)
+    yy, xx = np.mgrid[0:gh, 0:gw]
+    cast = np.exp(-(((xx - 80) ** 2 + (yy - 100) ** 2) / (2 * 50.0 ** 2)))
+    col[..., 2] += 0.25 * cast; col[..., 1] -= 0.08 * cast             # purple lamp light
+    flat = fp.flatten_colours(col.reshape(-1, 3), (gh, gw), cfg).reshape(gh, gw, 3)
+    assert np.abs(flat[100, 80] - flat[100, 280]).max() <= cfg["flatten_clip"] + 0.01
+    keep = fp.flatten_colours(col.reshape(-1, 3), (gh, gw), fp.merged_config({})).reshape(gh, gw, 3)
+    assert keep[100, 80, 2] - keep[100, 280, 2] > 0.15                 # default keeps colour patches

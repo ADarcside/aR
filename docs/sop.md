@@ -175,7 +175,7 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 |---|---|---|---|
 | G1 | S01 validate | video at least 90 s and at least 1080p, valid `capture.json` | fix `capture.json`, or film a longer video |
 | G2 | S02 frames | 150 or more sharp frames kept (room config targets 1,000–1,200) | reshoot slower, in brighter light |
-| G3 | S03 camera poses (COLMAP) | 95 % or more of frames registered, mean reprojection error 1.0 px or less, one main model; **plus a human look at the sparse cloud** | reshoot the weak area; try `colmap.mapper: incremental` |
+| G3 | S03 camera poses (COLMAP) | 95 % or more of frames registered, mean reprojection error 1.0 px or less, one main model; **plus a human look at the sparse cloud** | reshoot the weak area; try `colmap.mapper: incremental`. S03 also drops cameras COLMAP placed far from the walk; if it stops with "far from the walk" (over 10 %) on a genuinely large venue with one long walk, set `colmap.far_camera_gate: warn` in a config copy and say so |
 | G4 | S04 training | PSNR 24 dB or more (warning only); **plus a human look at the renders** | retrain with more frames or iterations |
 | G5 | S05 export | valid splat PLY | re-export |
 | G6 | S06 normalize | floor flat to 3 cm or less, scale check within 2 %, room length/width/ceiling agree within 5 %, the walked camera path fits inside the taped room; **plus a human look at the top and side views and `navgrid.png`** | recheck room measurements; if the sizes disagree or the path is too long the model is stretched: re-film with sideways passes and wide end-to-end shots (or set `room_dims_gate`/`path_gate: warn` in a config copy and say so) |

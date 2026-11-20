@@ -395,8 +395,18 @@ def strongest_layer(h: np.ndarray, lo: float, hi: float, bin_size: float, lowest
     return float(centres[int(np.argmax(hist))])
 
 
-def outer_walls(v: np.ndarray, bin_size: float, min_fraction: float = 0.25) -> Tuple[float, float]:
-    """Outermost strong peaks of a wall profile: the two room walls along this axis."""
+def outer_walls(v: np.ndarray, bin_size: float, min_fraction: float = 0.25,
+                walked: Optional[Tuple[float, float]] = None, clearance: float = 0.0,
+                side_fraction: float = 0.15) -> Tuple[float, float]:
+    """
+    Outermost strong peaks of a wall profile: the two room walls along this axis.
+
+    walked = (low, high) extent of the camera path on this axis (2nd/98th percentile). A wall found
+    inside the walked area, or less than clearance beyond it, cannot be the room wall: it is furniture
+    (a cupboard front, the end of a bed) that out-counts a sparsely seen real wall. That side then takes
+    the outermost peak beyond the walked area holding at least side_fraction of the strongest bin there.
+    A wall already clear of the walk is kept as before.
+    """
     lo, hi = np.percentile(v, 0.5), np.percentile(v, 99.5)
     pad = 0.05 * (hi - lo)  # walls sit at the extremes; keep them inside the profile
     lo, hi = lo - pad, hi + pad
@@ -405,7 +415,24 @@ def outer_walls(v: np.ndarray, bin_size: float, min_fraction: float = 0.25) -> T
     peaks = [i for i in range(1, len(hist) - 1) if strong[i] and hist[i] >= hist[i - 1] and hist[i] >= hist[i + 1]]
     if len(peaks) < 2:
         return float(lo), float(hi)
-    return float(centres[peaks[0]]), float(centres[peaks[-1]])
+    a, b = float(centres[peaks[0]]), float(centres[peaks[-1]])
+    if walked is None:
+        return a, b
+    w0, w1 = float(walked[0]), float(walked[1])
+    local = [i for i in range(1, len(hist) - 1) if hist[i] > 0 and hist[i] >= hist[i - 1] and hist[i] >= hist[i + 1]]
+
+    def beyond(outside: List[int], pick_outermost) -> Optional[float]:
+        if not outside:
+            return None
+        top = max(hist[i] for i in outside)
+        ok = [i for i in outside if hist[i] >= side_fraction * top]
+        return float(centres[pick_outermost(ok)]) if ok else None
+
+    if a > w0 - clearance:
+        a = beyond([i for i in local if centres[i] < w0], min) or a
+    if b < w1 + clearance:
+        b = beyond([i for i in local if centres[i] > w1], max) or b
+    return a, b
 
 
 # ---------------------------------------------------------------- shape checks
