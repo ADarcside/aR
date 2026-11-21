@@ -119,5 +119,5 @@ grid:
 ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.py), as Room 3 (21 Nov)
   enabled: true
   step_m: 0.02
-  min_painted_pct: 20
+  min_painted_pct: 10         # K-720 only, this run only (user 21 Nov): photos see ~12% of the ceiling (< 20 default)
   flatten: "on"
