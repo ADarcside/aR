@@ -180,11 +180,15 @@ def sheet_points(grid: Dict[str, Any], cfg: Dict[str, Any]) -> Tuple[np.ndarray,
     return np.c_[xx.ravel(), np.full(xx.size, float(cfg["paint_y_m"])), zz.ravel()], (len(zs), len(xs))
 
 
-def paint_colours(scene: fl.Scene, keep: np.ndarray, grid: Dict[str, Any], cams: Dict[str, Any], frames: Path,
-                  cfg: Dict[str, Any], log=print) -> Tuple[np.ndarray, np.ndarray, Tuple[int, int]]:
-    """Sheet points, their photo colour, and which points the photos saw."""
-    p, shape = sheet_points(grid, cfg)
-    occ = keep & (scene.w[:, 1] > float(cfg["occluder_y_m"])) & (scene.op > float(cfg["occluder_opacity"]))
+def paint_colours(scene: fl.Scene, keep: np.ndarray, grid: Optional[Dict[str, Any]], cams: Dict[str, Any], frames: Path,
+                  cfg: Dict[str, Any], log=print, p: Optional[np.ndarray] = None, occ: Optional[np.ndarray] = None,
+                  shape: Optional[Tuple[int, int]] = None) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Tuple[int, int]]:
+    """Sheet points, their photo colour, which points the photos saw, and the sheet shape.
+    p/occ/shape: another sheet and its occluders (pipeline/ceiling_paint.py); default the floor sheet over the grid."""
+    if p is None:
+        p, shape = sheet_points(grid, cfg)
+    if occ is None:
+        occ = keep & (scene.w[:, 1] > float(cfg["occluder_y_m"])) & (scene.op > float(cfg["occluder_opacity"]))
     _G.update(scene=scene, occ=occ, p=p, cams=cams, cfg=cfg, frames=Path(frames))
     names = sorted(n for n in cams["cams"] if (Path(frames) / n).exists())[::int(cfg["frame_every"])]
     fl.render(scene, (0, 1.5, 0), (1, 1.5, 0), (16, 16))  # compile before fork
@@ -192,7 +196,7 @@ def paint_colours(scene: fl.Scene, keep: np.ndarray, grid: Dict[str, Any], cams:
     workers = int(cfg["workers"]) or os.cpu_count() or 1
     with mp.get_context("fork").Pool(workers) as pool:
         out = [r for r in pool.imap_unordered(_view, names, chunksize=2) if r[1] is not None]
-    log(f"[floor_paint] {len(out)} of {len(names)} photos see the floor ({time.time() - t:.0f} s)")
+    log(f"[floor_paint] {len(out)} of {len(names)} photos see the sheet ({time.time() - t:.0f} s)")
     if not out:
         return p, np.zeros((len(p), 3)), np.zeros(len(p), bool), shape
     sm = float(np.median([r[1][3] for r in out]))
