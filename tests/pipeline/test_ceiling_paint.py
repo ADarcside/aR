@@ -81,6 +81,7 @@ def result(tmp_path_factory):
 def test_sheet_closes_the_ceiling_in_the_photo_colour(result):
     model, tag, (keep, p, col, stats) = result
     assert stats["status"] == "painted" and stats["painted_pct"] > 50
+    assert stats["lift_m"] == 0.0                                  # 60 junk splats up there: too few to lift
     assert np.allclose(p[:, 1], TOP + cp.DEFAULTS["offset_m"])
     assert np.abs(np.median(col, axis=0) - BLUE).max() < 0.1
     # looking straight up through the old hole: closed and blue after, not before
@@ -109,6 +110,29 @@ def test_unseen_ceiling_is_left_alone(tmp_path):
     keep2, p, col, stats = cp.ceiling_paint(model, keep, BOX, cams, tmp_path, {**CFG, "min_cos": 0.9},
                                             log=lambda *a: None)
     assert stats["status"] == "skipped_unseen" and len(p) == 0 and keep2.all()
+
+
+def test_sheet_lifts_behind_a_fan_trained_above_the_ceiling(tmp_path):
+    """Room 3: the blurry ceiling and the fan blades trained 5-20 cm above the measured ceiling. The sheet must go
+    behind the fan (which stays and stays visible), not cut through it."""
+    model, photo, tag = scenes()
+    rng = np.random.default_rng(4)
+    fan = rng.uniform([-0.2, TOP + 0.05, -0.2], [0.2, TOP + 0.2, 0.2], (400, 3))    # seen through the ceiling hole
+    b = Builder()
+    b.add(fan, [0.03, 0.03, 0.03], 0.98, [0.1, 0.1, 0.1], "fan")
+    f, ftag = b.scene()
+    both = fl.Scene(np.r_[model.w, f.w], np.r_[model.op, f.op], np.r_[model.sc, f.sc], np.r_[model.cov, f.cov],
+                    np.r_[model.col, f.col])
+    tags = np.r_[tag, ftag]
+    cams = cameras(tmp_path, photo)
+    keep, p, col, stats = cp.ceiling_paint(both, np.ones(len(tags), bool), BOX, cams, tmp_path, CFG, log=lambda *a: None)
+    assert 0.15 < stats["lift_m"] <= 0.2 and (p[:, 1] > both.w[tags == "fan", 1].max() - 0.02).all()
+    hi = both.w[:, 1] > p[0, 1] + cp.DEFAULTS["remove_above_m"]
+    assert keep[tags == "fan"].all() and not keep[(tags == "junk") & hi].any() and keep[(tags == "junk") & ~hi].all()
+    kept = fl.Scene(both.w[keep], both.op[keep], both.sc[keep], both.cov[keep], both.col[keep])
+    after = fb.backing_scene(kept, p, col, cp.sheet_config(cp.merged_config(CFG)))
+    img, _ = fl.render(after, (0.0, 1.5, 0.0), (0.001, 3.0, 0.0), (32, 32), 10.0)
+    assert np.median(img.reshape(-1, 3), 0).max() < 0.3              # looking up at the fan: still the dark fan
 
 
 def test_off_by_default():

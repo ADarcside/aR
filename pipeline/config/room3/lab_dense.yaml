@@ -101,10 +101,10 @@ floor_paint:                  # floor repaint in S06 (pipeline/floor_paint.py): 
   flatten: "off"              # tried 20 Nov (on + even colour): user preferred the photo-painted floor
 
 ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.py): solid ceiling sheet coloured from the photos
-  enabled: false              # off until tried on this room's photos (needs <run>/frames and the taped room size)
+  enabled: true               # Room 3 (21 Nov): plain ceiling barely trained (holes, dark patches from high views)
   step_m: 0.02
   min_painted_pct: 20         # the photos must see at least this much of the ceiling, else it is left as it is
-  flatten: "off"
+  flatten: "on"               # tried 21 Nov on v4: the evened-out colour hides fan shadows/exposure blotches better
 
 grid:
   cell_m: 0.05

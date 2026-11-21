@@ -6,7 +6,9 @@ patchy layer of faint splats: from a high or upward view there are holes, dark p
 (Room 3, 21 Nov: between the fan grills almost no opaque splats sit at the ceiling at all). This module:
 
   1. Lays a flat sheet of small opaque Gaussians just above the measured ceiling (S06's room box top, from the
-     taped height and the measured ceiling layer), wall to wall, step_m apart.
+     taped height and the measured ceiling layer), wall to wall, step_m apart. A blurry ceiling trains too high and
+     takes the fans with it, so the sheet is lifted behind most of the opaque splats found up to lift_max_m above
+     the measured ceiling (lift_pct): fans stay in front, holes and gaps further back are closed.
   2. Colours it from the photos the same way pipeline/floor_paint.py colours the floor: each photo that sees a
      sheet point (not hidden by opaque splats below the ceiling, ray steep enough) gives a sample, the best
      top_views are kept and their median is the colour. Unseen parts are filled from nearby painted colour,
@@ -14,7 +16,7 @@ patchy layer of faint splats: from a high or upward view there are holes, dark p
   3. Removes splats centred above the sheet inside the room footprint (they can only poke through it), keeping a
      margin to the walls so the wall tops stay.
 
-Things hanging from the ceiling (fans, fan grills, lights) sit below the sheet and stay in front of it. Nothing is
+Things hanging from the ceiling (fans, fan grills, lights) sit in front of the sheet and stay. Nothing is
 painted when the photos saw too little of the ceiling (min_painted_pct): a guessed ceiling is worse than none.
 Off by default; every number comes from the room's own photos and the room box.
 
@@ -38,7 +40,11 @@ from pipeline import floor_paint as fp
 
 DEFAULTS: Dict[str, Any] = {
     "enabled": False,
-    "offset_m": 0.01,            # sheet this far above the room box top (the measured ceiling)
+    "offset_m": 0.01,            # sheet this far above the room box top (the measured ceiling), or above the lift
+    "lift_pct": 90.0,            # a blurry ceiling trains too high, and fans with it (Room 3: fan blades 5-20 cm above
+                                 # the measured ceiling): the sheet goes behind this share of the opaque splats found
+    "lift_max_m": 0.4,           # up to this far above the measured ceiling, so fans and lights stay in front
+    "lift_min_splats": 100,      # fewer opaque splats up there than this: no lift
     "step_m": 0.02,              # a plain ceiling needs no 7 mm detail: 2 cm keeps it closed at a quarter of the count
     "sigma_m": 0.014,
     "thick_m": 0.002,
@@ -69,14 +75,32 @@ def merged_config(cfg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return out
 
 
-def sheet_points(room_box: Dict[str, Any], cfg: Dict[str, Any]) -> Tuple[np.ndarray, Tuple[int, int], float]:
-    """Grid of sheet points over the room footprint (walls), at the ceiling + offset_m."""
+def footprint(w: np.ndarray, room_box: Dict[str, Any], margin_m: float) -> np.ndarray:
+    """Points inside the walls by margin_m (top view)."""
+    (x0, _, z0), (x1, _, z1) = room_box["min"], room_box["max"]
+    return (w[:, 0] > x0 + margin_m) & (w[:, 0] < x1 - margin_m) & (w[:, 2] > z0 + margin_m) & (w[:, 2] < z1 - margin_m)
+
+
+def ceiling_lift(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg: Dict[str, Any]) -> float:
+    """How far above the measured ceiling the sheet goes: behind lift_pct of the opaque splats the model put between
+    the measured ceiling and lift_max_m above it (inside the walls). 0 when there are too few."""
+    top = float(room_box["max"][1])
+    y = scene.w[:, 1]
+    up = (keep & footprint(scene.w, room_box, float(cfg["remove_wall_margin_m"])) & (scene.op > float(cfg["occluder_opacity"]))
+          & (y > top) & (y < top + float(cfg["lift_max_m"])))
+    if up.sum() < int(cfg["lift_min_splats"]):
+        return 0.0
+    return float(np.percentile(y[up], float(cfg["lift_pct"])) - top)
+
+
+def sheet_points(room_box: Dict[str, Any], cfg: Dict[str, Any], lift: float = 0.0) -> Tuple[np.ndarray, Tuple[int, int], float]:
+    """Grid of sheet points over the room footprint (walls), at the ceiling + lift + offset_m."""
     (x0, _, z0), (x1, top, z1) = room_box["min"], room_box["max"]
     st = float(cfg["step_m"])
     xs = np.arange(x0 + st / 2, x1, st)
     zs = np.arange(z0 + st / 2, z1, st)
     xx, zz = np.meshgrid(xs, zs)
-    y = float(top) + float(cfg["offset_m"])
+    y = float(top) + lift + float(cfg["offset_m"])
     return np.c_[xx.ravel(), np.full(xx.size, y), zz.ravel()], (len(zs), len(xs)), y
 
 
@@ -97,12 +121,13 @@ def ceiling_paint(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], c
     """Returns (keep without the splats above the sheet, sheet points, sheet colours, stats).
     No sheet (empty arrays, keep unchanged) when the photos saw too little of the ceiling."""
     cfg = merged_config(cfg)
-    p, shape, y = sheet_points(room_box, cfg)
+    lift = ceiling_lift(scene, keep, room_box, cfg)
+    p, shape, y = sheet_points(room_box, cfg, lift)
     occ = keep & (scene.w[:, 1] < y - float(cfg["occluder_gap_m"])) & (scene.op > float(cfg["occluder_opacity"]))
     pcfg = paint_config(cfg)
     _, col, seen, _ = fp.paint_colours(scene, keep, None, cams, frames, pcfg, log, p=p, occ=occ, shape=shape)
     seen_pct = round(100 * float(seen.mean()), 1)
-    stats: Dict[str, Any] = {"sheet_y_m": round(y, 3), "sheet": int(len(p)), "seen_pct": seen_pct,
+    stats: Dict[str, Any] = {"sheet_y_m": round(y, 3), "lift_m": round(lift, 3), "sheet": int(len(p)), "seen_pct": seen_pct,
                              "camera_frame": cams.get("frame")}
     if seen_pct < float(cfg["min_painted_pct"]):
         log(f"[ceiling_paint] photos saw only {seen_pct}% of the ceiling (< {cfg['min_painted_pct']}%): left as it is")
@@ -113,11 +138,8 @@ def ceiling_paint(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], c
         final = fp.flatten_colours(final, shape, {**cfg, "paint_step_m": cfg["step_m"]})
     above = np.zeros(len(keep), bool)
     if cfg["remove_above"]:
-        (x0, _, z0), (x1, _, z1) = room_box["min"], room_box["max"]
-        mg = float(cfg["remove_wall_margin_m"])
-        w = scene.w
-        above = (keep & (w[:, 1] > y + float(cfg["remove_above_m"]))
-                 & (w[:, 0] > x0 + mg) & (w[:, 0] < x1 - mg) & (w[:, 2] > z0 + mg) & (w[:, 2] < z1 - mg))
+        above = (keep & (scene.w[:, 1] > y + float(cfg["remove_above_m"]))
+                 & footprint(scene.w, room_box, float(cfg["remove_wall_margin_m"])))
     stats.update({"status": "painted", "painted_pct": round(100 * float(painted.mean()), 1),
                   "rgb": [round(float(v), 3) for v in np.median(final, 0)], "flattened": flat,
                   "removed_above": int(above.sum())})
