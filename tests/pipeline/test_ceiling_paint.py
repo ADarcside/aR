@@ -82,6 +82,7 @@ def test_sheet_closes_the_ceiling_in_the_photo_colour(result):
     model, tag, (keep, p, col, stats) = result
     assert stats["status"] == "painted" and stats["painted_pct"] > 50
     assert stats["lift_m"] == 0.0                                  # 60 junk splats up there: too few to lift
+    assert stats["planar_share"] >= 0.9
     assert np.allclose(p[:, 1], TOP + cp.DEFAULTS["offset_m"])
     assert np.abs(np.median(col, axis=0) - BLUE).max() < 0.1
     # looking straight up through the old hole: closed and blue after, not before
@@ -133,6 +134,21 @@ def test_sheet_lifts_behind_a_fan_trained_above_the_ceiling(tmp_path):
     after = fb.backing_scene(kept, p, col, cp.sheet_config(cp.merged_config(CFG)))
     img, _ = fl.render(after, (0.0, 1.5, 0.0), (0.001, 3.0, 0.0), (32, 32), 10.0)
     assert np.median(img.reshape(-1, 3), 0).max() < 0.3              # looking up at the fan: still the dark fan
+
+
+def test_sloped_ceiling_is_left_alone(tmp_path):
+    """A ceiling rising 1.2 m across the room (attic, atrium): one flat sheet would be a false ceiling."""
+    b = Builder()
+    xs = np.arange(-HALF, HALF, 0.06)
+    zs = np.arange(-HALF, HALF, 0.06)
+    xx, zz = np.meshgrid(xs, zs)
+    pts = np.c_[xx.ravel(), TOP + 1.2 * (xx.ravel() + HALF) / (2 * HALF), zz.ravel()]
+    b.add(pts, [0.04, 0.005, 0.04], 0.95, [0.9, 0.9, 0.9], "slope")
+    b.add(np.c_[xx.ravel(), np.zeros(xx.size), zz.ravel()], [0.04, 0.005, 0.04], 0.95, [0.5, 0.4, 0.3], "floor")
+    scene, tag = b.scene()
+    keep, p, col, stats = cp.ceiling_paint(scene, np.ones(len(tag), bool), BOX, {"cams": {}}, tmp_path, CFG,
+                                           log=lambda *a: None)
+    assert stats["status"] == "not_planar" and stats["planar_share"] < 0.6 and len(p) == 0 and keep.all()
 
 
 def test_off_by_default():

@@ -44,12 +44,16 @@ DEFAULTS: Dict[str, Any] = {
     "lift_pct": 90.0,            # a blurry ceiling trains too high, and fans with it (Room 3: fan blades 5-20 cm above
                                  # the measured ceiling): the sheet goes behind this share of the opaque splats found
     "lift_max_m": 0.4,           # up to this far above the measured ceiling, so fans and lights stay in front
-    "lift_min_splats": 100,      # fewer opaque splats up there than this: no lift
+    "lift_min_per_m2": 20.0,     # fewer opaque splats up there than this per m2 of ceiling: no lift (Room 3 v4: 1725)
+    "planar_tile_m": 0.5,        # flat-ceiling check: per 0.5 m tile, the highest dense layer of opaque splats
+    "planar_band_m": [0.25, 0.6],  # must lie within this far below / above the measured ceiling
+    "min_planar_share": 0.6,     # in at least this share of the tiles that see a ceiling, else nothing is painted
+                                 # (sloped, vaulted or stepped ceilings, atriums). Room 3 (flat, messy): 0.93
     "step_m": 0.02,              # a plain ceiling needs no 7 mm detail: 2 cm keeps it closed at a quarter of the count
     "sigma_m": 0.014,
     "thick_m": 0.002,
     "opacity": 0.99,
-    "occluder_gap_m": 0.05,      # splats more than this below the ceiling and more opaque than occluder_opacity hide it
+    "occluder_gap_m": 0.05,      # splats more than this below the sheet and more opaque than occluder_opacity hide it
     "occluder_opacity": 0.5,
     "max_occlusion": 0.5,
     "min_cos": 0.2,              # the phone looks along the room: ceiling rays are shallow, so accept flatter views
@@ -81,16 +85,52 @@ def footprint(w: np.ndarray, room_box: Dict[str, Any], margin_m: float) -> np.nd
     return (w[:, 0] > x0 + margin_m) & (w[:, 0] < x1 - margin_m) & (w[:, 2] > z0 + margin_m) & (w[:, 2] < z1 - margin_m)
 
 
-def ceiling_lift(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg: Dict[str, Any]) -> float:
+def ceiling_lift(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg: Dict[str, Any]) -> Dict[str, Any]:
     """How far above the measured ceiling the sheet goes: behind lift_pct of the opaque splats the model put between
-    the measured ceiling and lift_max_m above it (inside the walls). 0 when there are too few."""
+    the measured ceiling and lift_max_m above it (inside the walls). 0 when there are too few per m2."""
     top = float(room_box["max"][1])
     y = scene.w[:, 1]
     up = (keep & footprint(scene.w, room_box, float(cfg["remove_wall_margin_m"])) & (scene.op > float(cfg["occluder_opacity"]))
           & (y > top) & (y < top + float(cfg["lift_max_m"])))
-    if up.sum() < int(cfg["lift_min_splats"]):
-        return 0.0
-    return float(np.percentile(y[up], float(cfg["lift_pct"])) - top)
+    (x0, _, z0), (x1, _, z1) = room_box["min"], room_box["max"]
+    area = max((x1 - x0) * (z1 - z0), 1e-6)
+    out: Dict[str, Any] = {"lift_m": 0.0, "lift_splats": int(up.sum()), "lift_per_m2": round(float(up.sum()) / area, 1)}
+    if up.sum() < float(cfg["lift_min_per_m2"]) * area:
+        return out
+    p50, p90 = np.percentile(y[up], [50, float(cfg["lift_pct"])]) - top
+    out.update({"lift_m": round(float(p90), 3), "lift_p50_m": round(float(p50), 3),
+                "lift_at_max": bool(p90 >= float(cfg["lift_max_m"]) - 0.02)})
+    return out
+
+
+def planar_share(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg: Dict[str, Any]) -> Optional[float]:
+    """Share of the ceiling tiles whose highest dense layer of opaque splats lies near the measured ceiling.
+    Tiles whose highest layer is below 0.8 x the ceiling saw no ceiling and don't count. None: no tile counts."""
+    top = float(room_box["max"][1])
+    lo_b, hi_b = (float(v) for v in cfg["planar_band_m"])
+    w = scene.w
+    m = (keep & footprint(w, room_box, float(cfg["remove_wall_margin_m"])) & (scene.op > float(cfg["occluder_opacity"]))
+         & (w[:, 1] > 0.6 * top) & (w[:, 1] < top + 2 * hi_b + 0.5))
+    if not m.any():
+        return None
+    t = float(cfg["planar_tile_m"])
+    ix = np.floor((w[m, 0] - room_box["min"][0]) / t).astype(np.int64)
+    iz = np.floor((w[m, 2] - room_box["min"][2]) / t).astype(np.int64)
+    yy = w[m, 1]
+    key = ix * 100003 + iz
+    bins = np.arange(0.6 * top, top + 2 * hi_b + 0.55, 0.05)
+    near = total = 0
+    for k in np.unique(key):
+        s = key == k
+        if s.sum() < 20:
+            continue
+        h, e = np.histogram(yy[s], bins=bins)
+        ok = np.flatnonzero(h >= max(5, 0.05 * s.sum()))
+        if not len(ok) or e[ok.max()] < 0.8 * top:
+            continue
+        total += 1
+        near += int(top - lo_b <= e[ok.max()] <= top + hi_b)
+    return round(near / total, 3) if total else None
 
 
 def sheet_points(room_box: Dict[str, Any], cfg: Dict[str, Any], lift: float = 0.0) -> Tuple[np.ndarray, Tuple[int, int], float]:
@@ -119,16 +159,24 @@ def sheet_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
 def ceiling_paint(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cams: Dict[str, Any], frames: Path,
                   cfg: Optional[Dict[str, Any]] = None, log=print) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Dict[str, Any]]:
     """Returns (keep without the splats above the sheet, sheet points, sheet colours, stats).
-    No sheet (empty arrays, keep unchanged) when the photos saw too little of the ceiling."""
+    No sheet (empty arrays, keep unchanged) when the ceiling isn't flat or the photos saw too little of it."""
     cfg = merged_config(cfg)
+    planar = planar_share(scene, keep, room_box, cfg)
     lift = ceiling_lift(scene, keep, room_box, cfg)
-    p, shape, y = sheet_points(room_box, cfg, lift)
+    p, shape, y = sheet_points(room_box, cfg, lift["lift_m"])
+    stats: Dict[str, Any] = {"sheet_y_m": round(y, 3), **lift, "planar_share": planar, "sheet": int(len(p)),
+                             "camera_frame": cams.get("frame")}
+    log(f"[ceiling_paint] measured ceiling {room_box['max'][1]:.3f} m, flat share {planar}, lift {lift}")
+    if planar is None or planar < float(cfg["min_planar_share"]):
+        log(f"[ceiling_paint] ceiling not flat enough for one sheet (share {planar} < {cfg['min_planar_share']}): left as it is")
+        return keep, np.zeros((0, 3)), np.zeros((0, 3)), {**stats, "status": "not_planar"}
+    # occluders: solid splats in front of the sheet. Fans trained above the measured ceiling must count, or their
+    # blades get painted onto the ceiling (seen on the v4 try-out with the sheet at the measured ceiling)
     occ = keep & (scene.w[:, 1] < y - float(cfg["occluder_gap_m"])) & (scene.op > float(cfg["occluder_opacity"]))
     pcfg = paint_config(cfg)
     _, col, seen, _ = fp.paint_colours(scene, keep, None, cams, frames, pcfg, log, p=p, occ=occ, shape=shape)
     seen_pct = round(100 * float(seen.mean()), 1)
-    stats: Dict[str, Any] = {"sheet_y_m": round(y, 3), "lift_m": round(lift, 3), "sheet": int(len(p)), "seen_pct": seen_pct,
-                             "camera_frame": cams.get("frame")}
+    stats["seen_pct"] = seen_pct
     if seen_pct < float(cfg["min_painted_pct"]):
         log(f"[ceiling_paint] photos saw only {seen_pct}% of the ceiling (< {cfg['min_painted_pct']}%): left as it is")
         return keep, np.zeros((0, 3)), np.zeros((0, 3)), {**stats, "status": "skipped_unseen"}
