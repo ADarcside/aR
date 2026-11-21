@@ -66,8 +66,10 @@ DEFAULTS: Dict[str, Any] = {
     "fog_min_y_m": 0.3,
     "fog_keep_plane_m": 0.05,     # Gaussians centred within this of a wall plane are the wall itself: kept
     "covers": [],                 # [{name, min: [x, y, z], max: [x, y|"ceiling", z], faces: ["-x", "+z", ...],
-                                  #   remove: all | fog | needles, clear_front_m}]
+                                  #   remove: all | fog | needles, clear_front_m; fog_size_m, fog_max_opacity,
+                                  #   needle_min_m, needle_ratio override the defaults per cover}]
     "colour_rgb": None,           # fixed colour for cover panels (a clean wall as the model shows it); default: walls
+    "fog_max_opacity": 0.0,       # remove: fog also takes Gaussians fainter than this (0 = size only); per cover too
     "needle_min_m": 0.04,         # remove: needles = Gaussians longer than this and needle_ratio x their middle axis
     "needle_ratio": 5.0,
     "clear_front_m": 0.1,
@@ -259,10 +261,11 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
         front = float(cv.get("clear_front_m", cfg["clear_front_m"]))
         what = str(cv.get("remove", "all"))
         inbox = keep & np.all((w > lo) & (w < hi), axis=1)
-        if what == "fog":          # only the fog: large Gaussians (things in the box stay)
-            inbox &= smax > float(cfg["fog_size_m"])
+        get = lambda k: float(cv.get(k, cfg[k]))
+        if what == "fog":          # only the fog: large or see-through Gaussians (solid small things in the box stay)
+            inbox &= (smax > get("fog_size_m")) | (scene.op < get("fog_max_opacity"))
         elif what == "needles":    # only long thin streaks (a fan or mesh that trained as spikes)
-            inbox &= (smax > float(cfg["needle_min_m"])) & (smax > float(cfg["needle_ratio"]) * smid)
+            inbox &= (smax > get("needle_min_m")) & (smax > get("needle_ratio") * smid)
         elif what != "all":
             raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog or needles")
         n_in = int(inbox.sum())
