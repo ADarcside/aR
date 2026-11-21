@@ -247,3 +247,25 @@ def test_pale_removal_and_texture_patch_fills_only_holes_from_the_reference():
     assert axis == 1 and np.allclose(p[:, 1], 2.01) and len(p)
     assert np.all((p[:, 0] > 0.37) & (p[:, 0] < 0.83) & (p[:, 2] > 0.37) & (p[:, 2] < 0.83))   # only in the hole
     assert all(np.isclose(browns, c).all(1).any() for c in col)                                  # real colours only
+
+
+def test_all_but_objects_keeps_objects_and_keep_boxes_only():
+    """remove: all_but_objects clears light/tinted blobs in the box, keeps a dark solid object (a ladder rail) with
+    the light splats touching it, and keeps anything in a listed keep box (a white broom handle)."""
+    b = Builder()
+    rng = np.random.default_rng(1)
+    b.add(np.c_[np.full(80, 0.3), np.linspace(0.4, 1.2, 80), np.full(80, 0.3)], [0.01, 0.01, 0.01], 0.95,
+          [0.15, 0.2, 0.15], "rail")
+    b.add(np.array([[0.305, 0.8, 0.3]]), [0.01, 0.01, 0.01], 0.95, [0.9, 0.9, 0.9], "rail_highlight")
+    b.add(rng.uniform([0.5, 0.5, 0.5], [0.9, 1.5, 0.9], (30, 3)), [0.06, 0.06, 0.06], 0.6, [0.9, 0.8, 0.75], "blob")
+    b.add(np.c_[np.linspace(0.1, 0.9, 20), np.full(20, 0.7), np.full(20, 0.15)], [0.01, 0.01, 0.01], 0.95,
+          [0.92, 0.92, 0.9], "broom")
+    s, tag = b.scene()
+    cover = {"name": "nook", "min": [0.0, 0.3, 0.0], "max": [1.0, 1.6, 1.0], "remove": "all_but_objects",
+             "keep": [{"min": [0.05, 0.65, 0.1], "max": [0.95, 0.75, 0.2]}]}
+    keep, sheets, stats = wc.wall_cover(s, np.ones(len(tag), bool), BOX,
+                                        {"enabled": True, "walls": False, "fog": False, "covers": [cover]},
+                                        log=lambda *a: None)
+    for k in ("rail", "rail_highlight", "broom"):
+        assert keep[tag == k].all(), k
+    assert not keep[tag == "blob"].any() and not sheets

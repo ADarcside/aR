@@ -66,7 +66,8 @@ DEFAULTS: Dict[str, Any] = {
     "fog_min_y_m": 0.3,
     "fog_keep_plane_m": 0.05,     # Gaussians centred within this of a wall plane are the wall itself: kept
     "covers": [],                 # [{name, min: [x, y, z], max: [x, y|"ceiling", z], faces: ["-x", "+z", ...],
-                                  #   remove: all | fog | needles | pale, clear_front_m;
+                                  #   remove: all | fog | needles | pale | all_but_objects (keep: [{min, max}]),
+                                  #   clear_front_m;
                                   #   texture_from: {min, max} clean patch whose pattern fills only the holes; fog_size_m, fog_max_opacity,
                                   #   needle_min_m, needle_ratio override the defaults per cover}]
     "colour_rgb": None,           # fixed colour for cover panels (a clean wall as the model shows it); default: walls
@@ -78,6 +79,8 @@ DEFAULTS: Dict[str, Any] = {
     "speckle_plane_m": 0.03,      # Gaussians within this of a listed face plane are the wall itself and always stay
     "pale_min_lum": 0.45,         # remove: pale = light, unsaturated Gaussians (white blotches/haze); coloured or dark
     "pale_max_chroma": 0.25,      # things (a brown frame, a red bucket) stay
+    "object_min_cluster": 40,     # remove: all_but_objects keeps 2 cm-voxel clusters of this many dark or coloured
+    "object_keep_m": 0.015,       # solid Gaussians (a ladder, a bucket) plus anything this close to them
     "hole_m": 0.03,               # texture_from panels: points within this (in plane) of a solid Gaussian are not holes
     "clear_front_m": 0.1,
 }
@@ -276,8 +279,13 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
         elif what == "pale":       # only light, unsaturated Gaussians (white blotches seen through a hole)
             c = scene.col
             inbox &= (c.mean(1) > get("pale_min_lum")) & (c.max(1) - c.min(1) < get("pale_max_chroma"))
+        elif what == "all_but_objects":   # everything except real objects and the listed keep boxes: only the
+            inbox &= ~objects(scene, inbox, lo, get("object_min_cluster"), get("object_keep_m"))  # panel shows
+            for kb in cv.get("keep", []) or []:
+                inbox &= ~np.all((w > np.array(kb["min"], float)) & (w < np.array(kb["max"], float)), axis=1)
         elif what != "all":
-            raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog, needles or pale")
+            raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog, needles, pale or "
+                             "all_but_objects")
         n_sp = 0
         if int(cv.get("speckle_cluster", cfg["speckle_cluster"])) > 0:
             sp = speckles(w, keep & ~inbox & np.all((w > lo) & (w < hi), axis=1), lo, hi, cv.get("faces", []),
@@ -313,6 +321,34 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
     log(f"[wall_cover] walls {stats['walls']}, fog removed {stats.get('fog_removed', 0)}, covers {stats['covers']}, "
         f"{stats['sheet']} sheet points up to {top:.3f} m")
     return keep & ~remove, sheets, stats
+
+
+def objects(scene: fl.Scene, cand: np.ndarray, lo: np.ndarray, min_cluster: float, keep_m: float) -> np.ndarray:
+    """Real objects among cand: dark (mean < 0.45) or coloured (chroma > 0.35) solid Gaussians in 26-connected
+    2 cm-voxel clusters of at least min_cluster, plus every candidate within keep_m of them. Plain wall skin and
+    the soft tinted blobs in front of it are light and unsaturated, so they are not objects.
+    Room 3 corner (21 Nov): ladder and bucket stay, the tinted blobs (shifting circles) in front of the wall go."""
+    from scipy import ndimage as ndi
+    from scipy.spatial import cKDTree
+    out = np.zeros(len(cand), bool)
+    ci = np.flatnonzero(cand)
+    c = scene.col[ci]
+    lum, chroma = c.mean(1), c.max(1) - c.min(1)
+    oi = ci[((lum < 0.45) | (chroma > 0.35)) & (scene.op[ci] > 0.5)]
+    if not len(oi):
+        return out
+    k = np.floor((scene.w[oi] - lo) / 0.02).astype(np.int64)
+    k -= k.min(0)
+    occ = np.zeros(tuple(k.max(0) + 1), np.int32)
+    np.add.at(occ, tuple(k.T), 1)
+    lab, _ = ndi.label(occ > 0, structure=np.ones((3, 3, 3)))
+    cl = lab[tuple(k.T)]
+    obj = oi[np.bincount(cl)[cl] >= int(min_cluster)]
+    if not len(obj):
+        return out
+    d, _ = cKDTree(scene.w[obj]).query(scene.w[ci], distance_upper_bound=float(keep_m))
+    out[ci[np.isfinite(d)]] = True
+    return out
 
 
 def texture_panel(scene: fl.Scene, keep: np.ndarray, p: np.ndarray, axis: int, others, lo: np.ndarray,

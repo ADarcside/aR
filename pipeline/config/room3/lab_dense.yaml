@@ -125,6 +125,12 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       fog_max_opacity: 0.35                    # z max 2.12: the real wall in this corner is ~5-15 cm behind the
       speckle_cluster: 50                      # room-box plane (1.969); a panel there hid the back of the ladder (v4h)
       faces: ["+x", "+z"]                      # speckles: loose specks left in front of the wall (user, v4h)
+    - name: corner nook, everything but objects  # user (21 Nov, v4i): tinted spots and soft circles that shift as you
+      min: [2.25, 0.3, 1.6]                       # move, in front of the covered corner wall. Everything in the nook
+      max: [3.3, 2.6, 2.3]                        # goes except the objects (ladder, bucket rim, clips: dark/coloured
+      remove: all_but_objects                     # clusters) so only the still wall panel shows. From the cupboard
+      keep:                                       # edge (x 2.25) past the door jamb (z 1.6) to behind the real walls
+        - {min: [2.25, 0.66, 1.72], max: [3.0, 0.84, 1.9]}   # broom handle (white + yellow, leaning on the ladder)
     - name: fog in front of the door           # same fog removal in front of the door, stopping 6 cm short of the
       min: [1.9, 0.3, 0.6]                     # wall plane (x 3.097) so the door's own flat Gaussians stay; no panel
       max: [3.04, 2.6, 1.55]
