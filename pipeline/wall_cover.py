@@ -72,6 +72,9 @@ DEFAULTS: Dict[str, Any] = {
     "fog_max_opacity": 0.0,       # remove: fog also takes Gaussians fainter than this (0 = size only); per cover too
     "needle_min_m": 0.04,         # remove: needles = Gaussians longer than this and needle_ratio x their middle axis
     "needle_ratio": 5.0,
+    "speckle_cluster": 0,         # per cover: > 0 also removes loose specks in the box, i.e. Gaussians in 2 cm-voxel clusters
+    "speckle_voxel_m": 0.02,      # with fewer than this many Gaussians (the ladder, bucket, broom are clusters of 100s);
+    "speckle_plane_m": 0.03,      # Gaussians within this of a listed face plane are the wall itself and always stay
     "clear_front_m": 0.1,
 }
 
@@ -268,6 +271,12 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             inbox &= (smax > get("needle_min_m")) & (smax > get("needle_ratio") * smid)
         elif what != "all":
             raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog or needles")
+        n_sp = 0
+        if int(cv.get("speckle_cluster", cfg["speckle_cluster"])) > 0:
+            sp = speckles(w, keep & ~inbox & np.all((w > lo) & (w < hi), axis=1), lo, hi, cv.get("faces", []),
+                          int(cv.get("speckle_cluster", cfg["speckle_cluster"])), get("speckle_voxel_m"), get("speckle_plane_m"))
+            n_sp = int(sp.sum())
+            inbox |= sp
         n_in = int(inbox.sum())
         remove |= inbox
         panels = 0
@@ -283,7 +292,7 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             sheets.append((p, np.tile(cover_col, (len(p), 1)), axis))
             panels += len(p)
         stats["covers"].append({"name": cv.get("name", ""), "min": lo.round(3).tolist(), "max": hi.round(3).tolist(),
-                                "remove": what, "faces": list(cv.get("faces", [])), "removed_inside": n_in,
+                                "remove": what, "faces": list(cv.get("faces", [])), "removed_inside": n_in, "speckles": n_sp,
                                 "panel": panels})
     stats["cover_rgb"] = [round(float(v), 3) for v in cover_col]
     stats["removed"] = int(remove.sum())
@@ -291,6 +300,31 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
     log(f"[wall_cover] walls {stats['walls']}, fog removed {stats.get('fog_removed', 0)}, covers {stats['covers']}, "
         f"{stats['sheet']} sheet points up to {top:.3f} m")
     return keep & ~remove, sheets, stats
+
+
+def speckles(w: np.ndarray, cand: np.ndarray, lo: np.ndarray, hi: np.ndarray, faces, min_cluster: int, voxel: float,
+             plane: float) -> np.ndarray:
+    """Loose specks among cand: Gaussians whose 26-connected cluster of occupied voxels holds fewer than min_cluster
+    Gaussians. Gaussians within `plane` of a listed face plane (the wall the panel goes behind) are never specks.
+    Room 3 corner (21 Nov): the colourful specks left in front of the covered wall; ladder/bucket/broom are 100s."""
+    from scipy import ndimage as ndi
+    out = np.zeros(len(w), bool)
+    sel = cand.copy()
+    for f in faces:
+        axis, side = FACES[f]
+        at = hi[axis] if side else lo[axis]
+        sel &= np.abs(w[:, axis] - at) > plane
+    ci = np.flatnonzero(sel)
+    if not len(ci):
+        return out
+    k = np.floor((w[ci] - lo) / voxel).astype(np.int64)
+    occ = np.zeros(tuple(k.max(0) + 1), np.int32)
+    np.add.at(occ, tuple(k.T), 1)
+    lab, n = ndi.label(occ > 0, structure=np.ones((3, 3, 3)))
+    cl = lab[tuple(k.T)]
+    size = np.bincount(cl, minlength=n + 1)
+    out[ci[size[cl] < min_cluster]] = True
+    return out
 
 
 def sheets_scene(scene: fl.Scene, sheets: List[Tuple[np.ndarray, np.ndarray, int]], cfg: Dict[str, Any]) -> fl.Scene:

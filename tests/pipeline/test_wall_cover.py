@@ -207,3 +207,18 @@ def test_cover_modes_fog_and_needles_and_fixed_colour():
     (p, col, axis), = sheets
     assert axis == 0 and np.allclose(p[:, 0], 0.5) and np.allclose(col, [0.82, 0.82, 0.8])
     assert stats["cover_rgb"] == [0.82, 0.82, 0.8] and [c["removed_inside"] for c in stats["covers"]] == [1, 1]
+
+
+def test_speckles_removes_loose_specks_keeps_objects_and_wall():
+    import numpy as np
+    from pipeline import wall_cover as wc
+    rng = np.random.default_rng(0)
+    obj = rng.uniform([0.4, 0.4, 0.4], [0.5, 0.6, 0.5], (300, 3))          # a solid object: one big cluster
+    specks = np.array([[0.2, 0.2, 0.2], [0.8, 0.9, 0.3], [0.3, 0.8, 0.7]])  # three loose specks
+    wall = np.c_[rng.uniform(0, 1, 50), rng.uniform(0, 1, 50), np.full(50, 0.99)]  # on the +z face plane
+    w = np.r_[obj, specks, wall]
+    lo, hi = np.zeros(3), np.ones(3)
+    sp = wc.speckles(w, np.ones(len(w), bool), lo, hi, ["+z"], 50, 0.02, 0.03)
+    assert not sp[:300].any()
+    assert sp[300:303].all()
+    assert not sp[303:].any()
