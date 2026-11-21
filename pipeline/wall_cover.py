@@ -43,8 +43,11 @@ DEFAULTS: Dict[str, Any] = {
     "solid_opacity": 0.5,
     "colour_band_m": 0.05,        # wall surface: within this of the plane, for the colour
     "colour_heights": [0.3, 0.9],  # share of the wall height used for the colour (skirting and ceiling edge left out)
+    "one_colour": False,          # true: every wall gets the median of all walls (one cream), not its own
     "colour_min_samples": 500,    # splat-colour fallback (no photos)
     "colour_step_m": 0.1,         # photo colour: sample the wall every 10 cm (one even colour needs no detail)
+    "bright_gap": 0.12,           # wall tiles the photos see this much brighter than the wall (luminance) are windows
+    "bright_share": 0.5,          # (at least this share of their seen points): no sheet, no fog removal there
     "colour_min_seen": 50,        # sample points the photos must see, else the median of all walls
     "occluder_gap_m": 0.05,       # solid Gaussians this far in front of the wall hide it from a photo (furniture)
     "max_occlusion": 0.5,
@@ -126,23 +129,43 @@ def plane_grid(axis: int, at: float, ranges: Dict[int, Tuple[float, float]], ste
 
 
 def photo_colour(scene: fl.Scene, keep: np.ndarray, wall: Dict[str, Any], opening: np.ndarray, t: float, top: float,
-                 cams: Dict[str, Any], frames, cfg: Dict[str, Any], log=print) -> np.ndarray:
-    """Photo colour samples [k, 3] of one wall (coarse points on the wall plane, openings and furniture left out)."""
+                 cams: Dict[str, Any], frames, cfg: Dict[str, Any], log=print) -> Tuple[np.ndarray, np.ndarray]:
+    """Photo colour of one wall from coarse points on the wall plane (structural openings and furniture left out).
+    Returns (colour samples [k, 3] within colour_heights, bright tiles [ny, nu]: tiles the photos see much brighter
+    than the wall, i.e. windows and glass, which get no sheet)."""
     from pipeline import floor_paint as fp
     h0, h1 = (float(v) * top for v in cfg["colour_heights"])
-    p, _ = plane_grid(wall["axis"], wall["at"], {wall["u"]: (wall["lo"], wall["hi"]), 1: (h0, h1)},
+    p, _ = plane_grid(wall["axis"], wall["at"], {wall["u"]: (wall["lo"], wall["hi"]), 1: (0.0, top)},
                       float(cfg["colour_step_m"]))
     iu = np.clip(((p[:, wall["u"]] - wall["lo"]) / t).astype(np.int64), 0, opening.shape[1] - 1)
     iy = np.clip((p[:, 1] / t).astype(np.int64), 0, opening.shape[0] - 1)
-    p = p[~opening[iy, iu]]
+    ok = ~opening[iy, iu]
+    p, iu, iy = p[ok], iu[ok], iy[ok]
+    bright = np.zeros_like(opening)
     if not len(p):
-        return np.zeros((0, 3))
-    occ = keep & (scene.op > float(cfg["solid_opacity"])) & (inside_depth(scene.w, wall) > float(cfg["occluder_gap_m"]))
+        return np.zeros((0, 3)), bright
+    # furniture hides the wall; fog and window glare (large Gaussians) don't count
+    occ = (keep & (scene.op > float(cfg["solid_opacity"])) & (inside_depth(scene.w, wall) > float(cfg["occluder_gap_m"]))
+           & (scene.sc.max(1) <= float(cfg["fog_size_m"])))
     pcfg = fp.merged_config({**{k: cfg[k] for k in ("max_occlusion", "min_cos", "top_views", "render_div",
                                                     "frame_every", "workers")},
                              "occluder_opacity": cfg["solid_opacity"], "normal_axis": wall["axis"]})
     _, col, seen, _ = fp.paint_colours(scene, keep, None, cams, frames, pcfg, log, p=p, occ=occ, shape=(1, len(p)))
-    return col[seen]
+    band = seen & (p[:, 1] > h0) & (p[:, 1] < h1)
+    if seen.any():
+        lum = col @ np.array([0.299, 0.587, 0.114])
+        ref = float(np.median(lum[band])) if band.any() else float(np.median(lum[seen]))
+        hot = seen & (lum > ref + float(cfg["bright_gap"]))
+        n_hot = np.zeros(opening.shape); n_seen = np.zeros(opening.shape)
+        np.add.at(n_hot, (iy[hot], iu[hot]), 1)
+        np.add.at(n_seen, (iy[seen], iu[seen]), 1)
+        bright = (n_seen > 0) & (n_hot >= float(cfg["bright_share"]) * n_seen)
+        grown = bright.copy()                                    # one tile of frame around each window
+        grown[1:] |= bright[:-1]; grown[:-1] |= bright[1:]
+        grown[:, 1:] |= bright[:, :-1]; grown[:, :-1] |= bright[:, 1:]
+        bright = grown
+        band &= ~hot
+    return col[band], bright
 
 
 def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None,
@@ -155,11 +178,17 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
     w = scene.w
     ws = walls(room_box)
     tiles = {wl["name"]: wall_tiles(scene, keep, wl, top, cfg) for wl in ws}
+    bright_tiles: Dict[str, int] = {}
     use_photos = cams is not None and frames is not None and len(cams.get("cams", {}))
     need = 1 if use_photos else int(cfg["colour_min_samples"])
     if use_photos:
-        tiles = {wl["name"]: (o, t, photo_colour(scene, keep, wl, o, t, top, cams, frames, cfg, log))
-                 for wl in ws for (o, t, _) in [tiles[wl["name"]]]}
+        painted = {}
+        for wl in ws:
+            o, t, _ = tiles[wl["name"]]
+            col, bright = photo_colour(scene, keep, wl, o, t, top, cams, frames, cfg, log)
+            painted[wl["name"]] = (o | bright, t, col)
+            bright_tiles[wl["name"]] = int(bright.sum())
+        tiles = painted
         need = int(cfg["colour_min_seen"])
     samples = [s for (_, _, s) in tiles.values() if len(s)]
     allcol = np.median(np.concatenate(samples), 0) if samples else np.array([0.8, 0.8, 0.8])
@@ -169,7 +198,7 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
     if cfg["walls"]:
         for wl in ws:
             opening, t, s = tiles[wl["name"]]
-            col = np.median(s, 0) if len(s) >= need else allcol
+            col = np.median(s, 0) if len(s) >= need and not cfg["one_colour"] else allcol
             at = wl["at"] + wl["out"] * float(cfg["offset_m"])
             p, _ = plane_grid(wl["axis"], at, {wl["u"]: (wl["lo"], wl["hi"]), 1: (0.0, top)}, st)
             iu = np.clip(((p[:, wl["u"]] - wl["lo"]) / t).astype(np.int64), 0, opening.shape[1] - 1)
@@ -177,7 +206,8 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             p = p[~opening[iy, iu]]
             sheets.append((p, np.tile(col, (len(p), 1)), wl["axis"]))
             stats["walls"][wl["name"]] = {"rgb": [round(float(v), 3) for v in col], "samples": int(len(s)),
-                                          "opening_tiles": int(opening.sum()), "sheet": int(len(p))}
+                                          "opening_tiles": int(opening.sum()),
+                                          "bright_tiles": bright_tiles.get(wl["name"], 0), "sheet": int(len(p))}
     remove = np.zeros(len(keep), bool)
     (x0, _, z0), (x1, _, z1) = room_box["min"], room_box["max"]
     if cfg["fog"]:
@@ -186,6 +216,14 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
         # flat Gaussians on the wall plane itself are the wall (plain walls train large, flat ones): kept
         near = (dist < float(cfg["fog_band_m"])) & (dist > float(cfg["fog_keep_plane_m"]))
         fog = keep & inside & near & (scene.sc.max(1) > float(cfg["fog_size_m"])) & (w[:, 1] > float(cfg["fog_min_y_m"])) & (w[:, 1] < top)
+        # in front of windows and other openings the big Gaussians are the window (glass, glare, bars): kept
+        nearest = np.argmin([inside_depth(w, wl) for wl in ws], axis=0)
+        for k, wl in enumerate(ws):
+            opening, t, _ = tiles[wl["name"]]
+            sel = fog & (nearest == k)
+            iu = np.clip(((w[:, wl["u"]] - wl["lo"]) / t).astype(np.int64), 0, opening.shape[1] - 1)
+            iy = np.clip((w[:, 1] / t).astype(np.int64), 0, opening.shape[0] - 1)
+            fog &= ~(sel & opening[iy, iu])
         remove |= fog
         stats["fog_removed"] = int(fog.sum())
     stats["covers"] = []
