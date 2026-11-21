@@ -1,0 +1,54 @@
+
+>>> Running Stage S06: Floor Alignment, Scale & Cleanup (Gate G6)...
+[floaters] 1412973 Gaussians, 540 views (30 floor spots x 3 heights x 6 directions), room height 2.61 m
+[floaters] stage A: candidates 20600, put back 8669, removed 11931 (of which 8680 hidden behind put-backs) (271 s)
+[floaters] stage A2: candidates 56396, put back 4, removed 56392 (of which 0 hidden behind put-backs) (174 s)
+[floaters] stage B: candidates 3153, put back 166, removed 2987 (of which 0 hidden behind put-backs) (169 s)
+[floaters] PASS: removed 71310 (5.05%), hole max 0.0076%, changed max 2.954%, 806 s
+[floor] backing 215171 Gaussians (21.52 m2), 10660 below-floor candidates, 540 views
+[floor] PASS: removed 9279 below-floor Gaussians (put back 1381), hole max 0.0%, changed max 6.519%, 298 s
+[floor_paint] 1165 of 2364 photos see the sheet (183 s)
+[floor_paint] floor from photos rgb [0.498, 0.502, 0.492], splat floor rgb [0.48, 0.478, 0.476], detail kept 0.593, colour gap 0.0533
+[floor_paint] sheet 437400 points, 72.7% painted from photos, 45983 floor-skin Gaussians replaced
+[ceiling_paint] measured ceiling 2.610 m, flat share 0.932, lift {'lift_m': 0.226, 'lift_splats': 36784, 'lift_per_m2': 1725.2, 'lift_p50_m': 0.076, 'lift_at_max': False}
+[floor_paint] 277 of 1182 photos see the sheet (45 s)
+[ceiling_paint] sheet 53380 points at y 2.846 m, 71.4% painted from photos, colour [0.736, 0.735, 0.71], 5262 Gaussians above it removed
+[floor_paint] 174 of 591 photos see the sheet (30 s)
+[floor_paint] 118 of 591 photos see the sheet (24 s)
+[floor_paint] 272 of 591 photos see the sheet (41 s)
+[floor_paint] 123 of 591 photos see the sheet (29 s)
+[wall_cover] walls {'x0': {'rgb': [0.753, 0.714, 0.618], 'samples': 321, 'opening_tiles': 28, 'detail_tiles': 6, 'sheet': 17840}, 'x1': {'rgb': [0.739, 0.737, 0.704], 'samples': 215, 'opening_tiles': 28, 'detail_tiles': 11, 'sheet': 17840}, 'z0': {'rgb': [0.747, 0.739, 0.696], 'samples': 608, 'opening_tiles': 99, 'detail_tiles': 7, 'sheet': 22373}, 'z1': {'rgb': [0.69, 0.655, 0.592], 'samples': 243, 'opening_tiles': 32, 'detail_tiles': 24, 'sheet': 37418}}, fog removed 1119, covers [{'name': 'loft gap above the door', 'min': [1.76, 2.46, 0.06], 'max': [3.097, 2.846, 1.32], 'faces': ['-x', '-z'], 'removed_inside': 2178, 'panel': 2470}], 97941 sheet points up to 2.846 m
+[s06_normalize] floor RMS 0.61 cm, scale 0.4625 (room_dims_median), kept 1277179/1412973 Gaussians -> /home/aditya/aR/runs/room3_v4g/clean.ply
+
+>>> Running Stage S07: SPZ Compression Full & Lite (Gate G7)...
+[s07_compress] Reading /home/aditya/aR/runs/room3_v4g/clean.ply...
+[s07_compress] Total Gaussians in clean.ply: 1,865,900
+[s07_compress] Converting full scene to SPZ v3 via splat-transform 3.10.1...
+[s07_compress] Wrote full.spz: 33,463,588 bytes (31.91 MB)
+[s07_compress] Selecting top 12% Gaussians by opacity * volume...
+[s07_compress] Converting lite subset (301,036 Gaussians) to SPZ v3...
+[s07_compress] Wrote lite.spz: 4,469,500 bytes (4.26 MB)
+[s07_compress] Gate G7 PASSED: full=31.91 MB (1,865,900 gs), lite=4.26 MB (301,036 gs)
+
+>>> Running Stage S08: Scene Manifest Generation & Validation (Gate G8)...
+[s08_manifest] Gate G8 PASSED: wrote /home/aditya/aR/runs/room3_v4g/publish/scn_hostelroom3a/manifest.json (1995 bytes)
+
+==============================================================================
+                    NAMMA SPACE PIPELINE EXECUTION SUMMARY
+==============================================================================
+ Run Directory: /home/aditya/aR/runs/room3_v4g
+ Git Commit:    925a9c45e6c6
+ Overall:       PASSED (Total time: 1756.59s)
+------------------------------------------------------------------------------
+ STAGE          | GATE | STATUS    | TIME     | KEY METRIC / SUMMARY          
+------------------------------------------------------------------------------
+ s01_validate   | G1   | PASSED    | 41.96s   | dur=3096.2s, h=2160px         
+ s02_frames     | G2   | PASSED    | 4009.45s | kept=2400/6156 frames         
+ s03_poses      | G3   | PASSED    | 17072.78s | comp=1, kept=99.3%, err=0.835px
+ s04_train      | G4   | PASSED    | 19590.85s | PSNR=22.5 dB, coord=0.0000m   
+ s05_export     | G5   | PASSED    | 296.33s  | gaussians=1,412,973, size=334.19MB
+ s06_normalize  | G6   | PASSED    | 1701.22s | floor=0.6cm, scale=0.463      
+ s07_compress   | G7   | PASSED    | 48.01s   | full=31.9MB (1,865,900), lite=4.3MB
+ s08_manifest   | G8   | PASSED    | 3.61s    | scene=scn_hostelroom3a, manifest=1995B
+==============================================================================
+
