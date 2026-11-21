@@ -1,0 +1,15 @@
+{
+ "sheet_y_m": 2.62,
+ "sheet": 53380,
+ "seen_pct": 81.4,
+ "camera_frame": "dataparser",
+ "status": "painted",
+ "painted_pct": 80.9,
+ "rgb": [
+  0.71,
+  0.705,
+  0.664
+ ],
+ "flattened": true,
+ "removed_above": 32548
+}
