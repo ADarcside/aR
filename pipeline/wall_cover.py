@@ -161,14 +161,22 @@ def photo_colour(scene: fl.Scene, keep: np.ndarray, wall: Dict[str, Any], openin
         lum = col @ np.array([0.299, 0.587, 0.114])
         ref = float(np.median(lum[band])) if band.any() else float(np.median(lum[seen]))
         key = iy * opening.shape[1] + iu
+        textured = np.zeros_like(opening)
         for k in np.unique(key[seen]):
             sel = seen & (key == k)
             if sel.sum() < int(cfg["detail_min_points"]):
                 continue
             lo_, hi_ = np.percentile(lum[sel], [10, 90])
             # and some bright glass: a duvet or clothes in front of the wall are textured but not bright
-            if hi_ - lo_ >= float(cfg["detail_spread"]) and hi_ >= ref + float(cfg["detail_bright_gap"]):
-                bright[k // opening.shape[1], k % opening.shape[1]] = True
+            if hi_ - lo_ >= float(cfg["detail_spread"]):
+                textured[k // opening.shape[1], k % opening.shape[1]] = True
+                if hi_ >= ref + float(cfg["detail_bright_gap"]):
+                    bright[k // opening.shape[1], k % opening.shape[1]] = True
+        # a textured tile right above or below a window tile is the same window (Room 3: the top half of the high
+        # window is seen darker than the wall, with bars)
+        near = np.zeros_like(bright)
+        near[1:] |= bright[:-1]; near[:-1] |= bright[1:]
+        bright |= textured & near
         grown = bright.copy()                                    # one tile of frame each side (not above/below:
         grown[:, 1:] |= bright[:, :-1]; grown[:, :-1] |= bright[:, 1:]   # a high window would spill onto the wall)
         bright = grown
