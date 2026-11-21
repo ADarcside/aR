@@ -187,3 +187,23 @@ def test_wall_sheet_rows_are_thin_along_the_wall_normal():
     s = wc.sheets_scene(empty,
                         [(p, np.full((2, 3), 0.5), 2)], {})
     assert np.allclose(s.sc[0], [cfg["backing_sigma_m"], cfg["backing_sigma_m"], cfg["backing_thick_m"]])
+
+
+def test_cover_modes_fog_and_needles_and_fixed_colour():
+    """remove: fog keeps small things in the box; remove: needles keeps everything but long thin streaks;
+    colour_rgb paints every panel that one colour."""
+    b = Builder()
+    b.add(np.array([[0.0, 1.0, 0.0]]), [0.15, 0.15, 0.15], 0.9, [1, 1, 1], "fog")
+    b.add(np.array([[0.1, 1.0, 0.1]]), [0.02, 0.02, 0.02], 0.9, [1, 0, 0], "bucket")
+    b.add(np.array([[0.0, 2.3, 0.0]]), [0.08, 0.005, 0.005], 0.9, [0, 0, 0], "needle")
+    b.add(np.array([[0.1, 2.3, 0.1]]), [0.03, 0.02, 0.03], 0.9, [0, 0, 0], "blade")
+    s, tag = b.scene()
+    covers = [{"name": "corner", "min": [-0.5, 0.5, -0.5], "max": [0.5, 1.5, 0.5], "remove": "fog", "faces": ["+x"]},
+              {"name": "fan", "min": [-0.5, 2.0, -0.5], "max": [0.5, 2.5, 0.5], "remove": "needles"}]
+    keep, sheets, stats = wc.wall_cover(s, np.ones(len(tag), bool), BOX,
+                                        {"enabled": True, "walls": False, "fog": False, "covers": covers,
+                                         "colour_rgb": [0.82, 0.82, 0.8]}, log=lambda *a: None)
+    assert list(keep) == [False, True, False, True]
+    (p, col, axis), = sheets
+    assert axis == 0 and np.allclose(p[:, 0], 0.5) and np.allclose(col, [0.82, 0.82, 0.8])
+    assert stats["cover_rgb"] == [0.82, 0.82, 0.8] and [c["removed_inside"] for c in stats["covers"]] == [1, 1]

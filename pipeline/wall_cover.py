@@ -15,8 +15,10 @@ This module, run in S06 after the floor and ceiling sheets:
   2. Removes "fog": Gaussians larger than fog_size_m (largest axis) centred inside the room within fog_band_m of a
      wall, above fog_min_y_m. Furniture and wall detail train as small Gaussians; the sheet closes what is behind.
   3. Covers: boxes listed in the config (`covers:`), e.g. an open loft gap or a vent opening that trained as spikes.
-     Gaussians inside the box (and clear_front_m in front of its covered faces) are removed and each listed face
-     gets a flat panel in the walls' colour. A box top of "ceiling" means up to the ceiling sheet.
+     Gaussians inside the box (all of them, only the fog, or only needle-like streaks) are removed and each listed
+     face gets a flat panel, in colour_rgb (a clean patch of wall as the model shows it) or else the walls' colour.
+     A box top of "ceiling" means up to the ceiling sheet. Steps 1 and 2 can be switched off (walls/fog: false) to
+     touch only the covers.
 
 Off by default. Every number comes from the room box and the room's own splats; covers are per room config.
 """
@@ -63,7 +65,11 @@ DEFAULTS: Dict[str, Any] = {
     "fog_band_m": 1.2,
     "fog_min_y_m": 0.3,
     "fog_keep_plane_m": 0.05,     # Gaussians centred within this of a wall plane are the wall itself: kept
-    "covers": [],                 # [{name, min: [x, y, z], max: [x, y|"ceiling", z], faces: ["-x", "+z", ...], clear_front_m}]
+    "covers": [],                 # [{name, min: [x, y, z], max: [x, y|"ceiling", z], faces: ["-x", "+z", ...],
+                                  #   remove: all | fog | needles, clear_front_m}]
+    "colour_rgb": None,           # fixed colour for cover panels (a clean wall as the model shows it); default: walls
+    "needle_min_m": 0.04,         # remove: needles = Gaussians longer than this and needle_ratio x their middle axis
+    "needle_ratio": 5.0,
     "clear_front_m": 0.1,
 }
 
@@ -243,11 +249,22 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
         remove |= fog
         stats["fog_removed"] = int(fog.sum())
     stats["covers"] = []
+    fixed = cfg.get("colour_rgb")
+    cover_col = np.asarray(fixed, float) if fixed is not None else allcol
+    smax = scene.sc.max(1)
+    smid = np.sort(scene.sc, axis=1)[:, 1]
     for cv in cfg["covers"] or []:
         lo = np.array(cv["min"], float)
         hi = np.array([top if v == "ceiling" else v for v in cv["max"]], float)
         front = float(cv.get("clear_front_m", cfg["clear_front_m"]))
+        what = str(cv.get("remove", "all"))
         inbox = keep & np.all((w > lo) & (w < hi), axis=1)
+        if what == "fog":          # only the fog: large Gaussians (things in the box stay)
+            inbox &= smax > float(cfg["fog_size_m"])
+        elif what == "needles":    # only long thin streaks (a fan or mesh that trained as spikes)
+            inbox &= (smax > float(cfg["needle_min_m"])) & (smax > float(cfg["needle_ratio"]) * smid)
+        elif what != "all":
+            raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog or needles")
         n_in = int(inbox.sum())
         remove |= inbox
         panels = 0
@@ -255,15 +272,17 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             axis, side = FACES[f]
             at = hi[axis] if side else lo[axis]
             others = [a for a in range(3) if a != axis]
-            rect = np.all([(w[:, a] > lo[a]) & (w[:, a] < hi[a]) for a in others], axis=0)
-            depth = (w[:, axis] - at) * (1 if side else -1)          # >0: in front of this face, outside the box
-            clear = keep & rect & (depth >= 0) & (depth < front)
-            remove |= clear
+            if what == "all":
+                rect = np.all([(w[:, a] > lo[a]) & (w[:, a] < hi[a]) for a in others], axis=0)
+                depth = (w[:, axis] - at) * (1 if side else -1)      # >0: in front of this face, outside the box
+                remove |= keep & rect & (depth >= 0) & (depth < front)
             p, _ = plane_grid(axis, at, {a: (lo[a], hi[a]) for a in others}, st)
-            sheets.append((p, np.tile(allcol, (len(p), 1)), axis))
+            sheets.append((p, np.tile(cover_col, (len(p), 1)), axis))
             panels += len(p)
         stats["covers"].append({"name": cv.get("name", ""), "min": lo.round(3).tolist(), "max": hi.round(3).tolist(),
-                                "faces": list(cv.get("faces", [])), "removed_inside": n_in, "panel": panels})
+                                "remove": what, "faces": list(cv.get("faces", [])), "removed_inside": n_in,
+                                "panel": panels})
+    stats["cover_rgb"] = [round(float(v), 3) for v in cover_col]
     stats["removed"] = int(remove.sum())
     stats["sheet"] = int(sum(len(p) for p, _, _ in sheets))
     log(f"[wall_cover] walls {stats['walls']}, fog removed {stats.get('fog_removed', 0)}, covers {stats['covers']}, "

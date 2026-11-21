@@ -107,14 +107,29 @@ ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.p
   flatten: "on"               # tried 21 Nov on v4: the evened-out colour hides fan shadows/exposure blotches better
 
 wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets behind thin walls, wall fog removed, openings covered
-  enabled: true               # Room 3 (21 Nov): door end trained as fog (1,305 of 1,332 Gaussians > 8 cm sit there)
-  fog_size_m: 0.08            # Gaussians larger than this near a wall are fog (furniture and wall detail train smaller)
-  one_colour: true            # user (21 Nov): same cream on every wall (cupboard wall came out darker/yellower on its own)
-  covers:                     # boxes to close, per room: {name, min: [x, y, z], max: [x, y|"ceiling", z], faces: ["-x", ...]}
-    - name: loft gap above the door   # open gap between the loft slab (top ~2.45 m) and the ceiling: trained as spikes;
-      min: [1.76, 2.46, 0.06]         # user (21 Nov) asked to cover only the opening. v4 world frame (S06 output)
+  enabled: true               # Room 3 (21 Nov): user wants only the picked spots touched, nothing automatic
+  walls: false                # no sheet on every wall (v4g: flat patches showed between the tube lights)
+  fog: false                  # no room-wide fog removal; the corner box below does it locally
+  colour_rgb: [0.816, 0.82, 0.8]  # one clean wall patch as the viewer shows it (z0 wall by the switchboards, user
+                                  # screenshot 21 Nov), not an average: the photo average reads darker/warmer (0.75)
+  covers:                     # boxes to close, per room: {name, min, max, faces, remove: all|fog|needles}. v4 world frame
+    - name: loft gap above the door   # open gap between the loft slab (top ~2.46 m) and the ceiling: trained as spikes;
+      min: [1.76, 2.46, 0.06]         # user (21 Nov) asked to cover only the opening
       max: [3.097, "ceiling", 1.32]
       faces: ["-x", "-z"]
+    - name: door-end corner by the cupboards   # user's first picture (ladder, red bucket): white fog in front of the
+      min: [2.2, 0.5, 1.0]                     # walls. Only the fog goes; a wall panel 1 cm behind each wall plane
+      max: [3.107, 2.6, 1.979]
+      remove: fog
+      faces: ["+x", "+z"]
+    - name: window fan spikes                  # fans spun while filming: keep the fans, trim only the needle streaks
+      min: [-2.6, 2.3, -0.85]
+      max: [-0.9, 2.95, 0.6]
+      remove: needles
+    - name: middle fan spikes
+      min: [0.15, 2.3, -0.85]
+      max: [1.85, 2.95, 0.6]
+      remove: needles
 
 grid:
   cell_m: 0.05
