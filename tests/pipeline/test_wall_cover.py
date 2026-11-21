@@ -65,9 +65,10 @@ def scenes():
             b.add(spikes, [0.01, 0.06, 0.01], 0.95, [0.3, 0.3, 0.3], "spikes")
         else:
             b.add(*plane(0, HALF, (-HALF, HALF), (0, TOP), 0.06, 0.05), 0.95, wall_col, "wall")
-            for k, z in enumerate(np.arange(-1.2, -0.7, 0.05)):          # a window: bright glass, dark bars
-                b.add(*plane(0, HALF - 0.01, (z, z + 0.05), (1.6, 2.0), 0.025, 0.02), 0.99,
-                      [1.0, 1.0, 1.0] if k % 2 else [0.1, 0.1, 0.1], "pane")
+            # a window: bright glass with two thin dark bars
+            b.add(*plane(0, HALF - 0.01, (-1.2, -0.7), (1.6, 2.0), 0.03, 0.025), 0.99, [1.0, 1.0, 1.0], "pane")
+            for z in (-1.04, -0.87):
+                b.add(*plane(0, HALF - 0.02, (z, z + 0.02), (1.6, 2.0), 0.01, 0.008), 0.99, [0.1, 0.1, 0.1], "pane")
         for sign in (-1, 1):
             b.add(*plane(2, sign * HALF, (-HALF, HALF), (0, TOP), 0.06, 0.05), 0.95, wall_col, "wall")
         b.add(*plane(1, 0.0, (-HALF, HALF), (-HALF, HALF), 0.06, 0.05), 0.95, [0.5, 0.4, 0.3], "floor")

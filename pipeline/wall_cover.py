@@ -49,6 +49,7 @@ DEFAULTS: Dict[str, Any] = {
     "colour_step_m": 0.1,         # photo colour: sample the wall every 10 cm (one even colour needs no detail)
     "detail_spread": 0.2,         # wall tiles whose photo luminance spreads this much (p90-p10) are windows, bars or
     "detail_min_points": 4,       # pictures (from at least this many seen points): no sheet, no fog removal there
+    "detail_bright_gap": 0.1,     # and their brightest points (p90) at least this far above the wall median (glass)
     "colour_min_seen": 50,        # sample points the photos must see, else the median of all walls
     "occluder_gap_m": 0.05,       # solid Gaussians this far in front of the wall hide it from a photo (furniture)
     "max_occlusion": 0.5,
@@ -158,17 +159,18 @@ def photo_colour(scene: fl.Scene, keep: np.ndarray, wall: Dict[str, Any], openin
         # lit or not, is even. Room 3 (21 Nov): plain wall and the fogged door corner p90-p10 <= 0.06, windows
         # 0.25-0.88. Brightness alone does not work (the lit corner is as bright as a frosted window)
         lum = col @ np.array([0.299, 0.587, 0.114])
+        ref = float(np.median(lum[band])) if band.any() else float(np.median(lum[seen]))
         key = iy * opening.shape[1] + iu
         for k in np.unique(key[seen]):
             sel = seen & (key == k)
             if sel.sum() < int(cfg["detail_min_points"]):
                 continue
             lo_, hi_ = np.percentile(lum[sel], [10, 90])
-            if hi_ - lo_ >= float(cfg["detail_spread"]):
+            # and some bright glass: a duvet or clothes in front of the wall are textured but not bright
+            if hi_ - lo_ >= float(cfg["detail_spread"]) and hi_ >= ref + float(cfg["detail_bright_gap"]):
                 bright[k // opening.shape[1], k % opening.shape[1]] = True
-        grown = bright.copy()                                    # one tile of frame around each window
-        grown[1:] |= bright[:-1]; grown[:-1] |= bright[1:]
-        grown[:, 1:] |= bright[:, :-1]; grown[:, :-1] |= bright[:, 1:]
+        grown = bright.copy()                                    # one tile of frame each side (not above/below:
+        grown[:, 1:] |= bright[:, :-1]; grown[:, :-1] |= bright[:, 1:]   # a high window would spill onto the wall)
         bright = grown
         band &= ~bright[iy, iu]
     return col[band], bright
