@@ -47,7 +47,7 @@ normalize:
   scale_outlier_multiple: 6.0
   scale_outlier_min_m: 1.0     # only drop a big Gaussian if it is also over this size: plain floors/ceilings use large ones
   room_dims_warn_pct: 5.0      # limit for length/width/ceiling scale estimates disagreeing with their median
-  room_dims_gate: fail         # fail (stop the run) or warn; room 2 disagreed by 46% and passed on a warning
+  room_dims_gate: warn         # K-720 preview only (owner, 21 Nov): ceiling 19% off since Oct (built before this gate); scale unchanged
   path_gate: fail              # fail or warn: the walked camera path must fit inside the taped room
   path_span_tol_pct: 5.0       # allowed overshoot of the path span over the taped length/width
   room_dims_mode: walls         # walls | scale | off. Median of ceiling/length/width scale estimates
