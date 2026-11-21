@@ -1,0 +1,17 @@
+[floor_paint] 307 of 1182 photos see the sheet (51 s)
+[ceiling_paint] sheet 53380 points at y 2.620 m, 80.9% painted from photos, colour [0.712, 0.698, 0.644], 32548 Gaussians above it removed
+{
+ "sheet_y_m": 2.62,
+ "sheet": 53380,
+ "seen_pct": 81.4,
+ "camera_frame": "dataparser",
+ "status": "painted",
+ "painted_pct": 80.9,
+ "rgb": [
+  0.712,
+  0.698,
+  0.644
+ ],
+ "flattened": false,
+ "removed_above": 32548
+}
