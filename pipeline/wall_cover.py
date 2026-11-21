@@ -1,0 +1,225 @@
+"""
+Namma Space: close see-through walls, clear wall fog, and cover openings picked in the room config.
+
+A wall corner the phone barely saw trains as a cloud of large, opaque, blurry Gaussians in front of a thin,
+see-through wall (Room 3, 21 Nov: the door end, 1,305 of the room's 1,332 Gaussians larger than 8 cm sit there).
+This module, run in S06 after the floor and ceiling sheets:
+
+  1. Lays a flat sheet of small opaque Gaussians just behind each of the four walls of S06's room box, floor to
+     ceiling, in one even colour per wall: the median photo colour of that wall (pipeline/floor_paint.py sampling,
+     furniture in front masked out). A wall the photos barely saw takes the median of all walls. Without photos
+     the splats' own colour is used (darker than the photos: wall splats carry part of their colour in SH). Where the wall is solid the sheet is hidden behind it; where it
+     is thin or foggy the sheet shows as plain wall. Wall tiles with solid content behind the wall plane (windows,
+     open doors, a corridor) get no sheet, so what is seen through them stays.
+  2. Removes "fog": Gaussians larger than fog_size_m (largest axis) centred inside the room within fog_band_m of a
+     wall, above fog_min_y_m. Furniture and wall detail train as small Gaussians; the sheet closes what is behind.
+  3. Covers: boxes listed in the config (`covers:`), e.g. an open loft gap or a vent opening that trained as spikes.
+     Gaussians inside the box (and clear_front_m in front of its covered faces) are removed and each listed face
+     gets a flat panel in the walls' colour. A box top of "ceiling" means up to the ceiling sheet.
+
+Off by default. Every number comes from the room box and the room's own splats; covers are per room config.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from pipeline import floaters as fl
+from pipeline import floor as fb
+
+DEFAULTS: Dict[str, Any] = {
+    "enabled": False,
+    "walls": True,                # sheet behind the four walls
+    "offset_m": 0.01,             # sheet this far outside the wall plane
+    "step_m": 0.02,
+    "sigma_m": 0.014,
+    "thick_m": 0.002,
+    "opacity": 0.99,
+    "tile_m": 0.3,                # wall tiles for the opening check
+    "opening_band_m": [0.08, 1.5],  # solid content this far behind the wall plane marks an opening
+    "opening_min_per_m2": 300.0,  # opaque Gaussians per m2 of wall tile (Room 3 window tiles: 450-1100)
+    "solid_opacity": 0.5,
+    "colour_band_m": 0.05,        # wall surface: within this of the plane, for the colour
+    "colour_heights": [0.3, 0.9],  # share of the wall height used for the colour (skirting and ceiling edge left out)
+    "colour_min_samples": 500,    # splat-colour fallback (no photos)
+    "colour_step_m": 0.1,         # photo colour: sample the wall every 10 cm (one even colour needs no detail)
+    "colour_min_seen": 50,        # sample points the photos must see, else the median of all walls
+    "occluder_gap_m": 0.05,       # solid Gaussians this far in front of the wall hide it from a photo (furniture)
+    "max_occlusion": 0.5,
+    "min_cos": 0.2,
+    "top_views": 6,
+    "render_div": 4,
+    "frame_every": 4,
+    "workers": 0,
+    "fog": True,
+    "fog_size_m": 0.08,
+    "fog_band_m": 1.2,
+    "fog_min_y_m": 0.3,
+    "fog_keep_plane_m": 0.05,     # Gaussians centred within this of a wall plane are the wall itself: kept
+    "covers": [],                 # [{name, min: [x, y, z], max: [x, y|"ceiling", z], faces: ["-x", "+z", ...], clear_front_m}]
+    "clear_front_m": 0.1,
+}
+
+FACES = {"-x": (0, 0), "+x": (0, 1), "-y": (1, 0), "+y": (1, 1), "-z": (2, 0), "+z": (2, 1)}
+
+
+def merged_config(cfg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    out = dict(DEFAULTS)
+    out.update(cfg or {})
+    return out
+
+
+def sheet_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """floor.py backing parameters for the wall sheets and cover panels."""
+    return fb.merged_config({"backing_step_m": cfg["step_m"], "backing_sigma_m": cfg["sigma_m"],
+                             "backing_thick_m": cfg["thick_m"], "backing_opacity": cfg["opacity"]})
+
+
+def walls(room_box: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The four walls of the room box: normal axis, plane coordinate, outward sign, along-wall axis and range."""
+    (x0, _, z0), (x1, _, z1) = room_box["min"], room_box["max"]
+    return [{"name": "x0", "axis": 0, "at": x0, "out": -1, "u": 2, "lo": z0, "hi": z1},
+            {"name": "x1", "axis": 0, "at": x1, "out": 1, "u": 2, "lo": z0, "hi": z1},
+            {"name": "z0", "axis": 2, "at": z0, "out": -1, "u": 0, "lo": x0, "hi": x1},
+            {"name": "z1", "axis": 2, "at": z1, "out": 1, "u": 0, "lo": x0, "hi": x1}]
+
+
+def inside_depth(w: np.ndarray, wall: Dict[str, Any]) -> np.ndarray:
+    """Signed distance into the room from the wall plane (negative: behind the wall)."""
+    return (wall["at"] - w[:, wall["axis"]]) * wall["out"]
+
+
+def wall_tiles(scene: fl.Scene, keep: np.ndarray, wall: Dict[str, Any], top: float, cfg: Dict[str, Any]):
+    """(opening mask per tile [ny, nu], tile size, surface colour samples) for one wall."""
+    w = scene.w
+    t = float(cfg["tile_m"])
+    nu = max(1, int(np.ceil((wall["hi"] - wall["lo"]) / t)))
+    ny = max(1, int(np.ceil(top / t)))
+    d = inside_depth(w, wall)
+    u = w[:, wall["u"]]
+    on = keep & (u > wall["lo"]) & (u < wall["hi"]) & (w[:, 1] > 0) & (w[:, 1] < top)
+    solid = scene.op > float(cfg["solid_opacity"])
+    iu = np.clip(((u - wall["lo"]) / t).astype(np.int64), 0, nu - 1)
+    iy = np.clip((w[:, 1] / t).astype(np.int64), 0, ny - 1)
+    b0, b1 = (float(v) for v in cfg["opening_band_m"])
+    behind = on & solid & (-d > b0) & (-d < b1)
+    cnt = np.zeros((ny, nu))
+    np.add.at(cnt, (iy[behind], iu[behind]), 1)
+    opening = cnt >= float(cfg["opening_min_per_m2"]) * t * t
+    h0, h1 = (float(v) * top for v in cfg["colour_heights"])
+    surf = on & solid & (np.abs(d) < float(cfg["colour_band_m"])) & (w[:, 1] > h0) & (w[:, 1] < h1)
+    surf &= ~opening[iy, iu]
+    return opening, t, scene.col[surf]
+
+
+def plane_grid(axis: int, at: float, ranges: Dict[int, Tuple[float, float]], step: float) -> Tuple[np.ndarray, Tuple[int, int]]:
+    """Points on the plane world[axis] = at, over the two other axes' ranges, step apart. Shape (n_second, n_first)."""
+    a, b = sorted(ranges)
+    ua = np.arange(ranges[a][0] + step / 2, ranges[a][1], step)
+    ub = np.arange(ranges[b][0] + step / 2, ranges[b][1], step)
+    ga, gb = np.meshgrid(ua, ub)
+    p = np.zeros((ga.size, 3))
+    p[:, a], p[:, b], p[:, axis] = ga.ravel(), gb.ravel(), at
+    return p, (len(ub), len(ua))
+
+
+def photo_colour(scene: fl.Scene, keep: np.ndarray, wall: Dict[str, Any], opening: np.ndarray, t: float, top: float,
+                 cams: Dict[str, Any], frames, cfg: Dict[str, Any], log=print) -> np.ndarray:
+    """Photo colour samples [k, 3] of one wall (coarse points on the wall plane, openings and furniture left out)."""
+    from pipeline import floor_paint as fp
+    h0, h1 = (float(v) * top for v in cfg["colour_heights"])
+    p, _ = plane_grid(wall["axis"], wall["at"], {wall["u"]: (wall["lo"], wall["hi"]), 1: (h0, h1)},
+                      float(cfg["colour_step_m"]))
+    iu = np.clip(((p[:, wall["u"]] - wall["lo"]) / t).astype(np.int64), 0, opening.shape[1] - 1)
+    iy = np.clip((p[:, 1] / t).astype(np.int64), 0, opening.shape[0] - 1)
+    p = p[~opening[iy, iu]]
+    if not len(p):
+        return np.zeros((0, 3))
+    occ = keep & (scene.op > float(cfg["solid_opacity"])) & (inside_depth(scene.w, wall) > float(cfg["occluder_gap_m"]))
+    pcfg = fp.merged_config({**{k: cfg[k] for k in ("max_occlusion", "min_cos", "top_views", "render_div",
+                                                    "frame_every", "workers")},
+                             "occluder_opacity": cfg["solid_opacity"], "normal_axis": wall["axis"]})
+    _, col, seen, _ = fp.paint_colours(scene, keep, None, cams, frames, pcfg, log, p=p, occ=occ, shape=(1, len(p)))
+    return col[seen]
+
+
+def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None,
+               top_y: Optional[float] = None, cams: Optional[Dict[str, Any]] = None, frames=None, log=print) -> Tuple[np.ndarray, List[Tuple[np.ndarray, np.ndarray, int]], Dict[str, Any]]:
+    """Returns (keep without the fog and cover contents, [(points, colours, thin axis)], stats).
+    top_y: height the wall sheets reach (the ceiling sheet when there is one), default the room box top."""
+    cfg = merged_config(cfg)
+    top = float(top_y if top_y is not None else room_box["max"][1])
+    st = float(cfg["step_m"])
+    w = scene.w
+    ws = walls(room_box)
+    tiles = {wl["name"]: wall_tiles(scene, keep, wl, top, cfg) for wl in ws}
+    use_photos = cams is not None and frames is not None and len(cams.get("cams", {}))
+    need = 1 if use_photos else int(cfg["colour_min_samples"])
+    if use_photos:
+        tiles = {wl["name"]: (o, t, photo_colour(scene, keep, wl, o, t, top, cams, frames, cfg, log))
+                 for wl in ws for (o, t, _) in [tiles[wl["name"]]]}
+        need = int(cfg["colour_min_seen"])
+    samples = [s for (_, _, s) in tiles.values() if len(s)]
+    allcol = np.median(np.concatenate(samples), 0) if samples else np.array([0.8, 0.8, 0.8])
+    stats: Dict[str, Any] = {"top_y_m": round(top, 3), "colour_from": "photos" if use_photos else "splats",
+                             "rgb_all": [round(float(v), 3) for v in allcol], "walls": {}}
+    sheets: List[Tuple[np.ndarray, np.ndarray, int]] = []
+    if cfg["walls"]:
+        for wl in ws:
+            opening, t, s = tiles[wl["name"]]
+            col = np.median(s, 0) if len(s) >= need else allcol
+            at = wl["at"] + wl["out"] * float(cfg["offset_m"])
+            p, _ = plane_grid(wl["axis"], at, {wl["u"]: (wl["lo"], wl["hi"]), 1: (0.0, top)}, st)
+            iu = np.clip(((p[:, wl["u"]] - wl["lo"]) / t).astype(np.int64), 0, opening.shape[1] - 1)
+            iy = np.clip((p[:, 1] / t).astype(np.int64), 0, opening.shape[0] - 1)
+            p = p[~opening[iy, iu]]
+            sheets.append((p, np.tile(col, (len(p), 1)), wl["axis"]))
+            stats["walls"][wl["name"]] = {"rgb": [round(float(v), 3) for v in col], "samples": int(len(s)),
+                                          "opening_tiles": int(opening.sum()), "sheet": int(len(p))}
+    remove = np.zeros(len(keep), bool)
+    (x0, _, z0), (x1, _, z1) = room_box["min"], room_box["max"]
+    if cfg["fog"]:
+        inside = (w[:, 0] > x0) & (w[:, 0] < x1) & (w[:, 2] > z0) & (w[:, 2] < z1)
+        dist = np.min([inside_depth(w, wl) for wl in ws], axis=0)
+        # flat Gaussians on the wall plane itself are the wall (plain walls train large, flat ones): kept
+        near = (dist < float(cfg["fog_band_m"])) & (dist > float(cfg["fog_keep_plane_m"]))
+        fog = keep & inside & near & (scene.sc.max(1) > float(cfg["fog_size_m"])) & (w[:, 1] > float(cfg["fog_min_y_m"])) & (w[:, 1] < top)
+        remove |= fog
+        stats["fog_removed"] = int(fog.sum())
+    stats["covers"] = []
+    for cv in cfg["covers"] or []:
+        lo = np.array(cv["min"], float)
+        hi = np.array([top if v == "ceiling" else v for v in cv["max"]], float)
+        front = float(cv.get("clear_front_m", cfg["clear_front_m"]))
+        inbox = keep & np.all((w > lo) & (w < hi), axis=1)
+        n_in = int(inbox.sum())
+        remove |= inbox
+        panels = 0
+        for f in cv.get("faces", []):
+            axis, side = FACES[f]
+            at = hi[axis] if side else lo[axis]
+            others = [a for a in range(3) if a != axis]
+            rect = np.all([(w[:, a] > lo[a]) & (w[:, a] < hi[a]) for a in others], axis=0)
+            depth = (w[:, axis] - at) * (1 if side else -1)          # >0: in front of this face, outside the box
+            clear = keep & rect & (depth >= 0) & (depth < front)
+            remove |= clear
+            p, _ = plane_grid(axis, at, {a: (lo[a], hi[a]) for a in others}, st)
+            sheets.append((p, np.tile(allcol, (len(p), 1)), axis))
+            panels += len(p)
+        stats["covers"].append({"name": cv.get("name", ""), "min": lo.round(3).tolist(), "max": hi.round(3).tolist(),
+                                "faces": list(cv.get("faces", [])), "removed_inside": n_in, "panel": panels})
+    stats["removed"] = int(remove.sum())
+    stats["sheet"] = int(sum(len(p) for p, _, _ in sheets))
+    log(f"[wall_cover] walls {stats['walls']}, fog removed {stats.get('fog_removed', 0)}, covers {stats['covers']}, "
+        f"{stats['sheet']} sheet points up to {top:.3f} m")
+    return keep & ~remove, sheets, stats
+
+
+def sheets_scene(scene: fl.Scene, sheets: List[Tuple[np.ndarray, np.ndarray, int]], cfg: Dict[str, Any]) -> fl.Scene:
+    """The scene followed by every sheet (for renders and tests)."""
+    sc = sheet_config(merged_config(cfg))
+    for p, col, axis in sheets:
+        scene = fb.backing_scene(scene, p, col, sc, axis)
+    return scene

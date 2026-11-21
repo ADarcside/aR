@@ -160,7 +160,7 @@ def _view(name: str):
     occ = a[np.clip((v[i] / div).astype(int), 0, h - 1), np.clip((u[i] / div).astype(int), 0, w - 1)]
     ray = p[i] - e
     dd = np.linalg.norm(ray, axis=1)
-    cos = np.abs(ray[:, 1]) / dd
+    cos = np.abs(ray[:, int(cfg.get("normal_axis", 1))]) / dd   # 1: floor/ceiling sheet, 0/2: wall sheets
     good = (occ < float(cfg["max_occlusion"])) & (cos > float(cfg["min_cos"]))
     i, occ, dd, cos, u, v = i[good], occ[good], dd[good], cos[good], u[i][good], v[i][good]
     if not len(i):

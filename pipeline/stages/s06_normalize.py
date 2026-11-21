@@ -444,8 +444,37 @@ def run_s06_normalize(
             floor_rows = c_rows if floor_rows is None else np.r_[floor_rows, c_rows]
             floor_lite = c_lite if floor_lite is None else np.r_[floor_lite, c_lite]
             clean_stats["kept"] = int(keep.sum())
+    # Wall cover (pipeline/wall_cover.py): sheets behind thin walls, wall fog removed, openings from the config covered
+    wc_cfg = config.get("wall_cover", {})
+    if wc_cfg.get("enabled", False) and room_box is not None:
+        from pipeline import floaters as fl
+        from pipeline import floor as fb
+        from pipeline import wall_cover as wc
+        kept_idx = np.flatnonzero(keep)
+        scene = fl.Scene.from_splat(data[kept_idx], names, m)
+        frames_dir = r_dir / "frames"
+        if cams is None and frames_dir.is_dir():
+            from pipeline import floor_paint as fp
+            cams = fp.world_cameras(r_dir, m, xyz[opacity >= 0.5])
+        c_stats = floater_metrics.get("ceiling_paint", {})
+        top_y = c_stats.get("sheet_y_m") if c_stats.get("status") == "painted" else None
+        w_keep, w_sheets, wc_stats = wc.wall_cover(scene, np.ones(len(kept_idx), dtype=bool), room_box, wc_cfg, top_y,
+                                                   cams if frames_dir.is_dir() else None,
+                                                   frames_dir if frames_dir.is_dir() else None)
+        floater_metrics["wall_cover"] = wc_stats
+        keep = np.zeros(len(data), dtype=bool)
+        keep[kept_idx[w_keep]] = True
+        w_sheet = wc.sheet_config(wc.merged_config(wc_cfg))
+        for p_, col_, axis_ in w_sheets:
+            if not len(p_):
+                continue
+            rows_ = fb.backing_rows(p_, col_, names, m, w_sheet, axis_)
+            lite_ = fb.lite_backing_rows(p_, col_, names, m, w_sheet, axis_)
+            floor_rows = rows_ if floor_rows is None else np.r_[floor_rows, rows_]
+            floor_lite = lite_ if floor_lite is None else np.r_[floor_lite, lite_]
+        clean_stats["kept"] = int(keep.sum())
     if floor_rows is not None:
-        # The sheets (floor, ceiling) are the last rows of clean.ply. S07 keeps them out of the Lite ranking and
+        # The sheets (floor, ceiling, walls) are the last rows of clean.ply. S07 keeps them out of the Lite ranking and
         # appends this coarser copy instead
         np.savez(r_dir / "floor_backing_lite.npz", full_rows=len(floor_rows), rows=floor_lite)
     elif (r_dir / "floor_backing_lite.npz").exists():
