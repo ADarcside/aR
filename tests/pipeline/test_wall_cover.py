@@ -65,7 +65,9 @@ def scenes():
             b.add(spikes, [0.01, 0.06, 0.01], 0.95, [0.3, 0.3, 0.3], "spikes")
         else:
             b.add(*plane(0, HALF, (-HALF, HALF), (0, TOP), 0.06, 0.05), 0.95, wall_col, "wall")
-            b.add(*plane(0, HALF - 0.01, (-1.2, -0.7), (1.6, 2.0), 0.03, 0.025), 0.99, [1.0, 1.0, 1.0], "pane")
+            for k, z in enumerate(np.arange(-1.2, -0.7, 0.05)):          # a window: bright glass, dark bars
+                b.add(*plane(0, HALF - 0.01, (z, z + 0.05), (1.6, 2.0), 0.025, 0.02), 0.99,
+                      [1.0, 1.0, 1.0] if k % 2 else [0.1, 0.1, 0.1], "pane")
         for sign in (-1, 1):
             b.add(*plane(2, sign * HALF, (-HALF, HALF), (0, TOP), 0.06, 0.05), 0.95, wall_col, "wall")
         b.add(*plane(1, 0.0, (-HALF, HALF), (-HALF, HALF), 0.06, 0.05), 0.95, [0.5, 0.4, 0.3], "floor")
@@ -130,8 +132,8 @@ def test_walls_get_one_even_photo_colour_and_windows_stay_open(result):
     assert len(np.unique(col0, axis=0)) == 1
     in_window = (np.abs(p0[:, 2]) < 0.3) & (p0[:, 1] > 0.9) & (p0[:, 1] < 1.5)
     assert not in_window.any() and stats["walls"]["x0"]["opening_tiles"] > 0
-    p1, _, _ = sheets[1]                                          # x1: no sheet over the bright window
-    assert stats["walls"]["x1"]["bright_tiles"] > 0 and stats["walls"]["z0"]["bright_tiles"] == 0
+    p1, _, _ = sheets[1]                                          # x1: no sheet over the window
+    assert stats["walls"]["x1"]["detail_tiles"] > 0 and stats["walls"]["z0"]["detail_tiles"] == 0
     assert not ((p1[:, 2] > -1.1) & (p1[:, 2] < -0.8) & (p1[:, 1] > 1.7) & (p1[:, 1] < 1.9)).any()
     assert ((p1[:, 2] > 0.0) & (p1[:, 1] > 1.2) & (p1[:, 1] < 2.2)).sum() > 100     # but over the fog it does
     assert all(np.isclose(p[:, 1].max(), TOP + 0.05, atol=0.03) for p, _, a in sheets[:4])

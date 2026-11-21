@@ -10,7 +10,8 @@ This module, run in S06 after the floor and ceiling sheets:
      furniture in front masked out). A wall the photos barely saw takes the median of all walls. Without photos
      the splats' own colour is used (darker than the photos: wall splats carry part of their colour in SH). Where the wall is solid the sheet is hidden behind it; where it
      is thin or foggy the sheet shows as plain wall. Wall tiles with solid content behind the wall plane (windows,
-     open doors, a corridor) get no sheet, so what is seen through them stays.
+     open doors, a corridor) or with detail in the photos (window bars, frames: luminance spread) get no sheet, so
+     what is seen there stays.
   2. Removes "fog": Gaussians larger than fog_size_m (largest axis) centred inside the room within fog_band_m of a
      wall, above fog_min_y_m. Furniture and wall detail train as small Gaussians; the sheet closes what is behind.
   3. Covers: boxes listed in the config (`covers:`), e.g. an open loft gap or a vent opening that trained as spikes.
@@ -46,8 +47,8 @@ DEFAULTS: Dict[str, Any] = {
     "one_colour": False,          # true: every wall gets the median of all walls (one cream), not its own
     "colour_min_samples": 500,    # splat-colour fallback (no photos)
     "colour_step_m": 0.1,         # photo colour: sample the wall every 10 cm (one even colour needs no detail)
-    "bright_gap": 0.12,           # wall tiles the photos see this much brighter than the wall (luminance) are windows
-    "bright_share": 0.5,          # (at least this share of their seen points): no sheet, no fog removal there
+    "detail_spread": 0.2,         # wall tiles whose photo luminance spreads this much (p90-p10) are windows, bars or
+    "detail_min_points": 4,       # pictures (from at least this many seen points): no sheet, no fog removal there
     "colour_min_seen": 50,        # sample points the photos must see, else the median of all walls
     "occluder_gap_m": 0.05,       # solid Gaussians this far in front of the wall hide it from a photo (furniture)
     "max_occlusion": 0.5,
@@ -131,8 +132,8 @@ def plane_grid(axis: int, at: float, ranges: Dict[int, Tuple[float, float]], ste
 def photo_colour(scene: fl.Scene, keep: np.ndarray, wall: Dict[str, Any], opening: np.ndarray, t: float, top: float,
                  cams: Dict[str, Any], frames, cfg: Dict[str, Any], log=print) -> Tuple[np.ndarray, np.ndarray]:
     """Photo colour of one wall from coarse points on the wall plane (structural openings and furniture left out).
-    Returns (colour samples [k, 3] within colour_heights, bright tiles [ny, nu]: tiles the photos see much brighter
-    than the wall, i.e. windows and glass, which get no sheet)."""
+    Returns (colour samples [k, 3] within colour_heights, detail tiles [ny, nu]: tiles where the photos show detail
+    (windows, bars, frames), which get no sheet and keep their Gaussians)."""
     from pipeline import floor_paint as fp
     h0, h1 = (float(v) * top for v in cfg["colour_heights"])
     p, _ = plane_grid(wall["axis"], wall["at"], {wall["u"]: (wall["lo"], wall["hi"]), 1: (0.0, top)},
@@ -153,18 +154,23 @@ def photo_colour(scene: fl.Scene, keep: np.ndarray, wall: Dict[str, Any], openin
     _, col, seen, _ = fp.paint_colours(scene, keep, None, cams, frames, pcfg, log, p=p, occ=occ, shape=(1, len(p)))
     band = seen & (p[:, 1] > h0) & (p[:, 1] < h1)
     if seen.any():
+        # windows, bars, frames and pictures have detail in the photos (bright glass next to dark bars); a plain wall,
+        # lit or not, is even. Room 3 (21 Nov): plain wall and the fogged door corner p90-p10 <= 0.06, windows
+        # 0.25-0.88. Brightness alone does not work (the lit corner is as bright as a frosted window)
         lum = col @ np.array([0.299, 0.587, 0.114])
-        ref = float(np.median(lum[band])) if band.any() else float(np.median(lum[seen]))
-        hot = seen & (lum > ref + float(cfg["bright_gap"]))
-        n_hot = np.zeros(opening.shape); n_seen = np.zeros(opening.shape)
-        np.add.at(n_hot, (iy[hot], iu[hot]), 1)
-        np.add.at(n_seen, (iy[seen], iu[seen]), 1)
-        bright = (n_seen > 0) & (n_hot >= float(cfg["bright_share"]) * n_seen)
+        key = iy * opening.shape[1] + iu
+        for k in np.unique(key[seen]):
+            sel = seen & (key == k)
+            if sel.sum() < int(cfg["detail_min_points"]):
+                continue
+            lo_, hi_ = np.percentile(lum[sel], [10, 90])
+            if hi_ - lo_ >= float(cfg["detail_spread"]):
+                bright[k // opening.shape[1], k % opening.shape[1]] = True
         grown = bright.copy()                                    # one tile of frame around each window
         grown[1:] |= bright[:-1]; grown[:-1] |= bright[1:]
         grown[:, 1:] |= bright[:, :-1]; grown[:, :-1] |= bright[:, 1:]
         bright = grown
-        band &= ~hot
+        band &= ~bright[iy, iu]
     return col[band], bright
 
 
@@ -178,7 +184,7 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
     w = scene.w
     ws = walls(room_box)
     tiles = {wl["name"]: wall_tiles(scene, keep, wl, top, cfg) for wl in ws}
-    bright_tiles: Dict[str, int] = {}
+    detail_tiles: Dict[str, int] = {}
     use_photos = cams is not None and frames is not None and len(cams.get("cams", {}))
     need = 1 if use_photos else int(cfg["colour_min_samples"])
     if use_photos:
@@ -187,7 +193,7 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             o, t, _ = tiles[wl["name"]]
             col, bright = photo_colour(scene, keep, wl, o, t, top, cams, frames, cfg, log)
             painted[wl["name"]] = (o | bright, t, col)
-            bright_tiles[wl["name"]] = int(bright.sum())
+            detail_tiles[wl["name"]] = int(bright.sum())
         tiles = painted
         need = int(cfg["colour_min_seen"])
     samples = [s for (_, _, s) in tiles.values() if len(s)]
@@ -207,7 +213,7 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             sheets.append((p, np.tile(col, (len(p), 1)), wl["axis"]))
             stats["walls"][wl["name"]] = {"rgb": [round(float(v), 3) for v in col], "samples": int(len(s)),
                                           "opening_tiles": int(opening.sum()),
-                                          "bright_tiles": bright_tiles.get(wl["name"], 0), "sheet": int(len(p))}
+                                          "detail_tiles": detail_tiles.get(wl["name"], 0), "sheet": int(len(p))}
     remove = np.zeros(len(keep), bool)
     (x0, _, z0), (x1, _, z1) = room_box["min"], room_box["max"]
     if cfg["fog"]:
