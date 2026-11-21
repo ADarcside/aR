@@ -153,3 +153,18 @@ def test_sloped_ceiling_is_left_alone(tmp_path):
 
 def test_off_by_default():
     assert cp.DEFAULTS["enabled"] is False
+
+
+def test_unseen_part_takes_the_clean_patch_colour(tmp_path):
+    """K-720 (21 Nov): photos see only ~12% of the ceiling. With unseen_rgb, every point no photo saw takes exactly
+    that colour (one clean patch, not a blend); points the photos saw keep their photo colour."""
+    model, photo, tag = scenes()
+    cams = cameras(tmp_path, photo)
+    cams["cams"] = dict(list(cams["cams"].items())[:1])            # one photo: most of the ceiling unseen
+    ref = [0.82, 0.83, 0.81]
+    keep, p, col, stats = cp.ceiling_paint(model, np.ones(len(tag), bool), BOX, cams, tmp_path,
+                                           {**CFG, "min_painted_pct": 0, "unseen_rgb": ref}, log=lambda *a: None)
+    assert stats["status"] == "painted" and 0 < stats["painted_pct"] < 60 and stats["unseen_rgb"] == ref
+    is_ref = np.isclose(col, ref).all(1)
+    assert 0.4 < is_ref.mean() < 1.0
+    assert np.abs(np.median(col[~is_ref], 0) - BLUE).max() < 0.1

@@ -120,4 +120,6 @@ ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.p
   enabled: true
   step_m: 0.02
   min_painted_pct: 10         # K-720 only, this run only (user 21 Nov): photos see ~12% of the ceiling (< 20 default)
+  unseen_rgb: [0.82, 0.83, 0.81]  # K-720: the ~88% no photo saw takes the colour of one clean ceiling patch as the
+                              # model shows it (looking up at x -1.6, z 1.15; user rule 21 Nov: never an average)
   flatten: "on"

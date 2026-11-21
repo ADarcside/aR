@@ -70,6 +70,8 @@ DEFAULTS: Dict[str, Any] = {
     "flatten_clip": 0.06,
     "flatten_chroma_gap": 0.04,
     "flatten_colour": "even",
+    "unseen_rgb": None,          # parts no photo saw: this colour, read from one clean patch of the ceiling as the
+                                 # model shows it (never an average). Default: nearby painted colour, then the median
 }
 
 
@@ -184,12 +186,16 @@ def ceiling_paint(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], c
     flat = str(cfg["flatten"]).lower() == "on"
     if flat:
         final = fp.flatten_colours(final, shape, {**cfg, "paint_step_m": cfg["step_m"]})
+    if cfg.get("unseen_rgb") is not None:
+        final = final.copy()
+        final[~np.asarray(seen, bool).ravel()] = np.asarray(cfg["unseen_rgb"], float)
     above = np.zeros(len(keep), bool)
     if cfg["remove_above"]:
         above = (keep & (scene.w[:, 1] > y + float(cfg["remove_above_m"]))
                  & footprint(scene.w, room_box, float(cfg["remove_wall_margin_m"])))
     stats.update({"status": "painted", "painted_pct": round(100 * float(painted.mean()), 1),
                   "rgb": [round(float(v), 3) for v in np.median(final, 0)], "flattened": flat,
+                  "unseen_rgb": cfg.get("unseen_rgb"),
                   "removed_above": int(above.sum())})
     log(f"[ceiling_paint] sheet {len(p)} points at y {y:.3f} m, {stats['painted_pct']}% painted from photos, "
         f"colour {stats['rgb']}, {stats['removed_above']} Gaussians above it removed")
