@@ -222,3 +222,28 @@ def test_speckles_removes_loose_specks_keeps_objects_and_wall():
     assert not sp[:300].any()
     assert sp[300:303].all()
     assert not sp[303:].any()
+
+
+def test_pale_removal_and_texture_patch_fills_only_holes_from_the_reference():
+    """remove: pale takes the white blotch but keeps the brown frame; a +y panel with texture_from goes only where
+    the underside has a hole, and every panel colour is one of the reference patch's own splat colours."""
+    b = Builder()
+    xs = np.arange(0.01, 1.0, 0.02)
+    gx, gz = (g.ravel() for g in np.meshgrid(xs, xs))
+    hole = (gx > 0.4) & (gx < 0.8) & (gz > 0.4) & (gz < 0.8)
+    under = np.c_[gx[~hole], np.full((~hole).sum(), 2.0), gz[~hole]]
+    browns = np.array([[0.40, 0.33, 0.28], [0.30, 0.26, 0.22]])
+    for i, p in enumerate(under):
+        b.add(p, [0.012, 0.002, 0.012], 0.95, browns[i % 2], "under")
+    b.add(np.array([[0.6, 1.98, 0.6]]), [0.05, 0.01, 0.05], 0.9, [0.95, 0.95, 0.93], "blotch")
+    s, tag = b.scene()
+    cover = {"name": "hole", "min": [0.0, 1.9, 0.0], "max": [1.0, 2.01, 1.0], "remove": "pale", "faces": ["+y"],
+             "texture_from": {"min": [0.0, 1.9, 0.0], "max": [0.3, 2.1, 0.3]}}
+    keep, sheets, stats = wc.wall_cover(s, np.ones(len(tag), bool), BOX,
+                                        {"enabled": True, "walls": False, "fog": False, "covers": [cover]},
+                                        log=lambda *a: None)
+    assert keep[tag == "under"].all() and not keep[tag == "blotch"].any()
+    (p, col, axis), = sheets
+    assert axis == 1 and np.allclose(p[:, 1], 2.01) and len(p)
+    assert np.all((p[:, 0] > 0.37) & (p[:, 0] < 0.83) & (p[:, 2] > 0.37) & (p[:, 2] < 0.83))   # only in the hole
+    assert all(np.isclose(browns, c).all(1).any() for c in col)                                  # real colours only

@@ -66,7 +66,8 @@ DEFAULTS: Dict[str, Any] = {
     "fog_min_y_m": 0.3,
     "fog_keep_plane_m": 0.05,     # Gaussians centred within this of a wall plane are the wall itself: kept
     "covers": [],                 # [{name, min: [x, y, z], max: [x, y|"ceiling", z], faces: ["-x", "+z", ...],
-                                  #   remove: all | fog | needles, clear_front_m; fog_size_m, fog_max_opacity,
+                                  #   remove: all | fog | needles | pale, clear_front_m;
+                                  #   texture_from: {min, max} clean patch whose pattern fills only the holes; fog_size_m, fog_max_opacity,
                                   #   needle_min_m, needle_ratio override the defaults per cover}]
     "colour_rgb": None,           # fixed colour for cover panels (a clean wall as the model shows it); default: walls
     "fog_max_opacity": 0.0,       # remove: fog also takes Gaussians fainter than this (0 = size only); per cover too
@@ -75,6 +76,9 @@ DEFAULTS: Dict[str, Any] = {
     "speckle_cluster": 0,         # per cover: > 0 also removes loose specks in the box, i.e. Gaussians in 2 cm-voxel clusters
     "speckle_voxel_m": 0.02,      # with fewer than this many Gaussians (the ladder, bucket, broom are clusters of 100s);
     "speckle_plane_m": 0.03,      # Gaussians within this of a listed face plane are the wall itself and always stay
+    "pale_min_lum": 0.45,         # remove: pale = light, unsaturated Gaussians (white blotches/haze); coloured or dark
+    "pale_max_chroma": 0.25,      # things (a brown frame, a red bucket) stay
+    "hole_m": 0.03,               # texture_from panels: points within this (in plane) of a solid Gaussian are not holes
     "clear_front_m": 0.1,
 }
 
@@ -269,8 +273,11 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             inbox &= (smax > get("fog_size_m")) | (scene.op < get("fog_max_opacity"))
         elif what == "needles":    # only long thin streaks (a fan or mesh that trained as spikes)
             inbox &= (smax > get("needle_min_m")) & (smax > get("needle_ratio") * smid)
+        elif what == "pale":       # only light, unsaturated Gaussians (white blotches seen through a hole)
+            c = scene.col
+            inbox &= (c.mean(1) > get("pale_min_lum")) & (c.max(1) - c.min(1) < get("pale_max_chroma"))
         elif what != "all":
-            raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog or needles")
+            raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog, needles or pale")
         n_sp = 0
         if int(cv.get("speckle_cluster", cfg["speckle_cluster"])) > 0:
             sp = speckles(w, keep & ~inbox & np.all((w > lo) & (w < hi), axis=1), lo, hi, cv.get("faces", []),
@@ -289,7 +296,13 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
                 depth = (w[:, axis] - at) * (1 if side else -1)      # >0: in front of this face, outside the box
                 remove |= keep & rect & (depth >= 0) & (depth < front)
             p, _ = plane_grid(axis, at, {a: (lo[a], hi[a]) for a in others}, st)
-            sheets.append((p, np.tile(cover_col, (len(p), 1)), axis))
+            if cv.get("texture_from"):   # copy a clean patch of the same surface: only into holes, its pattern tiled
+                p, pc = texture_panel(scene, keep & ~remove, p, axis, others, lo, hi, cv["texture_from"], get("hole_m"))
+            else:
+                pc = np.tile(cover_col, (len(p), 1))
+            if not len(p):
+                continue
+            sheets.append((p, pc, axis))
             panels += len(p)
         stats["covers"].append({"name": cv.get("name", ""), "min": lo.round(3).tolist(), "max": hi.round(3).tolist(),
                                 "remove": what, "faces": list(cv.get("faces", [])), "removed_inside": n_in, "speckles": n_sp,
@@ -300,6 +313,30 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
     log(f"[wall_cover] walls {stats['walls']}, fog removed {stats.get('fog_removed', 0)}, covers {stats['covers']}, "
         f"{stats['sheet']} sheet points up to {top:.3f} m")
     return keep & ~remove, sheets, stats
+
+
+def texture_panel(scene: fl.Scene, keep: np.ndarray, p: np.ndarray, axis: int, others, lo: np.ndarray,
+                  hi: np.ndarray, ref: Dict[str, Any], hole: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Panel points that fall in holes of the surface in the cover box, coloured from a clean reference patch.
+    Holes: no solid Gaussian (opacity > 0.5) of the box within `hole` in plane. Colour: each point takes the colour of
+    a random solid Gaussian of the reference box (seeded), so the patch's own mix of colours shows without visible
+    repeats (one real patch, never an average). Room 3 (21 Nov): hole in the brown loft box underside above the door."""
+    from scipy.spatial import cKDTree
+    w, solid = scene.w, scene.op > 0.5
+    a, b = others
+    near = keep & solid & np.all((w > lo) & (w < hi), axis=1)
+    if near.any():
+        d, _ = cKDTree(w[near][:, [a, b]]).query(p[:, [a, b]], distance_upper_bound=hole)
+        p = p[~np.isfinite(d)]
+    rlo, rhi = np.array(ref["min"], float), np.array(ref["max"], float)
+    rsel = keep & solid & np.all((w > rlo) & (w < rhi), axis=1)
+    if not rsel.any():
+        raise ValueError(f"wall_cover texture_from {ref}: no solid Gaussians in the reference box")
+    if not len(p):
+        return p, np.zeros((0, 3))
+    rc = scene.col[rsel]
+    j = np.random.default_rng(0).integers(0, len(rc), len(p))   # tiling showed repeats/arcs: random real splats
+    return p, rc[j]
 
 
 def speckles(w: np.ndarray, cand: np.ndarray, lo: np.ndarray, hi: np.ndarray, faces, min_cluster: int, voxel: float,
