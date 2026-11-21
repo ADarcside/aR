@@ -1,0 +1,50 @@
+
+>>> Running Stage S06: Floor Alignment, Scale & Cleanup (Gate G6)...
+[s06_normalize WARNING] Room sizes disagree: length 2.3%, width 0.0%, ceiling 19.1% from their median (limit 5.0%); the model is stretched or the walls are wrong; room_dims_gate is 'warn', continuing.
+[floaters] 2005123 Gaussians, 576 views (32 floor spots x 3 heights x 6 directions), room height 2.82 m
+[floaters] stage A: candidates 31428, put back 13338, removed 18090 (of which 11091 hidden behind put-backs) (422 s)
+[floaters] stage A2: candidates 104297, put back 4, removed 104293 (of which 0 hidden behind put-backs) (275 s)
+[floaters] stage B: candidates 1691, put back 405, removed 1286 (of which 0 hidden behind put-backs) (389 s)
+[floaters] PASS: removed 123669 (6.17%), hole max 0.0244%, changed max 1.286%, 1601 s
+[floor] backing 252800 Gaussians (25.28 m2), 15126 below-floor candidates, 576 views
+[floor] PASS: removed 13703 below-floor Gaussians (put back 1423), hole max 0.0%, changed max 12.372%, 755 s
+[floor_paint] 576 of 1390 photos see the sheet (216 s)
+[floor_paint] floor from photos rgb [0.792, 0.788, 0.745], splat floor rgb [0.753, 0.746, 0.704], detail kept 0.684, colour gap 0.0399
+[floor_paint] sheet 515496 points, 65.2% painted from photos, 44449 floor-skin Gaussians replaced
+[ceiling_paint] measured ceiling 2.820 m, flat share 0.65, lift {'lift_m': 0.284, 'lift_splats': 7722, 'lift_per_m2': 309.1, 'lift_p50_m': 0.06, 'lift_at_max': False}
+[floor_paint] 79 of 695 photos see the sheet (32 s)
+[ceiling_paint] sheet 62646 points at y 3.114 m, 15.8% painted from photos, colour [0.82, 0.83, 0.81], 1865 Gaussians above it removed
+[s06_normalize] floor RMS 0.40 cm, scale 0.4857 (room_dims_median), kept 1821437/2005123 Gaussians -> /home/aditya/aR/runs/room_v2s_c/clean.ply
+
+>>> Running Stage S07: SPZ Compression Full & Lite (Gate G7)...
+[s07_compress] Reading /home/aditya/aR/runs/room_v2s_c/clean.ply...
+[s07_compress] Total Gaussians in clean.ply: 2,399,579
+[s07_compress] Converting full scene to SPZ v3 via splat-transform 3.10.1...
+[s07_compress] Wrote full.spz: 45,853,749 bytes (43.73 MB)
+[s07_compress] Selecting top 12% Gaussians by opacity * volume...
+[s07_compress] Converting lite subset (363,188 Gaussians) to SPZ v3...
+[s07_compress] Wrote lite.spz: 5,988,947 bytes (5.71 MB)
+[s07_compress] Gate G7 PASSED: full=43.73 MB (2,399,579 gs), lite=5.71 MB (363,188 gs)
+
+>>> Running Stage S08: Scene Manifest Generation & Validation (Gate G8)...
+[s08_manifest] Gate G8 PASSED: wrote /home/aditya/aR/runs/room_v2s_c/publish/scn_hostelroomac/manifest.json (1986 bytes)
+
+==============================================================================
+                    NAMMA SPACE PIPELINE EXECUTION SUMMARY
+==============================================================================
+ Run Directory: /home/aditya/aR/runs/room_v2s_c
+ Git Commit:    0fdedf881c90
+ Overall:       PASSED (Total time: 3113.55s)
+------------------------------------------------------------------------------
+ STAGE          | GATE | STATUS    | TIME     | KEY METRIC / SUMMARY          
+------------------------------------------------------------------------------
+ s01_validate   | G1   | PASSED    | 43.91s   | dur=3268.5s, h=2160px         
+ s02_frames     | G2   | PASSED    | 5034.19s | kept=1400/6537 frames         
+ s03_poses      | G3   | PASSED    | 15267.98s | comp=1, kept=99.3%, err=0.778px
+ s04_train      | G4   | PASSED    | 5885.78s | PSNR=24.9 dB, coord=0.0000m   
+ s05_export     | G5   | PASSED    | 346.09s  | gaussians=2,005,123, size=474.24MB
+ s06_normalize  | G6   | PASSED    | 2943.56s | floor=0.4cm, scale=0.486      
+ s07_compress   | G7   | PASSED    | 148.49s  | full=43.7MB (2,399,579), lite=5.7MB
+ s08_manifest   | G8   | PASSED    | 14.44s   | scene=scn_hostelroomac, manifest=1986B
+==============================================================================
+
