@@ -365,6 +365,15 @@ def shade_colours(p: np.ndarray, col: np.ndarray, axis: int, sign: float, occ_pt
                 hit = np.isfinite(tree.query(q, distance_upper_bound=hit_m)[0])
                 blocked[np.flatnonzero(todo)[hit], j] = True
     occ = blocked.mean(1) if len(d) else np.zeros(len(p))
+    blur = float(sh.get("blur_m", 0.06))
+    if blur > 0 and len(p) > 1:   # one ray set + sparse occluders gave a speckled shadow ("dots"): smooth it in plane
+        pt = cKDTree(p)
+        nb = pt.query_ball_point(p, 2 * blur)
+        sm = np.empty(len(p))
+        for i, ix in enumerate(nb):
+            wgt = np.exp(-0.5 * (np.linalg.norm(p[ix] - p[i], axis=1) / blur) ** 2)
+            sm[i] = float(wgt @ occ[ix]) / float(wgt.sum())
+        occ = sm
     return np.clip(col * (1.0 - strength * occ)[:, None], 0, 1)
 
 

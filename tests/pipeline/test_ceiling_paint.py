@@ -173,3 +173,18 @@ def test_unseen_part_takes_the_clean_patch_colour(tmp_path):
 def test_uniform_rgb_is_a_known_option():
     from pipeline import ceiling_paint as cp
     assert "uniform_rgb" in cp.merged_config({}) and cp.merged_config({"uniform_rgb": [0.8, 0.8, 0.8]})["uniform_rgb"] == [0.8, 0.8, 0.8]
+
+
+def test_clear_below_takes_the_old_skin_but_not_objects(tmp_path):
+    """clear_below_m (22 Nov, K-720/Room 3 dots): the old ceiling skin just under the sheet goes (inside the walls),
+    the lamp hanging under it (a real object) and the walls stay."""
+    model, photo, tag = scenes()
+    cams = cameras(tmp_path, photo)
+    keep, p, col, stats = cp.ceiling_paint(model, np.ones(len(tag), bool), BOX, cams, tmp_path,
+                                           {**CFG, "clear_below_m": 0.06}, log=lambda *a: None)
+    inner = cp.footprint(model.w, BOX, 0.15)
+    assert stats["cleared_below"] > 0
+    assert not keep[(tag == "ceiling") & inner].any()
+    for k in ("wall", "floor", "lamp"):
+        assert keep[tag == k].all(), k
+    assert keep[(tag == "ceiling") & ~inner].all()

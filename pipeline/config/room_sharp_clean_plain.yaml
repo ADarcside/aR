@@ -128,6 +128,8 @@ ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.p
                               # model shows it (looking up at x -1.6, z 1.15; user rule 21 Nov: never an average)
   flatten: "on"
   uniform_rgb: [0.82, 0.83, 0.81]  # owner (22 Nov): "we need uniformity": the whole ceiling in the one clean patch colour
+  clear_below_m: 0.06         # owner (22 Nov): dots/rings on the plain ceiling = old ceiling skin just under the
+                              # sheet fighting it for depth; it goes, fans and fittings (objects) stay
   lift_max_m: 0.06            # plain variant: sheet at the measured ceiling (2.82 m), not lifted to 3.11 m behind the fan
 
 wall_cover:                   # plain-ceiling variant: no walls, no room-wide fog, no panels (the ceiling sheet is the panel)

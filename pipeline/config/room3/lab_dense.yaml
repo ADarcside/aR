@@ -105,6 +105,8 @@ ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.p
   step_m: 0.02
   min_painted_pct: 20         # the photos must see at least this much of the ceiling, else it is left as it is
   flatten: "on"               # tried 21 Nov on v4: the evened-out colour hides fan shadows/exposure blotches better
+  clear_below_m: 0.06         # user (22 Nov): dots on the repaired ceiling = old ceiling skin just under the sheet
+                              # fighting it for depth; it goes, fans and fittings (objects) stay
 
 wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets behind thin walls, wall fog removed, openings covered
   enabled: true               # Room 3 (21 Nov): user wants only the picked spots touched, nothing automatic
@@ -132,6 +134,7 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       max: [3.107, 0.3, 2.12]                       # only, behind the wall planes: nothing removed, the packets,
       remove: none                                  # bottle and cloth on the floor stay
       faces: ["+x", "+z"]
+      shade: {radius_m: 0.5, strength: 0.3}         # same shading as the panel above it, so no line at 30 cm
     - name: corner nook, everything but objects  # user (21 Nov, v4i): tinted spots and soft circles that shift as you
       min: [2.25, 0.3, 1.6]                       # move, in front of the covered corner wall. Everything in the nook
       max: [3.3, 2.6, 2.3]                        # goes except the objects (ladder, bucket rim, clips: dark/coloured

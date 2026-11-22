@@ -309,3 +309,17 @@ def test_remove_none_adds_panel_and_keeps_everything():
                                       "covers": [{"name": "c", "min": [0, 0, 0], "max": [1, 0.3, 1], "remove": "none",
                                                   "faces": ["+x"]}]}, log=lambda *a: None)
     assert keep.all() and len(sheets) == 1 and st["covers"][0]["removed_inside"] == 0
+
+
+def test_shade_is_smooth_across_the_panel():
+    """blur_m (22 Nov, "dots"): sparse occluders must not leave a speckled shadow; neighbouring points differ little."""
+    rng = np.random.default_rng(4)
+    occ = rng.uniform([-1, 0, 0.6], [1, 2, 1.0], (300, 3))                 # sparse junk in front of the panel
+    ys, xs = np.meshgrid(np.arange(0.5, 1.5, 0.02), np.arange(-0.5, 0.5, 0.02))
+    p = np.c_[xs.ravel(), ys.ravel(), np.full(xs.size, 1.0)]
+    col = np.tile([0.8, 0.8, 0.8], (len(p), 1))
+    sh = {"radius_m": 0.5, "strength": 0.3, "rays": 24}
+    rough = wc.shade_colours(p, col, 2, -1.0, occ, {**sh, "blur_m": 0})
+    smooth = wc.shade_colours(p, col, 2, -1.0, occ, sh)
+    step = lambda c: np.abs(np.diff(c[:, 0].reshape(xs.shape), axis=1)).mean()
+    assert step(smooth) < 0.5 * step(rough)

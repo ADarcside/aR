@@ -65,6 +65,10 @@ DEFAULTS: Dict[str, Any] = {
     "remove_above": True,        # remove splats centred above the sheet inside the room footprint
     "remove_above_m": 0.03,      # starting this far above the sheet
     "remove_wall_margin_m": 0.15,  # and this far inside the walls (wall tops are drawn by splats near the wall plane)
+    "clear_below_m": 0.0,        # >0: also remove the old ceiling skin this far under the sheet (inside the walls by
+                                 # remove_wall_margin_m), except real objects (fans, rods, fittings: dark/coloured
+                                 # clusters). Left there it fights the sheet for the same depth and shows as shifting
+                                 # dots/rings (K-720 and Room 3, 22 Nov)
     "flatten": "off",            # off | on: even out big brightness patches (exposure changes) like the floor option
     "flatten_sigma_m": 0.3,
     "flatten_clip": 0.06,
@@ -196,13 +200,21 @@ def ceiling_paint(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], c
     if cfg["remove_above"]:
         above = (keep & (scene.w[:, 1] > y + float(cfg["remove_above_m"]))
                  & footprint(scene.w, room_box, float(cfg["remove_wall_margin_m"])))
+    below = np.zeros(len(keep), bool)
+    clear = float(cfg.get("clear_below_m") or 0.0)
+    if clear > 0:
+        from pipeline import wall_cover as wc
+        fpm = keep & footprint(scene.w, room_box, float(cfg["remove_wall_margin_m"]))
+        near = fpm & (scene.w[:, 1] > y - 0.5)          # fans hang lower: their whole cluster decides what is an object
+        obj = wc.objects(scene, near, np.asarray(room_box["min"], float), 40, 0.015)
+        below = near & (scene.w[:, 1] > y - clear) & ~obj & ~above
     stats.update({"status": "painted", "painted_pct": round(100 * float(painted.mean()), 1),
                   "rgb": [round(float(v), 3) for v in np.median(final, 0)], "flattened": flat,
                   "unseen_rgb": cfg.get("unseen_rgb"), "uniform_rgb": cfg.get("uniform_rgb"),
-                  "removed_above": int(above.sum())})
+                  "removed_above": int(above.sum()), "cleared_below": int(below.sum())})
     log(f"[ceiling_paint] sheet {len(p)} points at y {y:.3f} m, {stats['painted_pct']}% painted from photos, "
-        f"colour {stats['rgb']}, {stats['removed_above']} Gaussians above it removed")
-    return keep & ~above, p, final, stats
+        f"colour {stats['rgb']}, {stats['removed_above']} Gaussians above it removed, {stats['cleared_below']} old skin under it")
+    return keep & ~above & ~below, p, final, stats
 
 
 # ---------------------------------------------------------------- finished run (try-out without a rerun)
