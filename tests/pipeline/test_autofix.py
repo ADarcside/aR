@@ -93,3 +93,11 @@ def test_error_ignores_one_pixel_shift():
     assert af.error_image(shifted, photo, 0.0, 0.02).max() == 0.0
     blob = photo.copy(); blob[5:15, 5:15] = 0.8
     assert af.error_image(blob, photo, 0.0, 0.02)[5:15, 5:15].min() > 0.5
+
+
+def test_images_txt_with_empty_point_lines(tmp_path):
+    p = tmp_path / "images.txt"
+    p.write_text("# header\n1 1 0 0 0 0 0 0 1 a.jpg\n\n2 1 0 0 0 1 2 3 1 b.jpg\n\n3 1 0 0 0 0 0 0 1 c.jpg\n1.0 2.0 -1\n")
+    im = af.read_images_txt(p)
+    assert [v["name"] for v in im.values()] == ["a.jpg", "b.jpg", "c.jpg"]
+    assert im[2]["tvec"] == [1.0, 2.0, 3.0]

@@ -86,10 +86,10 @@ def load_cameras(colmap_dir: Path, transform: Dict[str, Any], dataparser: Option
     """COLMAP cameras in the world frame. frame: the COLMAP->splat mapping S06 recorded (transform.json
     metrics.colmap_frame); else chosen from points3D like floor_paint.world_cameras."""
     from pipeline import normalize as nz
-    from pipeline.stages.s03_poses import parse_cameras_txt, parse_images_txt
+    from pipeline.stages.s03_poses import parse_cameras_txt
     colmap_dir = Path(colmap_dir)
     cams = parse_cameras_txt(colmap_dir / "cameras.txt")
-    images = parse_images_txt(colmap_dir / "images.txt")
+    images = read_images_txt(colmap_dir / "images.txt")
     dp = dataparser or {"transform": np.eye(4)[:3].tolist(), "scale": 1.0}
     frame = frame or (transform.get("metrics") or {}).get("colmap_frame")
     ident = {"transform": np.eye(4)[:3].tolist(), "scale": 1.0}
@@ -122,6 +122,28 @@ def load_cameras(colmap_dir: Path, transform: Dict[str, Any], dataparser: Option
         r = nz.qvec_to_rotmat(im["qvec"])
         tv = np.asarray(im["tvec"], float)
         out["cams"][im["name"]] = {"c": wc[:3, :3] @ (-r.T @ tv) + wc[:3, 3], "R": r @ q.T}
+    return out
+
+
+def read_images_txt(path: Path) -> Dict[int, Dict[str, Any]]:
+    """COLMAP images.txt pose lines only. Tolerates empty POINTS2D lines (a poses-only copy), which the
+    two-lines-per-image parser in s03_poses would pair up wrongly."""
+    out: Dict[int, Dict[str, Any]] = {}
+    expect_pose = True
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.startswith("#"):
+            continue
+        parts = line.split()
+        if expect_pose:
+            if len(parts) >= 10:
+                try:
+                    vals = [float(x) for x in parts[1:8]]
+                except ValueError:
+                    continue
+                out[int(parts[0])] = {"qvec": vals[:4], "tvec": vals[4:7], "camera_id": int(parts[8]), "name": " ".join(parts[9:])}
+                expect_pose = False
+        else:
+            expect_pose = True   # the POINTS2D line (possibly empty) that follows every pose line
     return out
 
 
