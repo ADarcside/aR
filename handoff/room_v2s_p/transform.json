@@ -210,13 +210,13 @@
         "splats": 2,
         "capped": false
       },
-      "stage_A_s": 670.4,
+      "stage_A_s": 413.9,
       "stage_A_refined": 11091,
-      "stage_A2_s": 434.4,
+      "stage_A2_s": 276.2,
       "stage_A2_refined": 0,
-      "stage_B_s": 365.1,
+      "stage_B_s": 379.3,
       "stage_B_refined": 0,
-      "verify_s": 140.9,
+      "verify_s": 143.0,
       "verify": {
         "views": 576,
         "hole_pct_max": 0.0244,
@@ -232,7 +232,7 @@
       "kept": 1881454,
       "removed": 123669,
       "removed_pct": 6.17,
-      "total_s": 1778.8,
+      "total_s": 1370.3,
       "grid_free_cells_differing": 0,
       "grid_layer_cells_differing": 3
     },
@@ -279,7 +279,7 @@
         "views_failing": [],
         "passed": true
       },
-      "total_s": 435.0,
+      "total_s": 792.3,
       "status": "PASS"
     },
     "ceiling_paint": {
@@ -296,12 +296,17 @@
       "status": "painted",
       "painted_pct": 56.0,
       "rgb": [
-        0.745,
-        0.752,
-        0.73
+        0.82,
+        0.83,
+        0.81
       ],
       "flattened": true,
       "unseen_rgb": [
+        0.82,
+        0.83,
+        0.81
+      ],
+      "uniform_rgb": [
         0.82,
         0.83,
         0.81

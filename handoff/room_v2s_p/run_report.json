@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "git_commit": "646d52b6550e057a3c1aad106c3a31e38d619505",
+  "git_commit": "df195f3a9c593089a4c1ced9869ae36f53dde307",
   "created_at": "2026-10-28T06:44:46Z",
   "tool_versions": {
     "python": "3.10.22",
@@ -205,9 +205,9 @@
     "s06_normalize": {
       "gate": "G6",
       "status": "passed",
-      "duration_s": 2923.483,
+      "duration_s": 3112.399,
       "input_hash": "285b65c7439c90146981c382e2a50eba272be6143f678566064d7e6d8141ac96",
-      "config_hash": "7be374febb5223aee6a9930411dd4e12457a0a8f2415b39f69c7ec381a0aa6c0",
+      "config_hash": "5a68df911023a114c489006bd706b182fe241519badcecf4fa2d5d5f3caa6060",
       "metrics": {
         "input_ply": "/home/aditya/aR/runs/room_v2s_p/splat.ply",
         "clean_ply": "/home/aditya/aR/runs/room_v2s_p/clean.ply",
@@ -383,13 +383,13 @@
             "splats": 2,
             "capped": false
           },
-          "stage_A_s": 670.4,
+          "stage_A_s": 413.9,
           "stage_A_refined": 11091,
-          "stage_A2_s": 434.4,
+          "stage_A2_s": 276.2,
           "stage_A2_refined": 0,
-          "stage_B_s": 365.1,
+          "stage_B_s": 379.3,
           "stage_B_refined": 0,
-          "verify_s": 140.9,
+          "verify_s": 143.0,
           "verify": {
             "views": 576,
             "hole_pct_max": 0.0244,
@@ -405,7 +405,7 @@
           "kept": 1881454,
           "removed": 123669,
           "removed_pct": 6.17,
-          "total_s": 1778.8,
+          "total_s": 1370.3,
           "grid_free_cells_differing": 0,
           "grid_layer_cells_differing": 3
         },
@@ -452,7 +452,7 @@
             "views_failing": [],
             "passed": true
           },
-          "total_s": 435.0,
+          "total_s": 792.3,
           "status": "PASS"
         },
         "ceiling_paint": {
@@ -469,12 +469,17 @@
           "status": "painted",
           "painted_pct": 56.0,
           "rgb": [
-            0.745,
-            0.752,
-            0.73
+            0.82,
+            0.83,
+            0.81
           ],
           "flattened": true,
           "unseen_rgb": [
+            0.82,
+            0.83,
+            0.81
+          ],
+          "uniform_rgb": [
             0.82,
             0.83,
             0.81
@@ -537,15 +542,15 @@
     "s07_compress": {
       "gate": "G7",
       "status": "passed",
-      "duration_s": 61.885,
-      "input_hash": "64ae9c1f9b6c2698f254e364c29c2f2a610f13409e17e058f1fd432981402391",
-      "config_hash": "7be374febb5223aee6a9930411dd4e12457a0a8f2415b39f69c7ec381a0aa6c0",
+      "duration_s": 79.684,
+      "input_hash": "b153157cc0702a74e8fb943112baee764487e54fcb04fc1cd1ed769e265fde40",
+      "config_hash": "5a68df911023a114c489006bd706b182fe241519badcecf4fa2d5d5f3caa6060",
       "metrics": {
         "scene_id": "scn_hostelroomac",
-        "full_bytes": 44998172,
-        "full_mb": 42.91,
+        "full_bytes": 44947538,
+        "full_mb": 42.87,
         "full_gaussians": 2360021,
-        "lite_bytes": 5896640,
+        "lite_bytes": 5888131,
         "lite_mb": 5.62,
         "lite_gaussians": 358441,
         "lite_fraction": 0.12,
@@ -553,7 +558,7 @@
       },
       "gate_result": {
         "passed": true,
-        "full_mb": 42.91,
+        "full_mb": 42.87,
         "max_full_mb": 100.0,
         "lite_mb": 5.62,
         "max_lite_mb": 30.0
@@ -563,9 +568,9 @@
     "s08_manifest": {
       "gate": "G8",
       "status": "passed",
-      "duration_s": 3.708,
-      "input_hash": "72ad36916881051c_37f53b4e79e5624b_ce537ae2b67e96aa_d33b004eb7bd1d2b",
-      "config_hash": "7be374febb5223aee6a9930411dd4e12457a0a8f2415b39f69c7ec381a0aa6c0",
+      "duration_s": 3.691,
+      "input_hash": "7d968d7fa2775ae8_3af1cc1d6709fb43_99b9f19d6d403f08_d33b004eb7bd1d2b",
+      "config_hash": "5a68df911023a114c489006bd706b182fe241519badcecf4fa2d5d5f3caa6060",
       "metrics": {
         "scene_id": "scn_hostelroomac",
         "space_id": "spc_hostelroomaa",
@@ -593,5 +598,5 @@
       "error": null
     }
   },
-  "updated_at": "2026-11-22T07:07:35Z"
+  "updated_at": "2026-11-22T08:56:13Z"
 }
