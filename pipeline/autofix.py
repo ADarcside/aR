@@ -586,6 +586,42 @@ def verify(scene: fl.Scene, before: np.ndarray, after: np.ndarray, grid: Dict[st
     return res
 
 
+def put_back_failures(scene: fl.Scene, before: np.ndarray, after: np.ndarray, labels: np.ndarray, grid: Dict[str, Any],
+                      room_height_m: float, result: Dict[str, Any], step_m: float = 0.6,
+                      heights: Sequence[float] = (0.6, 1.5, 2.3), px: int = 256) -> Tuple[np.ndarray, List[int]]:
+    """Clusters seen in a failing view (hole or too much change) or sitting in a walk-band cell that changed go
+    back whole. Returns (new keep, cluster ids put back)."""
+    from pipeline import grid as navgrid
+    removed = before & ~after
+    back: set = set()
+    views = fl.viewpoints(grid, step_m, tuple(fl.room_heights(heights, room_height_m)))
+    for vi in result.get("views_failing", []):
+        eye, target = views[vi]
+        ctr = np.zeros(len(scene), np.float32)
+        fl.render(scene, eye, target, (px, px), 90.0, mask=before, contrib=ctr)
+        seen = removed & (ctr > 0.5)
+        back |= set(np.unique(labels[seen]).tolist())
+    if result.get("walk_band_cells_differing"):
+        cell = float(grid["cell_m"]); o = grid["origin"]
+        w = scene.w
+        band = removed & (w[:, 1] > 0.2) & (w[:, 1] < 1.7)
+        cnt = []
+        for keep in (before, after):
+            c = navgrid.occupancy_counts(w[keep], scene.op[keep], tuple(o), int(grid["width"]), int(grid["height"]), cell, (0.2, 1.7), 0.2)
+            cnt.append(c >= 6.0)
+        diff = cnt[0] != cnt[1]
+        col = np.floor((w[:, 0] - o[0]) / cell).astype(int); row = np.floor((w[:, 2] - o[1]) / cell).astype(int)
+        ok = band & (col >= 0) & (col < diff.shape[1]) & (row >= 0) & (row < diff.shape[0])
+        hit = np.zeros(len(w), bool)
+        hit[ok] = diff[row[ok], col[ok]]
+        back |= set(np.unique(labels[hit]).tolist())
+    back.discard(0)
+    keep = after.copy()
+    for cid in back:
+        keep |= labels == cid
+    return keep, sorted(int(c) for c in back)
+
+
 # ---------------------------------------------------------------------------------------------- CLI
 
 def load_scene(ply: Path, transform: Dict[str, Any]):
