@@ -37,7 +37,7 @@ DEFAULTS: Dict[str, Any] = {
     "walls": True,                # sheet behind the four walls
     "offset_m": 0.01,             # sheet this far outside the wall plane
     "step_m": 0.02,
-    "sigma_m": 0.014,
+    "sigma_m": 0.022,             # >= 1.1 x step: at 0.7 x step the 2 cm lattice showed as a faint grid on a plain sheet (K-720, 22 Nov)
     "thick_m": 0.002,
     "opacity": 0.99,
     "tile_m": 0.3,                # wall tiles for the opening check

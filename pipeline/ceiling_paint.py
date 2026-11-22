@@ -50,7 +50,7 @@ DEFAULTS: Dict[str, Any] = {
     "min_planar_share": 0.6,     # in at least this share of the tiles that see a ceiling, else nothing is painted
                                  # (sloped, vaulted or stepped ceilings, atriums). Room 3 (flat, messy): 0.93
     "step_m": 0.02,              # a plain ceiling needs no 7 mm detail: 2 cm keeps it closed at a quarter of the count
-    "sigma_m": 0.014,
+    "sigma_m": 0.022,             # >= 1.1 x step: at 0.7 x step the 2 cm lattice showed as a faint grid on a plain sheet (K-720, 22 Nov)
     "thick_m": 0.002,
     "opacity": 0.99,
     "occluder_gap_m": 0.05,      # splats more than this below the sheet and more opaque than occluder_opacity hide it
