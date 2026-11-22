@@ -297,3 +297,15 @@ def test_keep_objects_spares_dark_clusters_in_fog_mode():
                                              "remove": "fog", "fog_size_m": 0.04, "keep_objects": True}]},
                                 log=lambda *a: None)
     assert keep[:200].all() and not keep[200:].any()
+
+
+def test_remove_none_adds_panel_and_keeps_everything():
+    import numpy as np
+    from pipeline import floaters as fl, wall_cover as wc
+    w = np.array([[0.5, 0.1, 0.5], [0.6, 0.2, 0.4]]); n = len(w)
+    s = fl.Scene(w, np.full(n, 0.9), np.full((n, 3), 0.1), np.tile(np.eye(3) * 1e-2, (n, 1, 1)), np.full((n, 3), 0.8))
+    keep, sheets, st = wc.wall_cover(s, np.ones(n, bool), {"min": [0, 0, 0], "max": [1, 2, 1]},
+                                     {"enabled": True, "walls": False, "fog": False, "colour_rgb": [0.8, 0.8, 0.8],
+                                      "covers": [{"name": "c", "min": [0, 0, 0], "max": [1, 0.3, 1], "remove": "none",
+                                                  "faces": ["+x"]}]}, log=lambda *a: None)
+    assert keep.all() and len(sheets) == 1 and st["covers"][0]["removed_inside"] == 0

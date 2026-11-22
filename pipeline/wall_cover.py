@@ -284,9 +284,11 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             inbox &= ~objects(scene, inbox, lo, get("object_min_cluster"), get("object_keep_m"))  # panel shows
             for kb in cv.get("keep", []) or []:
                 inbox &= ~np.all((w > np.array(kb["min"], float)) & (w < np.array(kb["max"], float)), axis=1)
+        elif what == "none":       # panels only (e.g. a wall panel continued down to the floor), nothing removed
+            inbox &= False
         elif what != "all":
-            raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog, needles, pale or "
-                             "all_but_objects")
+            raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog, needles, pale, "
+                             "all_but_objects or none")
         if cv.get("keep_objects") and what != "all_but_objects":   # spare real objects (dark/coloured clusters)
             inbox &= ~objects(scene, inbox, lo, get("object_min_cluster"), get("object_keep_m"))
         n_sp = 0

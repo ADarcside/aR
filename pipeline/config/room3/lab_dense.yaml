@@ -127,6 +127,11 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       faces: ["+x", "+z"]                      # speckles: loose specks left in front of the wall (user, v4h)
       shade: {radius_m: 0.5, strength: 0.3}    # 22 Nov (user): soft shading into the corner / under the shelf, not flat;
                                                # x from 1.78 (was 1.9): the strip up to the cupboard side was uncovered
+    - name: corner wall panels down to the floor   # user (22 Nov): the bottom 30 cm of the corner walls was left out
+      min: [1.9, 0.0, 1.55]                         # (the corner cover starts at y 0.3 so floor clutter stays). Panels
+      max: [3.107, 0.3, 2.12]                       # only, behind the wall planes: nothing removed, the packets,
+      remove: none                                  # bottle and cloth on the floor stay
+      faces: ["+x", "+z"]
     - name: corner nook, everything but objects  # user (21 Nov, v4i): tinted spots and soft circles that shift as you
       min: [2.25, 0.3, 1.6]                       # move, in front of the covered corner wall. Everything in the nook
       max: [3.3, 2.6, 2.3]                        # goes except the objects (ladder, bucket rim, clips: dark/coloured
