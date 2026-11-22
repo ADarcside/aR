@@ -68,6 +68,8 @@ DEFAULTS: Dict[str, Any] = {
     "min_gain": 2.0,           # and the removal must fix at least this much error in total (error x render pixels),
                                # so a 30% gain on a 20-pixel speck does not count
     "workers": 0,
+    "keep_boxes": [],          # [{name, min: [x,y,z], max: [x,y,z]}]: places the owner said must not change
+                               # (e.g. a window they like as it is); nothing inside is ever a suspect
 }
 
 
@@ -431,6 +433,9 @@ def judge(scene: fl.Scene, cams: Dict[str, Any], frames: Path, cfg: Optional[Dic
     t1 = time.time()
     avg = np.where(mass > 0, blame / np.maximum(mass, 1e-9), 0.0)
     seen = keep & (mass >= float(cfg["min_mass_px"]))
+    for kb in cfg["keep_boxes"] or []:
+        lo, hi = np.array(kb["min"], float), np.array(kb["max"], float)
+        seen &= ~np.all((scene.w >= lo) & (scene.w <= hi), 1)
     thr = max(float(cfg["blame_min"]), float(np.percentile(avg[seen], float(cfg["blame_pct"])))) if seen.any() else 1e9
     sus = seen & (avg >= thr)
     lab = clusters_of(scene.w, sus, float(cfg["voxel_m"]))
