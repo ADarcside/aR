@@ -131,6 +131,22 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       remove: all_but_objects                     # clusters) so only the still wall panel shows. From the cupboard
       keep:                                       # edge (x 2.25) past the door jamb (z 1.6) to behind the real walls
         - {min: [2.25, 0.66, 1.72], max: [3.0, 0.84, 1.9]}   # broom handle (white + yellow, leaning on the ladder)
+    - name: cupboard side by the corner         # user (22 Nov, v4k): cover the cupboard's end face next to the corner
+      min: [1.78, 0.3, 1.30]                    # wall the same way, and make its front edge sharp: the face is at
+      max: [2.25, 2.1, 2.12]                    # x ~1.80 (cupboard front ends at x 1.8, front plane z ~1.30, top
+      remove: all_but_objects                   # 2.1 m). Blobs in front of it go (bucket, broom, clips stay); a panel
+      faces: ["-x"]                             # just behind the face, in the cupboard's own white from a clean
+      colour_rgb: [0.816, 0.807, 0.767]         # frame patch (stile between two doors, x 0.75 y 1.0) as the model shows it
+      keep:
+        - {min: [1.78, 0.66, 1.72], max: [2.25, 0.84, 1.9]}  # broom handle where it reaches the cupboard side
+        - {min: [1.79, 0.65, 1.55], max: [2.18, 1.2, 1.9]}   # red bucket hanging there, with its grey rim and handle
+    - name: floaters in front of the cupboard end  # user (22 Nov): blobs flying near the cupboard; fog/specks only
+      min: [1.2, 0.3, 0.9]
+      max: [2.25, 2.1, 1.27]
+      remove: fog
+      fog_size_m: 0.04
+      fog_max_opacity: 0.35
+      speckle_cluster: 50
     - name: fog in front of the door           # same fog removal in front of the door, stopping 6 cm short of the
       min: [1.9, 0.3, 0.6]                     # wall plane (x 3.097) so the door's own flat Gaussians stay; no panel
       max: [3.04, 2.6, 1.55]
@@ -139,11 +155,13 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       fog_max_opacity: 0.35
       speckle_cluster: 50
     - name: hole in the loft box underside     # user (21 Nov): the brown loft box above the door shows white through a
-      min: [1.80, 2.30, 0.20]                   # hole in its underside (surface at y ~2.42; the frame lines are at
-      max: [2.75, 2.435, 1.28]                  # z ~0.17 and x ~2.78). White blotches go; a panel just above the
+      min: [1.77, 2.30, 0.08]                   # hole in its underside (surface at y ~2.42; the frame lines are at
+      max: [3.06, 2.435, 1.36]                  # z ~0.17 and x ~2.78). White blotches go; a panel just above the
       remove: pale                              # surface fills only the holes, in colours copied from a clean patch
       faces: ["+y"]                             # of the same underside (dense grey-brown, x 1.8-2.5, z 0.22-0.5)
       texture_from: {min: [1.80, 2.30, 0.22], max: [2.50, 2.46, 0.50]}
+                                                # 22 Nov (user, v4k): whole box underside, wall to wall, not only
+                                                # inside the seam at x 2.78 (the strip by the door stayed pale)
     - name: behind the corner's door-end wall  # user (21 Nov, v4i/v4j): orange/lilac spots in the corner were big
       min: [3.107, 0.3, 1.55]                  # Gaussians behind the walls (the outside the walls trained as), showing
       max: [3.8, 2.6, 2.8]                     # around the panel edges; the panels hide this space anyway. All go

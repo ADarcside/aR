@@ -306,8 +306,9 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             p, _ = plane_grid(axis, at, {a: (lo[a], hi[a]) for a in others}, st)
             if cv.get("texture_from"):   # copy a clean patch of the same surface: only into holes, its pattern tiled
                 p, pc = texture_panel(scene, keep & ~remove, p, axis, others, lo, hi, cv["texture_from"], get("hole_m"))
-            else:
-                pc = np.tile(cover_col, (len(p), 1))
+            else:   # per cover colour: one clean patch of the same surface (a cupboard side: the cupboard's white)
+                own = cv.get("colour_rgb")
+                pc = np.tile(np.asarray(own, float) if own is not None else cover_col, (len(p), 1))
             if not len(p):
                 continue
             sheets.append((p, pc, axis))
