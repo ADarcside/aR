@@ -529,6 +529,127 @@ def judge(scene: fl.Scene, cams: Dict[str, Any], frames: Path, cfg: Optional[Dic
     return keep_out, report, lab
 
 
+# ------------------------------------------------------------------------------------- unseen (stage 2)
+#
+# What the photos never really saw. A Gaussian can match every photo and still be junk: a thin sheet of haze
+# seen edge-on from wherever the phone was looks like a milky wall from a spot the phone never stood. For every
+# Gaussian: its largest visible area (m2, distance-free: weight x depth^2 / focal^2) in ANY photo (training and
+# held-out) vs in the walk-through views (floater filter viewpoints). Much larger from the walk-through than any
+# photo ever showed = not reconstructed from the photos. Clusters of those go, unless removal opens a hole
+# in a walk-through view or makes a held-out photo match worse.
+
+def _area_view(args):
+    """Per-Gaussian visible area (m2) in one view: (idx, area)."""
+    cam, intr, size = args
+    g = _G
+    img, a, idx, bl, ms, z = rasterize(g["scene"], project_cam(g["scene"], cam, intr, np.flatnonzero(g["keep"]),
+                                                              (0, 0, size[0], size[1])), (0, 0, size[0], size[1]))
+    area = ms * (z / intr["fx"]) ** 2
+    big = area > 1e-6
+    return idx[big].astype(np.int32), area[big].astype(np.float32)
+
+
+def walk_cams(grid: Dict[str, Any], room_height_m: float, step_m: float, heights: Sequence[float], px: int):
+    views = fl.viewpoints(grid, step_m, tuple(fl.room_heights(heights, room_height_m)))
+    f = px / 2.0   # 90 degree field of view
+    intr = {"fx": f, "fy": f, "cx": px / 2.0, "cy": px / 2.0}
+    return [({"c": np.asarray(e, float), "R": fl.camera(e, t)}, intr, (px, px)) for e, t in views]
+
+
+def _test_unseen(args):
+    cid, members, wviews = args
+    g = _G
+    scene, keep = g["scene"], g["keep"]
+    without = keep.copy(); without[members] = False
+    holes = solid = 0
+    for cam, intr, size in wviews:
+        crop = footprint(scene, cam, intr, size, members, 4)
+        if crop is None:
+            continue
+        proj = project_cam(scene, cam, intr, np.flatnonzero(keep), crop)
+        _, a0, *_ = rasterize(scene, proj, crop)
+        _, a1, *_ = rasterize(scene, proj, crop, sel=without[proj[0]])
+        solid += int((a0 > 0.97).sum()); holes += int(((a0 > 0.97) & (a1 < 0.9)).sum())
+    return cid, 100.0 * holes / max(solid, 1)
+
+
+UNSEEN_DEFAULTS: Dict[str, Any] = {
+    "ratio": 8.0,              # walk-through area / best photo area above this = never really seen
+    "min_walk_area_m2": 4e-4,  # and at least 2 x 2 cm visible somewhere in the walk-through
+    "view_step_m": 0.6, "heights_m": [0.6, 1.5, 2.3], "render_px": 256,
+    "test_views": 6, "max_hole_pct": 0.5, "max_photo_worse_pct": 2.0, "min_cluster": 8, "max_clusters": 600,
+}
+
+
+def unseen(scene: fl.Scene, cams: Dict[str, Any], frames: Path, grid: Dict[str, Any], room_height_m: float,
+           keep: np.ndarray, judge_cfg: Dict[str, Any], log=print) -> Tuple[np.ndarray, List[Dict[str, Any]], np.ndarray]:
+    cfg = dict(UNSEEN_DEFAULTS)
+    jc = merged_config(judge_cfg)
+    t0 = time.time()
+    n = len(scene)
+    div = int(jc["render_div"])
+    size = (cams["w"] // div, cams["h"] // div)
+    intr = {"fx": cams["fx"] / div, "fy": cams["fy"] / div, "cx": cams["cx"] / div, "cy": cams["cy"] / div}
+    photos = sorted(x for x in cams["cams"] if (Path(frames) / x).exists())
+    workers = int(jc["workers"]) or max(1, os.cpu_count() or 2)
+    init = (scene, cams, intr, frames, jc, keep)
+    a_photo = np.zeros(n, np.float32)
+    for idx, area in pool_imap(_area_view, [(cams["cams"][x], intr, size) for x in photos], workers, init):
+        np.maximum.at(a_photo, idx, area)
+    wv = walk_cams(grid, room_height_m, float(cfg["view_step_m"]), cfg["heights_m"], int(cfg["render_px"]))
+    a_walk = np.zeros(n, np.float32)
+    best_view = np.full(n, -1, np.int32)
+    per_walk = []
+    for k, (idx, area) in enumerate(pool_map(_area_view, wv, workers, init)):
+        better = area > a_walk[idx]
+        a_walk[idx[better]] = area[better]
+        per_walk.append((idx, area))
+    t1 = time.time()
+    ratio = a_walk / np.maximum(a_photo, 1e-7)
+    sus = keep & (a_walk >= float(cfg["min_walk_area_m2"])) & (ratio >= float(cfg["ratio"]))
+    lab = clusters_of(scene.w, sus, float(jc["voxel_m"]))
+    ids, counts = np.unique(lab[lab > 0], return_counts=True)
+    w_area = ndi.sum(a_walk, lab, ids) if len(ids) else np.array([])
+    order = [k for k in np.argsort(-w_area) if counts[k] >= int(cfg["min_cluster"])][: int(cfg["max_clusters"])]
+    members = {int(ids[k]): np.flatnonzero(lab == ids[k]) for k in order}
+    owner = np.zeros(n, np.int32)
+    for cid, mem in members.items():
+        owner[mem] = cid
+    score: Dict[int, Dict[int, float]] = {cid: {} for cid in members}
+    for vi, (idx, area) in enumerate(per_walk):
+        o = owner[idx]; hit = o > 0
+        if hit.any():
+            sc = np.bincount(o[hit], weights=area[hit])
+            for cid in np.flatnonzero(sc):
+                score[int(cid)][vi] = float(sc[cid])
+    tests = [(cid, members[cid], [wv[v] for v, _ in sorted(score[cid].items(), key=lambda kv: -kv[1])[: int(cfg["test_views"])]])
+             for cid in members]
+    log(f"[autofix] unseen: {len(photos)} photos + {len(wv)} walk-through views in {t1 - t0:.0f} s; "
+        f"{int(sus.sum())} suspects in {len(ids)} clusters, testing {len(order)}")
+    res = pool_map(_test_unseen, tests, workers, init) if tests else []
+    removed = np.zeros(n, bool)
+    rows = []
+    for cid, hole in res:
+        mem = members[cid]
+        ok = hole <= float(cfg["max_hole_pct"])
+        if ok:
+            removed[mem] = True
+        rows.append({"id": int(cid), "stage": "unseen", "gaussians": int(len(mem)), "removed": bool(ok),
+                     "why": "never seen this way by any photo" if ok else f"hole {hole:.1f}% in a walk-through view",
+                     "hole_pct": round(hole, 2), "walk_area_m2": round(float(a_walk[mem].sum()), 4),
+                     "ratio_median": round(float(np.median(ratio[mem])), 1),
+                     "min": np.round(scene.w[mem].min(0), 3).tolist(), "max": np.round(scene.w[mem].max(0), 3).tolist(),
+                     "centre": np.round(np.median(scene.w[mem], 0), 3).tolist(),
+                     "opacity_median": round(float(np.median(scene.op[mem])), 3),
+                     "size_median_m": round(float(np.median(scene.sc[mem].max(1))), 4),
+                     "colour_median": np.round(np.median(scene.col[mem], 0), 3).tolist(), "test_photos": []})
+    rows.sort(key=lambda r: -r["walk_area_m2"])
+    log(f"[autofix] unseen: removed {int(sum(r['removed'] for r in rows))} of {len(rows)} clusters "
+        f"({int(removed.sum())} Gaussians) in {time.time() - t0:.0f} s")
+    _G["last_area"] = (a_photo, a_walk)
+    return keep & ~removed, rows, lab
+
+
 # --------------------------------------------------------------------------------------------- sheet
 
 def sheet(scene: fl.Scene, cams, frames: Path, keep_before: np.ndarray, keep_after: np.ndarray, report: Dict[str, Any],
