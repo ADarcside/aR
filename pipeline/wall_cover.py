@@ -287,6 +287,8 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
         elif what != "all":
             raise ValueError(f"wall_cover cover {cv.get('name')!r}: remove must be all, fog, needles, pale or "
                              "all_but_objects")
+        if cv.get("keep_objects") and what != "all_but_objects":   # spare real objects (dark/coloured clusters)
+            inbox &= ~objects(scene, inbox, lo, get("object_min_cluster"), get("object_keep_m"))
         n_sp = 0
         if int(cv.get("speckle_cluster", cfg["speckle_cluster"])) > 0:
             sp = speckles(w, keep & ~inbox & np.all((w > lo) & (w < hi), axis=1), lo, hi, cv.get("faces", []),

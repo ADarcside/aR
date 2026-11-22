@@ -123,3 +123,21 @@ ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.p
   unseen_rgb: [0.82, 0.83, 0.81]  # K-720: the ~88% no photo saw takes the colour of one clean ceiling patch as the
                               # model shows it (looking up at x -1.6, z 1.15; user rule 21 Nov: never an average)
   flatten: "on"
+
+wall_cover:                   # K-720 preview (owner, 22 Nov): ceiling fog only ("fog only: less cloudy but blotchy",
+  enabled: true               # a plain painted ceiling would look fake). No walls, no room-wide fog, no panels
+  walls: false
+  fog: false
+  covers:                     # band under the ceiling over the room (inset 12 cm from the walls), K-720 world frame
+    - name: ceiling fog (big or faint)
+      min: [-2.785, 2.35, -1.623]
+      max: [2.832, 3.10, 1.567]
+      remove: fog
+      fog_size_m: 0.04
+      fog_max_opacity: 0.35
+      keep_objects: true      # fans, fittings, things on the cupboards (dark/coloured clusters) stay
+    - name: ceiling fog (pale haze)
+      min: [-2.785, 2.35, -1.623]
+      max: [2.832, 3.10, 1.567]
+      remove: pale
+      keep_objects: true

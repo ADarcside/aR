@@ -279,3 +279,21 @@ def test_shade_darkens_panel_into_a_corner_only():
     col = np.tile([0.8, 0.8, 0.8], (2, 1))
     out = wc.shade_colours(p, col, 2, -1.0, side, {"radius_m": 0.5, "strength": 0.3, "rays": 48})
     assert out[0, 0] < 0.75 and np.allclose(out[1], 0.8)
+
+
+def test_keep_objects_spares_dark_clusters_in_fog_mode():
+    import numpy as np
+    from pipeline import floaters as fl, wall_cover as wc
+    rng = np.random.default_rng(1)
+    obj = rng.uniform([0.4, 0.4, 0.4], [0.5, 0.5, 0.5], (200, 3))
+    fog = rng.uniform([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], (50, 3))
+    w = np.r_[obj, fog]; n = len(w)
+    col = np.r_[np.full((200, 3), 0.1), np.full((50, 3), 0.8)]
+    sc = np.r_[np.full((200, 3), 0.06), np.full((50, 3), 0.06)]      # all "big": the fog rule alone takes all
+    s = fl.Scene(w, np.full(n, 0.9), sc, np.tile(np.eye(3) * 3.6e-3, (n, 1, 1)), col)
+    keep, _, st = wc.wall_cover(s, np.ones(n, bool), {"min": [-1, 0, -1], "max": [2, 2, 2]},
+                                {"enabled": True, "walls": False, "fog": False,
+                                 "covers": [{"name": "c", "min": [-0.1, -0.1, -0.1], "max": [1.1, 1.1, 1.1],
+                                             "remove": "fog", "fog_size_m": 0.04, "keep_objects": True}]},
+                                log=lambda *a: None)
+    assert keep[:200].all() and not keep[200:].any()
