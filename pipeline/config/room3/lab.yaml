@@ -101,11 +101,6 @@ ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.p
   min_painted_pct: 20         # the photos must see at least this much of the ceiling, else it is left as it is
   flatten: "off"
 
-wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets behind thin walls, wall fog removed, openings covered
-  enabled: false              # off until tried on this room (needs the taped room size; colour from <run>/frames)
-  fog_size_m: 0.08            # Gaussians larger than this near a wall are fog (furniture and wall detail train smaller)
-  covers: []                  # boxes to close, per room: {name, min: [x, y, z], max: [x, y|"ceiling", z], faces: ["-x", ...]}
-
 grid:
   cell_m: 0.05
   height_band_m: [0.2, 1.7]

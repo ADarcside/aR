@@ -1,9 +1,7 @@
-# Room 3, AUTOMATIC CLEAN-UP ONLY (owner, 22 Nov: "remove all the things that are against the rules and only work on
-# things fixed by the automatic clean up"). Same as lab_dense.yaml minus every per-room hand-picked fix (wall_cover
-# boxes/panels/colours, window fan removal). Kept: floater filter, floor clean-up and photo-painted ceiling (all
-# automatic, colours from the room's own photos). Run in a new folder; older runs stay.
-# Room 3 overnight run (20 Nov): lab.yaml with more frames for sharper, less hazy spots. Not a default.
-# Use: --config pipeline/config/room3/lab_dense.yaml --run-dir runs/room3_v4 (a fresh run: new frames need new poses)
+# Room 3, SAFE-ZONE CONFIG (owner, 22 Nov): only automatic steps that REMOVE bad splats (floater filter, floor clean-up).
+# No hand-picked boxes, panels or colours, and ceiling/wall sheets are off. Floor repaint is the one grey item that is
+# still on (published on K-720 17 Nov); see PR text. Dense Room 3 frames (lab.yaml with more photos).
+# Use: --config pipeline/config/room3/lab_dense_auto.yaml --run-dir runs/room3_v5 (a fresh run: new frames need new poses)
 # Same as room.yaml plus scale regularization in training (room_v2 retrain, 29 Oct).
 # Namma Space - Large room configuration (15-55 min walkthrough, 1200-1400 frames)
 # Use: --config pipeline/config/room.yaml
@@ -105,15 +103,11 @@ floor_paint:                  # floor repaint in S06 (pipeline/floor_paint.py): 
   flatten: "off"              # tried 20 Nov (on + even colour): user preferred the photo-painted floor
 
 ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.py): solid ceiling sheet coloured from the photos
-  enabled: true               # Room 3 (21 Nov): plain ceiling barely trained (holes, dark patches from high views)
+  enabled: false              # SAFE ZONE (22 Nov): adds a new surface, so off
   step_m: 0.02
   min_painted_pct: 20         # the photos must see at least this much of the ceiling, else it is left as it is
   flatten: "on"               # tried 21 Nov on v4: the evened-out colour hides fan shadows/exposure blotches better
-  clear_below_m: 0.06         # user (22 Nov): dots on the repaired ceiling = old ceiling skin just under the sheet
-                              # fighting it for depth; it goes, fans and fittings (objects) stay
 
-wall_cover:                   # AUTOMATIC ONLY (owner 22 Nov: keep only what the automatic clean-up does): no hand-picked
-  enabled: false              # boxes, panels, colours or fan removal. Hand-picked version: lab_dense.yaml (v4n/v4o)
 
 grid:
   cell_m: 0.05

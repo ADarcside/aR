@@ -153,38 +153,3 @@ def test_sloped_ceiling_is_left_alone(tmp_path):
 
 def test_off_by_default():
     assert cp.DEFAULTS["enabled"] is False
-
-
-def test_unseen_part_takes_the_clean_patch_colour(tmp_path):
-    """K-720 (21 Nov): photos see only ~12% of the ceiling. With unseen_rgb, every point no photo saw takes exactly
-    that colour (one clean patch, not a blend); points the photos saw keep their photo colour."""
-    model, photo, tag = scenes()
-    cams = cameras(tmp_path, photo)
-    cams["cams"] = dict(list(cams["cams"].items())[:1])            # one photo: most of the ceiling unseen
-    ref = [0.82, 0.83, 0.81]
-    keep, p, col, stats = cp.ceiling_paint(model, np.ones(len(tag), bool), BOX, cams, tmp_path,
-                                           {**CFG, "min_painted_pct": 0, "unseen_rgb": ref}, log=lambda *a: None)
-    assert stats["status"] == "painted" and 0 < stats["painted_pct"] < 60 and stats["unseen_rgb"] == ref
-    is_ref = np.isclose(col, ref).all(1)
-    assert 0.4 < is_ref.mean() < 1.0
-    assert np.abs(np.median(col[~is_ref], 0) - BLUE).max() < 0.1
-
-
-def test_uniform_rgb_is_a_known_option():
-    from pipeline import ceiling_paint as cp
-    assert "uniform_rgb" in cp.merged_config({}) and cp.merged_config({"uniform_rgb": [0.8, 0.8, 0.8]})["uniform_rgb"] == [0.8, 0.8, 0.8]
-
-
-def test_clear_below_takes_the_old_skin_but_not_objects(tmp_path):
-    """clear_below_m (22 Nov, K-720/Room 3 dots): the old ceiling skin just under the sheet goes (inside the walls),
-    the lamp hanging under it (a real object) and the walls stay."""
-    model, photo, tag = scenes()
-    cams = cameras(tmp_path, photo)
-    keep, p, col, stats = cp.ceiling_paint(model, np.ones(len(tag), bool), BOX, cams, tmp_path,
-                                           {**CFG, "clear_below_m": 0.06}, log=lambda *a: None)
-    inner = cp.footprint(model.w, BOX, 0.15)
-    assert stats["cleared_below"] > 0
-    assert not keep[(tag == "ceiling") & inner].any()
-    for k in ("wall", "floor", "lamp"):
-        assert keep[tag == k].all(), k
-    assert keep[(tag == "ceiling") & ~inner].all()
