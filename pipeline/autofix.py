@@ -794,6 +794,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     j.add_argument("--out", required=True, type=Path)
     j.add_argument("--workers", type=int, default=0, help="CPU processes (0 = all cores); the only setting: every "
                    "threshold is fixed so each room gets the same automatic clean-up")
+    j.add_argument("--grid", type=Path, help="grid.json: walk-through check (holes, changed pixels, walk band); "
+                   "clusters in a failing view go back whole")
     j.add_argument("--no-sheet", action="store_true")
     r = sub.add_parser("restore")
     r.add_argument("--work", required=True, type=Path)
@@ -822,6 +824,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     cams = load_cameras(a.colmap, tr, dp, a.frame, splat_xyz(data, names))
     print(f"[autofix] cameras: {len(cams['cams'])} ({cams['frame']}), {cams['w']}x{cams['h']}")
     keep, report, lab = judge(scene, cams, a.frames, cfg)
+    if a.grid:
+        grid = json.loads(a.grid.read_text())
+        h = fl.estimate_room_height(scene)
+        before = np.ones(len(scene), bool)
+        res = verify(scene, before, keep, grid, h, workers=a.workers)
+        back: List[int] = []
+        if not res["passed"]:
+            keep, back = put_back_failures(scene, before, keep, lab, grid, h, res)
+            res = verify(scene, before, keep, grid, h, workers=a.workers)
+        if not res["passed"]:
+            keep = before.copy()   # never a partly checked result
+        for c in report["clusters"]:
+            if c["id"] in back:
+                c["removed"] = False; c["why"] = "put back: walk-through check"
+        report["verify"] = res; report["put_back"] = back
+        report["gaussians_removed"] = int((~keep).sum())
+        print(f"[autofix] walk-through check {'PASS' if res['passed'] else 'FAIL (nothing removed)'}: worst hole "
+              f"{res['hole_pct_max']}%, worst changed {res['changed_pct_max']}%, walk-band cells changed "
+              f"{res['walk_band_cells_differing']}; {len(back)} clusters put back")
     np.save(a.out / "keep.npy", keep)
     np.save(a.out / "labels.npy", lab)
     np.savez_compressed(a.out / "blame.npz", avg=_G["last_avg"], mass=_G["last_mass"])
