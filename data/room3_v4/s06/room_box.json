@@ -1,0 +1,26 @@
+{
+ "room_box_min": [
+  -3.978,
+  -0.1,
+  -2.229
+ ],
+ "room_box_max": [
+  3.897,
+  3.41,
+  2.769
+ ],
+ "bounds_xz": {
+  "minX": -2.978,
+  "maxX": 2.897,
+  "minZ": -1.229,
+  "maxZ": 1.769
+ },
+ "scale": 0.46252643789820885,
+ "floor_rms_m": 0.0061,
+ "room_dims_check_pct": {
+  "length": 3.59,
+  "width": 0.06,
+  "ceiling": 0.0
+ },
+ "grid_free_m2": 4.75
+}

@@ -1,0 +1,11 @@
+{
+ "holdout_every": 8,
+ "eval_mode": "interval",
+ "eval_interval": 8,
+ "rule": "nerfstudio colmap dataparser: registered images ordered by COLMAP image id (here identical to file-name order); index i (0-based) goes to eval when i % 8 == 0, else train (nerfstudio get_train_eval_split_interval)",
+ "registered_images": 2364,
+ "train": 2068,
+ "eval": 296,
+ "frames_on_disk": 2400,
+ "unregistered_frames": 36
+}
