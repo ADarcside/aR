@@ -203,6 +203,10 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       needle_min_m: 0.03
       needle_ratio: 3.0
       speckle_cluster: 50
+    - name: window fan removed                 # user (22 Nov): try without the fan by the window. Its spinning blades
+      min: [-2.5, 2.25, -0.85]                 # and wire cage trained as streaks that no rule can clean without the
+      max: [-0.95, 2.845, 0.72]                # fan going too; the ceiling sheet above shows instead. Middle fan stays
+      remove: all
     - name: window fan spikes                  # fans spun while filming: keep the fans, trim only the needle streaks
       min: [-2.6, 2.3, -0.85]
       max: [-0.9, 2.95, 0.6]
