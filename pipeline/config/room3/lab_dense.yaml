@@ -118,13 +118,15 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       max: [3.097, "ceiling", 1.32]
       faces: ["-x", "-z"]
     - name: door-end corner by the cupboards   # user's first picture (ladder, red bucket): white fog in front of the
-      min: [1.9, 0.3, 1.55]                    # walls. Only the fog goes; a wall panel 1 cm behind each wall plane.
+      min: [1.78, 0.3, 1.55]                   # walls. Only the fog goes; a wall panel 1 cm behind each wall plane.
       max: [3.107, 2.6, 2.12]                  # Starts at z 1.55, past the door (door ~z 0.6-1.5 on the x1 wall):
       remove: fog                              # from z 0.6 the faint-haze rule ate the door panel (df354af check).
       fog_size_m: 0.04                         # 47571d1 check: > 8 cm took only 146; the haze is smaller and faint
       fog_max_opacity: 0.35                    # z max 2.12: the real wall in this corner is ~5-15 cm behind the
       speckle_cluster: 50                      # room-box plane (1.969); a panel there hid the back of the ladder (v4h)
       faces: ["+x", "+z"]                      # speckles: loose specks left in front of the wall (user, v4h)
+      shade: {radius_m: 0.5, strength: 0.3}    # 22 Nov (user): soft shading into the corner / under the shelf, not flat;
+                                               # x from 1.78 (was 1.9): the strip up to the cupboard side was uncovered
     - name: corner nook, everything but objects  # user (21 Nov, v4i): tinted spots and soft circles that shift as you
       min: [2.25, 0.3, 1.6]                       # move, in front of the covered corner wall. Everything in the nook
       max: [3.3, 2.6, 2.3]                        # goes except the objects (ladder, bucket rim, clips: dark/coloured
@@ -137,6 +139,7 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       remove: all_but_objects                   # to the shelf top ~2.4 m; one cover, merged 22 Nov). Blobs in front of it go (bucket, broom, clips stay); a panel
       faces: ["-x"]                             # just behind the face, in the cupboard's own white from a clean
       colour_rgb: [0.816, 0.807, 0.767]         # frame patch (stile between two doors, x 0.75 y 1.0) as the model shows it
+      shade: {radius_m: 0.5, strength: 0.3}
       keep:
         - {min: [1.78, 0.66, 1.72], max: [2.25, 0.84, 1.9]}  # broom handle where it reaches the cupboard side
         - {min: [1.79, 0.65, 1.55], max: [2.18, 1.2, 1.9]}   # red bucket hanging there, with its grey rim and handle
@@ -162,6 +165,12 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       texture_from: {min: [1.80, 2.30, 0.22], max: [2.50, 2.46, 0.50]}
                                                 # 22 Nov (user, v4k): whole box underside, wall to wall, not only
                                                 # inside the seam at x 2.78 (the strip by the door stayed pale)
+    - name: loft box room-side edge            # user (22 Nov, v4k pin): white streak on the box's thin edge facing the
+      min: [1.60, 2.25, 0.06]                   # room (x ~1.76, y 2.33-2.46): pale blotches go, holes filled just
+      max: [1.78, 2.47, 1.36]                   # behind the edge in the same grey-brown patch as the underside
+      remove: pale
+      faces: ["+x"]
+      texture_from: {min: [1.80, 2.30, 0.22], max: [2.50, 2.46, 0.50]}
     - name: behind the corner's door-end wall  # user (21 Nov, v4i/v4j): orange/lilac spots in the corner were big
       min: [3.107, 0.3, 1.55]                  # Gaussians behind the walls (the outside the walls trained as), showing
       max: [3.8, 2.6, 2.8]                     # around the panel edges; the panels hide this space anyway. All go

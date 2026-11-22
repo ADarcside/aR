@@ -265,6 +265,7 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
     cover_col = np.asarray(fixed, float) if fixed is not None else allcol
     smax = scene.sc.max(1)
     smid = np.sort(scene.sc, axis=1)[:, 1]
+    shade_jobs: List[Tuple[int, int, float, Dict[str, Any]]] = []
     for cv in cfg["covers"] or []:
         lo = np.array(cv["min"], float)
         hi = np.array([top if v == "ceiling" else v for v in cv["max"]], float)
@@ -312,16 +313,55 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
             if not len(p):
                 continue
             sheets.append((p, pc, axis))
+            if cv.get("shade"):        # shaded after every cover: other panels count as occluders too
+                shade_jobs.append((len(sheets) - 1, axis, -1.0 if side else 1.0, cv["shade"]))
             panels += len(p)
         stats["covers"].append({"name": cv.get("name", ""), "min": lo.round(3).tolist(), "max": hi.round(3).tolist(),
                                 "remove": what, "faces": list(cv.get("faces", [])), "removed_inside": n_in, "speckles": n_sp,
                                 "panel": panels})
+    if shade_jobs:
+        solid = keep & ~remove & (scene.op > 0.5)
+        for k, axis, sign, sh in shade_jobs:
+            p, pc, ax = sheets[k]
+            near_plane = np.abs(w[:, axis] - p[0, axis]) < 2 * float(sh.get("hit_m", 0.03))
+            occ_pts = np.concatenate([w[solid & ~near_plane]] + [q for i, (q, _, _) in enumerate(sheets) if i != k])
+            sheets[k] = (p, shade_colours(p, pc, axis, sign, occ_pts, sh), ax)
     stats["cover_rgb"] = [round(float(v), 3) for v in cover_col]
     stats["removed"] = int(remove.sum())
     stats["sheet"] = int(sum(len(p) for p, _, _ in sheets))
     log(f"[wall_cover] walls {stats['walls']}, fog removed {stats.get('fog_removed', 0)}, covers {stats['covers']}, "
         f"{stats['sheet']} sheet points up to {top:.3f} m")
     return keep & ~remove, sheets, stats
+
+
+def shade_colours(p: np.ndarray, col: np.ndarray, axis: int, sign: float, occ_pts: np.ndarray,
+                  sh: Dict[str, Any]) -> np.ndarray:
+    """Soft ambient shading for a flat panel, so it reads like the real wall under the room's lights instead of a flat
+    sticker: each point looks out over the room side (hemisphere around the panel normal, `rays` directions) and
+    darkens by `strength` x the share of rays that meet something solid within `radius_m` (a corner, a shelf above, a
+    cupboard beside it). The base colour stays the clean reference; only the occluded parts get darker.
+    Room 3 (22 Nov, user): "add shadows according to the light physics"."""
+    from scipy.spatial import cKDTree
+    radius, strength = float(sh.get("radius_m", 0.5)), float(sh.get("strength", 0.3))
+    n_rays, hit_m, step = int(sh.get("rays", 24)), float(sh.get("hit_m", 0.03)), float(sh.get("step_m", 0.04))
+    nrm = np.zeros(3)
+    nrm[axis] = sign
+    rng = np.random.default_rng(0)
+    d = rng.normal(size=(n_rays, 3))
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    d[d @ nrm < 0] *= -1
+    d = d[(d @ nrm) > 0.15]                       # skip grazing rays (they would hit the panel's own wall)
+    tree = cKDTree(occ_pts)
+    blocked = np.zeros((len(p), len(d)), bool)
+    for t in np.arange(max(step, 2.5 * hit_m), radius + 1e-9, step):
+        for j, dj in enumerate(d):
+            todo = ~blocked[:, j]
+            if todo.any():
+                q = p[todo] + t * dj
+                hit = np.isfinite(tree.query(q, distance_upper_bound=hit_m)[0])
+                blocked[np.flatnonzero(todo)[hit], j] = True
+    occ = blocked.mean(1) if len(d) else np.zeros(len(p))
+    return np.clip(col * (1.0 - strength * occ)[:, None], 0, 1)
 
 
 def objects(scene: fl.Scene, cand: np.ndarray, lo: np.ndarray, min_cluster: float, keep_m: float) -> np.ndarray:
