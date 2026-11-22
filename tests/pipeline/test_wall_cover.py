@@ -269,3 +269,13 @@ def test_all_but_objects_keeps_objects_and_keep_boxes_only():
     for k in ("rail", "rail_highlight", "broom"):
         assert keep[tag == k].all(), k
     assert not keep[tag == "blob"].any() and not sheets
+
+
+def test_shade_darkens_panel_into_a_corner_only():
+    """shade: a panel point next to a perpendicular solid wall gets darker; one in the open keeps the reference."""
+    ys, zs = np.meshgrid(np.arange(0.0, 2.0, 0.02), np.arange(-1.0, 1.0, 0.02))
+    side = np.c_[np.full(ys.size, 0.0), ys.ravel(), zs.ravel()]           # solid wall on the x = 0 plane
+    p = np.array([[0.05, 1.0, 1.0], [1.5, 1.0, 1.0]])                    # panel on z = 1 (room side: -z)
+    col = np.tile([0.8, 0.8, 0.8], (2, 1))
+    out = wc.shade_colours(p, col, 2, -1.0, side, {"radius_m": 0.5, "strength": 0.3, "rays": 48})
+    assert out[0, 0] < 0.75 and np.allclose(out[1], 0.8)
