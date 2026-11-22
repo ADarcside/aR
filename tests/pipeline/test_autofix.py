@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from PIL import Image
+import cv2
 
 from pipeline import autofix as af
 from pipeline import floaters as fl
@@ -55,7 +55,7 @@ def result(tmp_path_factory):
     for name, cam in cams["cams"].items():
         img, a, *_ = af.render_cam(scene, cam, intr, (W, H), keep=real)
         img = np.clip(img * 1.1 + 0.03, 0, 1)            # the phone's own exposure: the judge matches colours first
-        Image.fromarray((img * 255).astype(np.uint8)).save(frames / name)
+        cv2.imwrite(str(frames / name), (img[:, :, ::-1] * 255).astype(np.uint8))
     cfg = {"holdout_every": 1, "render_div": 1, "workers": 1, "min_cluster": 5, "blame_pct": 90.0, "min_depth_m": 0.3,
            "min_gain": 1.0}
     keep, report, lab = af.judge(scene, cams, frames, cfg, log=lambda *a: None)

@@ -255,8 +255,11 @@ def render_cam(scene: fl.Scene, cam, intr, size: Tuple[int, int], keep: Optional
 
 def load_photo(path: Path, cams: Dict[str, Any], size: Tuple[int, int], div: int, blur: float) -> np.ndarray:
     """The photo resampled onto the render's pinhole grid (radial distortion applied), blurred."""
-    from PIL import Image
-    im = np.asarray(Image.open(path).convert("RGB"), np.float32) / 255.0
+    import cv2
+    bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise FileNotFoundError(path)
+    im = bgr[:, :, ::-1].astype(np.float32) / 255.0
     sx = im.shape[1] / cams["w"]
     w, h = size
     u, v = np.meshgrid((np.arange(w) + 0.5) * div, (np.arange(h) + 0.5) * div)
