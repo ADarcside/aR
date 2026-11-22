@@ -544,6 +544,26 @@ def sheet(scene: fl.Scene, cams, frames: Path, keep_before: np.ndarray, keep_aft
     canvas.save(out_png)
 
 
+# ---------------------------------------------------------------------------------------------- score
+
+def score(report: Dict[str, Any], config_path: Path, pad_m: float = 0.1) -> Dict[str, Any]:
+    """Answer key: the wall_cover boxes a person picked by eye. A box counts as found when a removed cluster
+    overlaps it (padded by pad_m). Ceiling tops are taken as 3.5 m."""
+    import yaml
+    covers = (yaml.safe_load(Path(config_path).read_text()).get("wall_cover") or {}).get("covers") or []
+    rem = [c for c in report["clusters"] if c["removed"]]
+    rows = []
+    for cv in covers:
+        lo = np.array(cv["min"], float) - pad_m
+        hi = np.array([3.5 if v == "ceiling" else v for v in cv["max"]], float) + pad_m
+        hits = [c["id"] for c in rem if np.all(np.array(c["max"]) >= lo) and np.all(np.array(c["min"]) <= hi)]
+        rows.append({"cover": cv.get("name"), "found": bool(hits), "clusters": hits})
+    inside = {i for r in rows for i in r["clusters"]}
+    return {"covers": len(rows), "found": sum(r["found"] for r in rows),
+            "removed_clusters": len(rem), "removed_outside_any_cover": len([c for c in rem if c["id"] not in inside]),
+            "rows": rows}
+
+
 # ---------------------------------------------------------------------------------------------- CLI
 
 def load_scene(ply: Path, transform: Dict[str, Any]):
@@ -578,7 +598,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     r.add_argument("--ply", required=True, type=Path)
     r.add_argument("--ids", default="", help="cluster ids to put back, comma separated")
     r.add_argument("--out", required=True, type=Path)
+    sc = sub.add_parser("score", help="how many hand-picked wall_cover boxes of a room config the fixer found")
+    sc.add_argument("--work", required=True, type=Path)
+    sc.add_argument("--config", required=True, type=Path)
     a = ap.parse_args(argv)
+
+    if a.cmd == "score":
+        print(json.dumps(score(json.loads((a.work / "clusters.json").read_text()), a.config), indent=1))
+        return 0
 
     if a.cmd == "restore":
         keep = np.load(a.work / "keep.npy")
