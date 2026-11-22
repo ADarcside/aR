@@ -1,0 +1,46 @@
+
+>>> Running Stage S06: Floor Alignment, Scale & Cleanup (Gate G6)...
+[floaters] 1412973 Gaussians, 540 views (30 floor spots x 3 heights x 6 directions), room height 2.61 m
+[floaters] stage A: candidates 20600, put back 8669, removed 11931 (of which 8680 hidden behind put-backs) (517 s)
+[floaters] stage A2: candidates 56396, put back 4, removed 56392 (of which 0 hidden behind put-backs) (327 s)
+[floaters] stage B: candidates 3153, put back 166, removed 2987 (of which 0 hidden behind put-backs) (322 s)
+[floaters] PASS: removed 71310 (5.05%), hole max 0.0076%, changed max 2.954%, 1524 s
+[floor] backing 215171 Gaussians (21.52 m2), 10660 below-floor candidates, 540 views
+[floor] PASS: removed 9279 below-floor Gaussians (put back 1381), hole max 0.0%, changed max 6.519%, 586 s
+[floor_paint] 1165 of 2364 photos see the sheet (307 s)
+[floor_paint] floor from photos rgb [0.498, 0.502, 0.492], splat floor rgb [0.48, 0.478, 0.476], detail kept 0.593, colour gap 0.0533
+[floor_paint] sheet 437400 points, 72.7% painted from photos, 45983 floor-skin Gaussians replaced
+[s06_normalize] floor RMS 0.61 cm, scale 0.4625 (room_dims_median), kept 1286401/1412973 Gaussians -> /home/aditya/aR/runs/room3_v5auto/clean.ply
+
+>>> Running Stage S07: SPZ Compression Full & Lite (Gate G7)...
+[s07_compress] Reading /home/aditya/aR/runs/room3_v5auto/clean.ply...
+[s07_compress] Total Gaussians in clean.ply: 1,723,801
+[s07_compress] Converting full scene to SPZ v3 via splat-transform 3.10.1...
+[s07_compress] Wrote full.spz: 32,569,397 bytes (31.06 MB)
+[s07_compress] Selecting top 12% Gaussians by opacity * volume...
+[s07_compress] Converting lite subset (263,719 Gaussians) to SPZ v3...
+[s07_compress] Wrote lite.spz: 4,189,800 bytes (4.00 MB)
+[s07_compress] Gate G7 PASSED: full=31.06 MB (1,723,801 gs), lite=4.00 MB (263,719 gs)
+
+>>> Running Stage S08: Scene Manifest Generation & Validation (Gate G8)...
+[s08_manifest] Gate G8 PASSED: wrote /home/aditya/aR/runs/room3_v5auto/publish/scn_hostelroom3a/manifest.json (1995 bytes)
+
+==============================================================================
+                    NAMMA SPACE PIPELINE EXECUTION SUMMARY
+==============================================================================
+ Run Directory: /home/aditya/aR/runs/room3_v5auto
+ Git Commit:    5ad557c0aa8f
+ Overall:       PASSED (Total time: 2854.35s)
+------------------------------------------------------------------------------
+ STAGE          | GATE | STATUS    | TIME     | KEY METRIC / SUMMARY          
+------------------------------------------------------------------------------
+ s01_validate   | G1   | PASSED    | 41.96s   | dur=3096.2s, h=2160px         
+ s02_frames     | G2   | PASSED    | 4009.45s | kept=2400/6156 frames         
+ s03_poses      | G3   | PASSED    | 17072.78s | comp=1, kept=99.3%, err=0.835px
+ s04_train      | G4   | PASSED    | 19590.85s | PSNR=22.5 dB, coord=0.0000m   
+ s05_export     | G5   | PASSED    | 296.33s  | gaussians=1,412,973, size=334.19MB
+ s06_normalize  | G6   | PASSED    | 2741.34s | floor=0.6cm, scale=0.463      
+ s07_compress   | G7   | PASSED    | 93.01s   | full=31.1MB (1,723,801), lite=4.0MB
+ s08_manifest   | G8   | PASSED    | 13.51s   | scene=scn_hostelroom3a, manifest=1995B
+==============================================================================
+
