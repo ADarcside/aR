@@ -26,8 +26,9 @@ relative to the room's own error spread and every cluster is found fresh, so thi
 
 Commands
   python -m pipeline.autofix judge --ply clean.ply --transform transform.json --colmap <sparse/0> \
-         --frames <frames> --out <work dir> [--config cfg.yaml]
+         --frames <frames> --out <work dir>
   python -m pipeline.autofix restore --work <work dir> --ply clean.ply --ids 3,7 --out fixed.ply
+     (undo only: puts removed clusters back; nothing is ever added that the model did not have)
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ DEFAULTS: Dict[str, Any] = {
     "max_photos": 400,         # judge at most this many held-out photos (evenly spread)
     "render_div": 4,           # render at 1/4 of the COLMAP image size
     "blur_px": 1.0,            # both images blurred this much before comparing (pose noise, resampling)
-    "err_floor": 0.05,         # per-pixel colour error below this is noise
+    "err_floor": 0.03,         # per-pixel colour error below this is noise (after the 1-pixel shift tolerance)
     "min_mass_px": 3.0,        # a suspect must cover at least this many (weighted) pixels over all photos
     "blame_pct": 98.0,         # suspects: average blame above this percentile of the room's Gaussians ...
     "blame_min": 0.10,         # ... and above this absolute value
@@ -545,24 +546,44 @@ def sheet(scene: fl.Scene, cams, frames: Path, keep_before: np.ndarray, keep_aft
     canvas.save(out_png)
 
 
-# ---------------------------------------------------------------------------------------------- score
+# --------------------------------------------------------------------------------------------- verify
 
-def score(report: Dict[str, Any], config_path: Path, pad_m: float = 0.1) -> Dict[str, Any]:
-    """Answer key: the wall_cover boxes a person picked by eye. A box counts as found when a removed cluster
-    overlaps it (padded by pad_m). Ceiling tops are taken as 3.5 m."""
-    import yaml
-    covers = (yaml.safe_load(Path(config_path).read_text()).get("wall_cover") or {}).get("covers") or []
-    rem = [c for c in report["clusters"] if c["removed"]]
-    rows = []
-    for cv in covers:
-        lo = np.array(cv["min"], float) - pad_m
-        hi = np.array([3.5 if v == "ceiling" else v for v in cv["max"]], float) + pad_m
-        hits = [c["id"] for c in rem if np.all(np.array(c["max"]) >= lo) and np.all(np.array(c["min"]) <= hi)]
-        rows.append({"cover": cv.get("name"), "found": bool(hits), "clusters": hits})
-    inside = {i for r in rows for i in r["clusters"]}
-    return {"covers": len(rows), "found": sum(r["found"] for r in rows),
-            "removed_clusters": len(rem), "removed_outside_any_cover": len([c for c in rem if c["id"] not in inside]),
-            "rows": rows}
+def _verify_view(v):
+    g = _G
+    (eye, target) = v
+    out = []
+    for keep in (g["before"], g["after"]):
+        img, a = fl.render(g["scene"], eye, target, (g["px"], g["px"]), 90.0, mask=keep)
+        out.append((img, a, None))
+    return out
+
+
+def verify(scene: fl.Scene, before: np.ndarray, after: np.ndarray, grid: Dict[str, Any], room_height_m: float,
+           step_m: float = 0.6, heights: Sequence[float] = (0.6, 1.5, 2.3), px: int = 256, workers: int = 0,
+           max_hole_pct: float = 0.05, max_changed_pct: float = 5.0) -> Dict[str, Any]:
+    """The floater filter's checks on the result: every walk-through viewpoint (cube faces at three heights)
+    before vs after, holes and changed pixels per view; plus the walk-band occupancy the walkable grid is
+    built from, so grid and tag paths stay as published."""
+    from pipeline import grid as navgrid
+    hs = fl.room_heights(heights, room_height_m)
+    views = fl.viewpoints(grid, step_m, tuple(hs))
+    _G.update(scene=scene, before=before, after=after, px=px)
+    workers = workers or max(1, os.cpu_count() or 2)
+    if workers > 1:
+        with mp.get_context("fork").Pool(workers) as pool:
+            pairs = pool.map(_verify_view, views, chunksize=4)
+    else:
+        pairs = [_verify_view(v) for v in views]
+    res = fl.compare([p[0] for p in pairs], [p[1] for p in pairs], max_hole_pct, max_changed_pct)
+    res = {k: v for k, v in res.items() if not k.startswith("per_view")}
+    cell = float(grid["cell_m"]); o = tuple(grid["origin"]); w, h = int(grid["width"]), int(grid["height"])
+    occ = []
+    for keep in (before, after):
+        c = navgrid.occupancy_counts(scene.w[keep], scene.op[keep], o, w, h, cell, (0.2, 1.7), 0.2)
+        occ.append(c >= 6.0)
+    res["walk_band_cells_differing"] = int((occ[0] != occ[1]).sum())
+    res["passed"] = bool(res["passed"] and res["walk_band_cells_differing"] == 0)
+    return res
 
 
 # ---------------------------------------------------------------------------------------------- CLI
@@ -591,22 +612,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     j.add_argument("--frame", help="COLMAP->splat frame (default: from transform.json metrics, else from points3D)")
     j.add_argument("--frames", required=True, type=Path)
     j.add_argument("--out", required=True, type=Path)
-    j.add_argument("--config", type=Path, help="yaml with an autofix: section (or a bare mapping)")
-    j.add_argument("--set", nargs="*", default=[], help="key=value overrides")
+    j.add_argument("--workers", type=int, default=0, help="CPU processes (0 = all cores); the only setting: every "
+                   "threshold is fixed so each room gets the same automatic clean-up")
     j.add_argument("--no-sheet", action="store_true")
     r = sub.add_parser("restore")
     r.add_argument("--work", required=True, type=Path)
     r.add_argument("--ply", required=True, type=Path)
     r.add_argument("--ids", default="", help="cluster ids to put back, comma separated")
     r.add_argument("--out", required=True, type=Path)
-    sc = sub.add_parser("score", help="how many hand-picked wall_cover boxes of a room config the fixer found")
-    sc.add_argument("--work", required=True, type=Path)
-    sc.add_argument("--config", required=True, type=Path)
     a = ap.parse_args(argv)
 
-    if a.cmd == "score":
-        print(json.dumps(score(json.loads((a.work / "clusters.json").read_text()), a.config), indent=1))
-        return 0
 
     if a.cmd == "restore":
         keep = np.load(a.work / "keep.npy")
@@ -618,14 +633,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"[autofix] wrote {a.out}: {int(keep.sum())} of {len(keep)} Gaussians")
         return 0
 
-    cfg: Dict[str, Any] = {}
-    if a.config:
-        import yaml
-        y = yaml.safe_load(a.config.read_text()) or {}
-        cfg = y.get("autofix", y)
-    for kv in a.set:
-        k, v = kv.split("=", 1)
-        cfg[k] = json.loads(v)
+    cfg: Dict[str, Any] = {"workers": a.workers}
     tr = json.loads(a.transform.read_text())
     tr = tr.get("transform", tr) if "world_from_splat" not in tr else tr
     a.out.mkdir(parents=True, exist_ok=True)
