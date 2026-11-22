@@ -1,7 +1,6 @@
-# K-720 preview, AUTOMATIC CLEAN-UP ONLY (owner, 22 Nov: keep only what the automatic clean-up does). Same as
-# room_sharp_clean_plain.yaml minus every hand-picked fix (ceiling colour, under-ceiling box, AC cover). Kept: floater
-# filter (with the 'unsupported' rule), floor clean-up, automatic ceiling paint (skips here: too little ceiling seen).
-# The size check stays a warning (K-720 ceiling 19% off since Oct, scale unchanged). New run folder; older runs stay.
+# K-720 SAFE-ZONE CONFIG (owner, 22 Nov): floater filter and floor clean-up only; ceiling sheet off, no hand-picked
+# boxes, panels or colours. The size check stays a warning (K-720 ceiling 19% off since Oct, scale unchanged).
+# New run folder; older runs stay.
 validate:
   min_duration_s: 90
   min_height_px: 1080
@@ -112,10 +111,7 @@ grid:
     tall_min_layers: 4        # solid in 4+ stacked slices (0.4 m) = rod or post: kept even if only a cell wide
 
 ceiling_paint:                # AUTOMATIC ONLY: photo-painted sheet with default settings. No hand-picked colour
-  enabled: true               # (unseen_rgb/uniform_rgb dropped) and no lowered coverage bar: the photos saw ~12% of the
+  enabled: false              # SAFE ZONE (22 Nov): adds a new surface, so off
   step_m: 0.02                # K-720 ceiling (< 20% default), so the step skips it and the ceiling stays as trained
   flatten: "on"
-  clear_below_m: 0.06
 
-wall_cover:                   # AUTOMATIC ONLY: no hand-picked boxes (under-ceiling clean-up, AC cover) dropped
-  enabled: false
