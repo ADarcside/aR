@@ -523,6 +523,7 @@ def judge(scene: fl.Scene, cams: Dict[str, Any], frames: Path, cfg: Optional[Dic
         "seconds": {"judge": round(t1 - t0), "test": round(t2 - t1)},
         "photo_names": names, "config": cfg, "clusters": report_cl,
     }
+    _G["last_avg"], _G["last_mass"] = avg.astype(np.float32), mass.astype(np.float32)
     log(f"[autofix] removed {report['clusters_removed']} of {len(order)} clusters "
         f"({report['gaussians_removed']} Gaussians) in {t2 - t0:.0f} s")
     return keep_out, report, lab
@@ -702,6 +703,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     keep, report, lab = judge(scene, cams, a.frames, cfg)
     np.save(a.out / "keep.npy", keep)
     np.save(a.out / "labels.npy", lab)
+    np.savez_compressed(a.out / "blame.npz", avg=_G["last_avg"], mass=_G["last_mass"])
     (a.out / "clusters.json").write_text(json.dumps(report, indent=1))
     fl.write_ply(a.ply, a.out / "fixed.ply", data, keep)
     if not a.no_sheet:
