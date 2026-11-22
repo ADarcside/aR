@@ -168,3 +168,8 @@ def test_unseen_part_takes_the_clean_patch_colour(tmp_path):
     is_ref = np.isclose(col, ref).all(1)
     assert 0.4 < is_ref.mean() < 1.0
     assert np.abs(np.median(col[~is_ref], 0) - BLUE).max() < 0.1
+
+
+def test_uniform_rgb_is_a_known_option():
+    from pipeline import ceiling_paint as cp
+    assert "uniform_rgb" in cp.merged_config({}) and cp.merged_config({"uniform_rgb": [0.8, 0.8, 0.8]})["uniform_rgb"] == [0.8, 0.8, 0.8]
