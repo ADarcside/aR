@@ -310,7 +310,8 @@ def wall_cover(scene: fl.Scene, keep: np.ndarray, room_box: Dict[str, Any], cfg:
                 remove |= keep & rect & (depth >= 0) & (depth < front)
             p, _ = plane_grid(axis, at, {a: (lo[a], hi[a]) for a in others}, st)
             if cv.get("texture_from"):   # copy a clean patch of the same surface: only into holes, its pattern tiled
-                p, pc = texture_panel(scene, keep & ~remove, p, axis, others, lo, hi, cv["texture_from"], get("hole_m"))
+                p, pc = texture_panel(scene, keep & ~remove, p, axis, others, lo, hi, cv["texture_from"], get("hole_m"),
+                                      ref_keep=keep)   # reference read before this step removes anything
             else:   # per cover colour: one clean patch of the same surface (a cupboard side: the cupboard's white)
                 own = cv.get("colour_rgb")
                 pc = np.tile(np.asarray(own, float) if own is not None else cover_col, (len(p), 1))
@@ -406,7 +407,8 @@ def objects(scene: fl.Scene, cand: np.ndarray, lo: np.ndarray, min_cluster: floa
 
 
 def texture_panel(scene: fl.Scene, keep: np.ndarray, p: np.ndarray, axis: int, others, lo: np.ndarray,
-                  hi: np.ndarray, ref: Dict[str, Any], hole: float) -> Tuple[np.ndarray, np.ndarray]:
+                  hi: np.ndarray, ref: Dict[str, Any], hole: float,
+                  ref_keep: Optional[np.ndarray] = None) -> Tuple[np.ndarray, np.ndarray]:
     """Panel points that fall in holes of the surface in the cover box, coloured from a clean reference patch.
     Holes: no solid Gaussian (opacity > 0.5) of the box within `hole` in plane. Colour: each point takes the colour of
     a random solid Gaussian of the reference box (seeded), so the patch's own mix of colours shows without visible
@@ -419,7 +421,7 @@ def texture_panel(scene: fl.Scene, keep: np.ndarray, p: np.ndarray, axis: int, o
         d, _ = cKDTree(w[near][:, [a, b]]).query(p[:, [a, b]], distance_upper_bound=hole)
         p = p[~np.isfinite(d)]
     rlo, rhi = np.array(ref["min"], float), np.array(ref["max"], float)
-    rsel = keep & solid & np.all((w > rlo) & (w < rhi), axis=1)
+    rsel = (keep if ref_keep is None else ref_keep) & solid & np.all((w > rlo) & (w < rhi), axis=1)
     if not rsel.any():
         raise ValueError(f"wall_cover texture_from {ref}: no solid Gaussians in the reference box")
     if not len(p):

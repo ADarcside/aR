@@ -146,14 +146,15 @@ wall_cover:                   # plain-ceiling variant: no walls, no room-wide fo
     # AC unit (owner, 22 Nov, with a photo): a perforated silver box hanging from the ceiling, front face at x -1.64,
     # bottom at y 2.31. Its plain face never trained (see-through). Cover the front face and the bottom, NOT the
     # louvred grille rectangle (z -0.68..0.72, y 2.43..2.74). Colour: random real splats of one clean patch of the
-    # same silver metal (the AC's own bottom lip, z 0.3-0.6, as the model shows it: ~0.90 grey, never an average),
+    # same silver metal (owner 22 Nov "a bit too shiny, make it dull": a duller clean patch of the AC's own bottom,
+    # x -2.2..-2.05, z 1.4..1.55, ~0.76 neutral grey as the model shows it, was the 0.90 lip; never an average),
     # with soft shading. Front face = four strips around the grille.
     - name: AC front, left of the grille
       min: [-1.78, 2.37, -1.72]
       max: [-1.64, 2.88, -0.68]
       remove: all
       faces: ["+x"]
-      texture_from: {min: [-1.72, 2.29, 0.3], max: [-1.58, 2.39, 0.6]}
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
       shade: {radius_m: 0.4, strength: 0.25}
       clear_front_m: 0.03       # only the face itself: suitcases sit on the cupboards just under the AC
     - name: AC front, right of the grille
@@ -161,7 +162,7 @@ wall_cover:                   # plain-ceiling variant: no walls, no room-wide fo
       max: [-1.64, 2.88, 1.67]
       remove: all
       faces: ["+x"]
-      texture_from: {min: [-1.72, 2.29, 0.3], max: [-1.58, 2.39, 0.6]}
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
       shade: {radius_m: 0.4, strength: 0.25}
       clear_front_m: 0.03       # only the face itself: suitcases sit on the cupboards just under the AC
     - name: AC front, above the grille
@@ -169,7 +170,7 @@ wall_cover:                   # plain-ceiling variant: no walls, no room-wide fo
       max: [-1.64, 2.88, 0.72]
       remove: all
       faces: ["+x"]
-      texture_from: {min: [-1.72, 2.29, 0.3], max: [-1.58, 2.39, 0.6]}
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
       shade: {radius_m: 0.4, strength: 0.25}
       clear_front_m: 0.03       # only the face itself: suitcases sit on the cupboards just under the AC
     - name: AC front, below the grille
@@ -177,7 +178,7 @@ wall_cover:                   # plain-ceiling variant: no walls, no room-wide fo
       max: [-1.64, 2.43, 0.72]
       remove: all
       faces: ["+x"]
-      texture_from: {min: [-1.72, 2.29, 0.3], max: [-1.58, 2.39, 0.6]}
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
       shade: {radius_m: 0.4, strength: 0.25}
       clear_front_m: 0.03       # only the face itself: suitcases sit on the cupboards just under the AC
     - name: AC bottom
@@ -185,6 +186,6 @@ wall_cover:                   # plain-ceiling variant: no walls, no room-wide fo
       max: [-1.64, 2.37, 1.67]
       remove: all
       faces: ["-y"]
-      texture_from: {min: [-1.72, 2.29, 0.3], max: [-1.58, 2.39, 0.6]}
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
       shade: {radius_m: 0.4, strength: 0.25}
       clear_front_m: 0.06       # the bottom trained 2.24-2.36 m: take the loose underside too (suitcases on the cupboards are lower)
