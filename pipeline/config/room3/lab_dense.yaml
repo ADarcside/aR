@@ -132,9 +132,9 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       keep:                                       # edge (x 2.25) past the door jamb (z 1.6) to behind the real walls
         - {min: [2.25, 0.66, 1.72], max: [3.0, 0.84, 1.9]}   # broom handle (white + yellow, leaning on the ladder)
     - name: cupboard side by the corner         # user (22 Nov, v4k): cover the cupboard's end face next to the corner
-      min: [1.78, 0.3, 1.30]                    # wall the same way, and make its front edge sharp: the face is at
-      max: [2.25, 2.1, 2.12]                    # x ~1.80 (cupboard front ends at x 1.8, front plane z ~1.30, top
-      remove: all_but_objects                   # 2.1 m). Blobs in front of it go (bucket, broom, clips stay); a panel
+      min: [1.78, 0.05, 1.30]                   # wall the same way, and make its front edge sharp: the face is at
+      max: [2.25, 2.4, 2.12]                    # x ~1.80 (cupboard front ends at x 1.8, front plane z ~1.30, side up
+      remove: all_but_objects                   # to the shelf top ~2.4 m; one cover, merged 22 Nov). Blobs in front of it go (bucket, broom, clips stay); a panel
       faces: ["-x"]                             # just behind the face, in the cupboard's own white from a clean
       colour_rgb: [0.816, 0.807, 0.767]         # frame patch (stile between two doors, x 0.75 y 1.0) as the model shows it
       keep:
@@ -170,13 +170,6 @@ wall_cover:                   # walls in S06 (pipeline/wall_cover.py): sheets be
       min: [1.9, 0.3, 2.12]
       max: [3.8, 2.6, 2.8]
       remove: all
-    - name: cupboard end side by the corner    # user (22 Nov): cover the cupboard's side wall next to the covered corner
-      min: [1.79, 0.05, 1.42]                  # the same way. The cupboard ends at x ~1.80 (front frame z ~1.38): the
-      max: [2.25, 2.4, 2.12]                   # space beside it up to the corner nook (x 2.25) is haze. Everything but
-      remove: all_but_objects                  # objects goes; a plain panel at x 1.79 in the clean wall colour, "same as
-      keep:                                    # the corner wall" (user). A texture copied from the cupboard frame came
-        - {min: [1.79, 0.66, 1.72], max: [2.25, 0.84, 1.9]}   # out speckled (check 22 Nov), so plain
-      faces: ["-x"]
     - name: loft box front edge spikes         # user (22 Nov): brown spikes left along the loft box edges; needles only
       min: [1.66, 2.15, -0.05]
       max: [3.1, 2.56, 0.26]
