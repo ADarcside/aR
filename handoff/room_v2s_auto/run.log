@@ -1,0 +1,47 @@
+
+>>> Running Stage S06: Floor Alignment, Scale & Cleanup (Gate G6)...
+[s06_normalize WARNING] Room sizes disagree: length 2.3%, width 0.0%, ceiling 19.1% from their median (limit 5.0%); the model is stretched or the walls are wrong; room_dims_gate is 'warn', continuing.
+[floaters] 2005123 Gaussians, 576 views (32 floor spots x 3 heights x 6 directions), room height 2.82 m
+[floaters] stage A: candidates 31428, put back 13338, removed 18090 (of which 11091 hidden behind put-backs) (772 s)
+[floaters] stage A2: candidates 104297, put back 4, removed 104293 (of which 0 hidden behind put-backs) (502 s)
+[floaters] stage B: candidates 1691, put back 405, removed 1286 (of which 0 hidden behind put-backs) (438 s)
+[floaters] PASS: removed 123669 (6.17%), hole max 0.0244%, changed max 1.286%, 2177 s
+[floor] backing 252800 Gaussians (25.28 m2), 15126 below-floor candidates, 576 views
+[floor] PASS: removed 13703 below-floor Gaussians (put back 1423), hole max 0.0%, changed max 12.372%, 593 s
+[floor_paint] 576 of 1390 photos see the sheet (164 s)
+[floor_paint] floor from photos rgb [0.792, 0.788, 0.745], splat floor rgb [0.753, 0.746, 0.704], detail kept 0.684, colour gap 0.0399
+[floor_paint] sheet 515496 points, 65.2% painted from photos, 44449 floor-skin Gaussians replaced
+[s06_normalize] floor RMS 0.40 cm, scale 0.4857 (room_dims_median), kept 1823302/2005123 Gaussians -> /home/aditya/aR/runs/room_v2s_auto/clean.ply
+
+>>> Running Stage S07: SPZ Compression Full & Lite (Gate G7)...
+[s07_compress] Reading /home/aditya/aR/runs/room_v2s_auto/clean.ply...
+[s07_compress] Total Gaussians in clean.ply: 2,338,798
+[s07_compress] Converting full scene to SPZ v3 via splat-transform 3.10.1...
+[s07_compress] Wrote full.spz: 45,446,427 bytes (43.34 MB)
+[s07_compress] Selecting top 12% Gaussians by opacity * volume...
+[s07_compress] Converting lite subset (347,671 Gaussians) to SPZ v3...
+[s07_compress] Wrote lite.spz: 5,874,602 bytes (5.60 MB)
+[s07_compress] Gate G7 PASSED: full=43.34 MB (2,338,798 gs), lite=5.60 MB (347,671 gs)
+
+>>> Running Stage S08: Scene Manifest Generation & Validation (Gate G8)...
+[s08_manifest] Gate G8 PASSED: wrote /home/aditya/aR/runs/room_v2s_auto/publish/scn_hostelroomac/manifest.json (1986 bytes)
+
+==============================================================================
+                    NAMMA SPACE PIPELINE EXECUTION SUMMARY
+==============================================================================
+ Run Directory: /home/aditya/aR/runs/room_v2s_auto
+ Git Commit:    5ad557c0aa8f
+ Overall:       PASSED (Total time: 3226.36s)
+------------------------------------------------------------------------------
+ STAGE          | GATE | STATUS    | TIME     | KEY METRIC / SUMMARY          
+------------------------------------------------------------------------------
+ s01_validate   | G1   | PASSED    | 43.91s   | dur=3268.5s, h=2160px         
+ s02_frames     | G2   | PASSED    | 5034.19s | kept=1400/6537 frames         
+ s03_poses      | G3   | PASSED    | 15267.98s | comp=1, kept=99.3%, err=0.778px
+ s04_train      | G4   | PASSED    | 5885.78s | PSNR=24.9 dB, coord=0.0000m   
+ s05_export     | G5   | PASSED    | 346.09s  | gaussians=2,005,123, size=474.24MB
+ s06_normalize  | G6   | PASSED    | 3156.58s | floor=0.4cm, scale=0.486      
+ s07_compress   | G7   | PASSED    | 62.13s   | full=43.3MB (2,338,798), lite=5.6MB
+ s08_manifest   | G8   | PASSED    | 3.72s    | scene=scn_hostelroomac, manifest=1986B
+==============================================================================
+
