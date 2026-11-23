@@ -101,3 +101,25 @@ def test_images_txt_with_empty_point_lines(tmp_path):
     im = af.read_images_txt(p)
     assert [v["name"] for v in im.values()] == ["a.jpg", "b.jpg", "c.jpg"]
     assert im[2]["tvec"] == [1.0, 2.0, 3.0]
+
+
+def test_rebuild_grid_only_frees_cells():
+    # a dense floater column at walking height blocks cells; removing it frees them, nothing gets blocked
+    from pipeline import grid as navgrid
+    rng = np.random.default_rng(2)
+    post = splats(rng.normal([1.0, 1.0, 1.0], [0.03, 0.3, 0.03], (400, 3)), 0.02, [0.5, 0.5, 0.5])
+    floor = splats(np.c_[rng.uniform(0, 2, 500), np.zeros(500), rng.uniform(0, 2, 500)], 0.02, [0.4, 0.4, 0.4])
+    scene = join(floor, post)
+    b = {"minX": 0.2, "maxX": 1.8, "minZ": 0.2, "maxZ": 1.8}
+    cfg = {"cell_m": 0.05, "agent_radius_m": 0.2}
+    free, meta = navgrid.build_free_mask(scene.w, scene.op, b, (0.5, 0.5), cfg)
+    grid = {k: meta[k] for k in ("cell_m", "origin", "width", "height", "agent_radius_m")}
+    grid["free_bits_b64"] = navgrid.encode_free_bits(free)
+    before = np.ones(len(scene.w), bool)
+    after = before.copy(); after[len(floor.w):] = False
+    new, changed = af.rebuild_grid(scene, before, after, grid, {"bounds_xz": b, "grid_start_xz": [0.5, 0.5]}, 2.6)
+    nf = navgrid.decode_free_bits(new["free_bits_b64"], grid["width"], grid["height"])
+    assert changed["walk_cells_freed"] > 0
+    assert not (free & ~nf).any()          # nothing that was free got blocked
+    r, c = navgrid.to_cell(1.0, 1.0, tuple(grid["origin"]), 0.05)
+    assert not free[r, c] and nf[r, c]     # the floater's own cell is walkable now
