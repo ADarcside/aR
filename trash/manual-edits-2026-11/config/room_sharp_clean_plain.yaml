@@ -1,0 +1,191 @@
+# K-720 preview, PLAIN CEILING variant (owner, 22 Nov: "try the method you recommended first; if I don't like it we
+# continue with fog only"). Same as room_sharp_clean.yaml, except: under the ceiling everything but real objects goes
+# and the solid ceiling sheet shows, placed at the measured ceiling (lift capped at 6 cm, not 3.11 m). Run dir:
+# runs/room_v2s_p. The fog-only variant stays in room_sharp_clean.yaml (runs/room_v2s_c).
+# K-720 (room_v2s, scn_hostelroomac) with the Room 3 clean-up the owner agreed on (21 Nov), for a preview only.
+# Same as room_sharp.yaml plus: floaters 'unsupported' on, floor repaint as in Room 3 (no flatten, skipped when the
+# floor is already clean), ceiling repaint on (flatten on). No wall_cover: its boxes were picked for Room 3 only.
+# Revert = keep using room_sharp.yaml / runs/room_v2s; this file and runs/room_v2s_c change nothing else.
+# Same as room.yaml plus scale regularization in training (room_v2 retrain, 29 Oct).
+# Namma Space - Large room configuration (15-55 min walkthrough, 1200-1400 frames)
+# Use: --config pipeline/config/room.yaml
+# Hash of this file is recorded in every run_report.json
+
+validate:
+  min_duration_s: 90
+  min_height_px: 1080
+
+frames:
+  candidate_fps: 2           # 55 min 4K video: ~6,500 full-size candidates (~16 GB, deleted after S02)
+  blur_factor: 0.6
+  keep_min: 150
+  keep_max: 1400
+  keep_target: [1200, 1400] # spread evenly over the whole video (uniform subsample); covers waist/chest/head/overhead passes
+
+colmap:
+  camera_model: SIMPLE_RADIAL
+  mapper: global          # global (COLMAP 4.x global_mapper) or incremental
+  timeout_s: 21600        # per COLMAP command (6 h); only a guard against a hung process
+  matcher: exhaustive      # table test: 466 frames matched in ~5 min on the A4000; robust to revisited walls
+  sequential_overlap: 20   # used only if matcher: sequential
+  min_registered_ratio: 0.95
+  max_reproj_px: 1.0
+  min_largest_component_ratio: 0.8
+
+train:
+  trainer: splatfacto
+  iterations: 30000
+  holdout_every: 8
+  psnr_target_db: 24
+  psnr_gate: warn
+  # Room retrain: penalise needle-shaped Gaussians (spiky streaks at the AC vent, curtain, ceiling)
+  model_args: ["--pipeline.model.use-scale-regularization", "True"]
+
+normalize:
+  floor_band_fraction: 0.25
+  floor_mode: camera_path       # strongest layer under the walked path (band = old bottom-band fit)
+  max_floor_rms_m: 0.03
+  max_scale_error_pct: 2.0
+  cleanup: false               # keep every Gaussian: any crop (even 0.8 m past the walls) opened black holes in walls/curtain; viewer bounds keep you inside
+  min_opacity: 0.05
+  scale_outlier_multiple: 6.0
+  scale_outlier_min_m: 1.0     # only drop a big Gaussian if it is also over this size: plain floors/ceilings use large ones
+  room_dims_warn_pct: 5.0      # limit for length/width/ceiling scale estimates disagreeing with their median
+  room_dims_gate: warn         # K-720 preview only (owner, 21 Nov): ceiling 19% off since Oct (built before this gate); scale unchanged
+  path_gate: fail              # fail or warn: the walked camera path must fit inside the taped room
+  path_span_tol_pct: 5.0       # allowed overshoot of the path span over the taped length/width
+  room_dims_mode: walls         # walls | scale | off. Median of ceiling/length/width scale estimates
+  room_box_pad_m: 0.8          # crop 0.8 m past the walls: a tighter cut eats wall/door Gaussians (black holes); bounds still stop at the walls
+
+compress:
+  spz_version: 3
+  lite_fraction: 0.12         # lite = first load and the slow-device scene (~240k of 2.0M Gaussians, ~5 MB)
+  max_full_mb: 100
+  max_lite_mb: 30
+
+floaters:                     # automatic floater filter in S06 (pipeline/floaters.py); never crops by position
+  enabled: true
+  faint_opacity: 0.05         # stage A candidates: opacity below this
+  outside_pad_m: 0.3          # stage A: centre this far past walls, floor or ceiling (walls are drawn by splats centred outside, the put-back check keeps those)
+  oversize_m: 0.5             # stage A: largest axis above this
+  walk_fog_y_m: [0.25, 1.7]   # stage B: over a walkable cell in this height band; both air rules start at 0.25 m (lower down are shoes and floor clutter, not floaters)
+  free_air_dist_m: 0.15       # stage B: this far from every occupied grid layer cell
+  free_air_wall_m: 0.1
+  free_air_ceiling_m: 0.1
+  put_back_px: 1.0            # a candidate that would fill more than this many see-through pixels in any view goes back
+  refine: true                # second look at put-backs hidden behind other put-backs (junk behind a wall that was itself a candidate)
+  view_step_m: 0.6            # one viewpoint per 0.6 m of walkable floor; raise to trade coverage for time at the finale
+  heights_m: [0.6, 1.5, 2.3]
+  render_px: 256
+  max_hole_pct: 0.05          # verify gate per view
+  max_changed_pct: 5.0        # verify gate per view
+  prune_unseen: false         # removing never-seen splats is not floater removal; keep off
+  unsupported: true           # Room 3 (20 Nov): remove solid blobs floating at chest height
+
+floor:                        # floor backing in S06 (pipeline/floor.py): clears the low-angle floor fog
+  enabled: true
+  backing_y_m: -0.012         # opaque sheet just under the floor, coloured from the top-down view of the floor
+  backing_step_m: 0.01
+  backing_sigma_m: 0.007
+  floor_band_m: [-0.03, 0.03] # Gaussians that make the floor surface (colour source)
+  remove_below_m: 0.02        # below-floor Gaussians inside the walls are candidates; the put-back check keeps any that still fill a hole
+  wall_margin_m: 0.05
+  view_step_m: 0.6
+  max_hole_pct: 0.05
+
+floor_paint:                  # floor repaint in S06 (pipeline/floor_paint.py): paints the floor sheet from the photos
+  enabled: true               # needs <run>/frames; skipped without them
+  paint_step_m: 0.007
+  paint_sigma_m: 0.005
+  occluder_opacity: 0.5       # solid splats above the floor that hide it from a photo
+  top_views: 6                # median of the best views per floor spot
+  flatten: "off"              # as Room 3
+  skip_if_clean: true         # as Room 3: leave the floor alone when the splats already match the photos
+
+grid:
+  cell_m: 0.05
+  height_band_m: [0.2, 1.7]
+  n_min: 3
+  agent_radius_m: 0.25
+  occupied_opacity_sum: 6.0   # a 5 cm cell is blocked when its Gaussians' opacities in the height band add up to this
+  min_opacity: 0.2            # fainter Gaussians are ignored for collision
+  min_obstacle_m2: 0.05       # smaller blobs are floaters, not furniture
+  min_free_m2: 1.0            # less walkable area than this = grid not trusted, ghost mode only
+  layers:                     # height slices for flying/crouching (Q/E) over and between furniture
+    y0_m: 0.1
+    dy_m: 0.1
+    top_m: 2.9
+    occupied_opacity_sum: 1.5 # per 10 cm slice of a 5 cm cell
+    min_opacity: 0.2
+    min_obstacle_m2: 0.02
+    tall_min_layers: 4        # solid in 4+ stacked slices (0.4 m) = rod or post: kept even if only a cell wide
+
+ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.py), as Room 3 (21 Nov)
+  enabled: true
+  step_m: 0.02
+  min_painted_pct: 10         # K-720 only, this run only (user 21 Nov): photos see ~12% of the ceiling (< 20 default)
+  unseen_rgb: [0.82, 0.83, 0.81]  # K-720: the ~88% no photo saw takes the colour of one clean ceiling patch as the
+                              # model shows it (looking up at x -1.6, z 1.15; user rule 21 Nov: never an average)
+  flatten: "on"
+  uniform_rgb: [0.82, 0.83, 0.81]  # owner (22 Nov): "we need uniformity": the whole ceiling in the one clean patch colour
+  clear_below_m: 0.06         # owner (22 Nov): dots/rings on the plain ceiling = old ceiling skin just under the
+                              # sheet fighting it for depth; it goes, fans and fittings (objects) stay
+  lift_max_m: 0.06            # plain variant: sheet at the measured ceiling (2.82 m), not lifted to 3.11 m behind the fan
+
+wall_cover:                   # plain-ceiling variant: no walls, no room-wide fog, no panels (the ceiling sheet is the panel)
+  enabled: true
+  walls: false
+  fog: false
+  covers:
+    - name: under the ceiling, everything but objects   # band 2.35 m up to just under the sheet, 12 cm inside the walls
+      min: [-2.785, 2.35, -1.623]
+      max: [2.832, 2.86, 1.567]
+      remove: all_but_objects   # fans, fittings, things on the cupboards (dark/coloured clusters) stay
+      keep:                     # owner (22 Nov): the AC unit above the cupboards is its own surface, handled below
+        - {min: [-2.95, 2.2, -1.8], max: [-1.56, 2.95, 1.75]}
+    # AC unit (owner, 22 Nov, with a photo): a perforated silver box hanging from the ceiling, front face at x -1.64,
+    # bottom at y 2.31. Its plain face never trained (see-through). Cover the front face and the bottom, NOT the
+    # louvred grille rectangle (z -0.68..0.72, y 2.43..2.74). Colour: random real splats of one clean patch of the
+    # same silver metal (owner 22 Nov "a bit too shiny, make it dull": a duller clean patch of the AC's own bottom,
+    # x -2.2..-2.05, z 1.4..1.55, ~0.76 neutral grey as the model shows it, was the 0.90 lip; never an average),
+    # with soft shading. Front face = four strips around the grille.
+    - name: AC front, left of the grille
+      min: [-1.78, 2.37, -1.72]
+      max: [-1.64, 2.88, -0.68]
+      remove: all
+      faces: ["+x"]
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
+      shade: {radius_m: 0.4, strength: 0.25}
+      clear_front_m: 0.03       # only the face itself: suitcases sit on the cupboards just under the AC
+    - name: AC front, right of the grille
+      min: [-1.78, 2.37, 0.72]
+      max: [-1.64, 2.88, 1.67]
+      remove: all
+      faces: ["+x"]
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
+      shade: {radius_m: 0.4, strength: 0.25}
+      clear_front_m: 0.03       # only the face itself: suitcases sit on the cupboards just under the AC
+    - name: AC front, above the grille
+      min: [-1.78, 2.74, -0.68]
+      max: [-1.64, 2.88, 0.72]
+      remove: all
+      faces: ["+x"]
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
+      shade: {radius_m: 0.4, strength: 0.25}
+      clear_front_m: 0.03       # only the face itself: suitcases sit on the cupboards just under the AC
+    - name: AC front, below the grille
+      min: [-1.78, 2.37, -0.68]
+      max: [-1.64, 2.43, 0.72]
+      remove: all
+      faces: ["+x"]
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
+      shade: {radius_m: 0.4, strength: 0.25}
+      clear_front_m: 0.03       # only the face itself: suitcases sit on the cupboards just under the AC
+    - name: AC bottom
+      min: [-2.80, 2.30, -1.72]
+      max: [-1.64, 2.37, 1.67]
+      remove: all
+      faces: ["-y"]
+      texture_from: {min: [-2.2, 2.27, 1.4], max: [-2.05, 2.40, 1.55]}
+      shade: {radius_m: 0.4, strength: 0.25}
+      clear_front_m: 0.06       # the bottom trained 2.24-2.36 m: take the loose underside too (suitcases on the cupboards are lower)

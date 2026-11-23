@@ -1,5 +1,7 @@
-# Room 3 overnight run (20 Nov): lab.yaml with more frames for sharper, less hazy spots. Not a default.
-# Use: --config pipeline/config/room3/lab_dense.yaml --run-dir runs/room3_v4 (a fresh run: new frames need new poses)
+# K-720 (room_v2s, scn_hostelroomac) with the Room 3 clean-up the owner agreed on (21 Nov), for a preview only.
+# Same as room_sharp.yaml plus: floaters 'unsupported' on, floor repaint as in Room 3 (no flatten, skipped when the
+# floor is already clean), ceiling repaint on (flatten on). No wall_cover: its boxes were picked for Room 3 only.
+# Revert = keep using room_sharp.yaml / runs/room_v2s; this file and runs/room_v2s_c change nothing else.
 # Same as room.yaml plus scale regularization in training (room_v2 retrain, 29 Oct).
 # Namma Space - Large room configuration (15-55 min walkthrough, 1200-1400 frames)
 # Use: --config pipeline/config/room.yaml
@@ -10,19 +12,16 @@ validate:
   min_height_px: 1080
 
 frames:
-  skip_ranges: ["33:41-33:49", "50:22-50:29"]  # feet in shot, thumb over the lens (this video only)
-  candidate_fps: 2           # 51 min video: ~6,150 candidates, ~4,080 sharp (room3_v1)
-  extract_at_max_width: true # candidates scaled to --max-width while extracting: ~4 GB temp instead of ~16 GB
+  candidate_fps: 2           # 55 min 4K video: ~6,500 full-size candidates (~16 GB, deleted after S02)
   blur_factor: 0.6
   keep_min: 150
-  keep_max: 2400
-  keep_target: [2200, 2400] # spread evenly over the whole video (uniform subsample); covers waist/chest/head/overhead passes
+  keep_max: 1400
+  keep_target: [1200, 1400] # spread evenly over the whole video (uniform subsample); covers waist/chest/head/overhead passes
 
 colmap:
-  reuse_existing: false
   camera_model: SIMPLE_RADIAL
   mapper: global          # global (COLMAP 4.x global_mapper) or incremental
-  timeout_s: 43200        # per COLMAP command (12 h: 2,400 frames, exhaustive matching); only a guard against a hung process
+  timeout_s: 21600        # per COLMAP command (6 h); only a guard against a hung process
   matcher: exhaustive      # table test: 466 frames matched in ~5 min on the A4000; robust to revisited walls
   sequential_overlap: 20   # used only if matcher: sequential
   min_registered_ratio: 0.95
@@ -31,16 +30,12 @@ colmap:
 
 train:
   trainer: splatfacto
-  iterations: 50000         # more frames: each photo is still seen about as often as with 1,400 frames at 30k
+  iterations: 30000
   holdout_every: 8
   psnr_target_db: 24
   psnr_gate: warn
   # Room retrain: penalise needle-shaped Gaussians (spiky streaks at the AC vent, curtain, ceiling)
-  # bilateral grid: learns each photo's own brightness/colour shift (phone darkens when facing the bright window),
-  # so the room keeps one colour instead of haze and dark smears covering the difference. Built into nerfstudio 1.1.5.
-  # uint8 image cache: nerfstudio caches every photo in RAM as float32 (2,400 x 1920 px = ~60 GB); uint8 is ~15 GB
-  model_args: ["--pipeline.model.use-scale-regularization", "True", "--pipeline.model.use-bilateral-grid", "True",
-               "--pipeline.datamanager.cache-images-type", "uint8"]
+  model_args: ["--pipeline.model.use-scale-regularization", "True"]
 
 normalize:
   floor_band_fraction: 0.25
@@ -51,7 +46,10 @@ normalize:
   min_opacity: 0.05
   scale_outlier_multiple: 6.0
   scale_outlier_min_m: 1.0     # only drop a big Gaussian if it is also over this size: plain floors/ceilings use large ones
-  room_dims_warn_pct: 5.0      # warn when wall-to-wall distance disagrees with capture room_dims_m
+  room_dims_warn_pct: 5.0      # limit for length/width/ceiling scale estimates disagreeing with their median
+  room_dims_gate: warn         # K-720 preview only (owner, 21 Nov): ceiling 19% off since Oct (built before this gate); scale unchanged
+  path_gate: fail              # fail or warn: the walked camera path must fit inside the taped room
+  path_span_tol_pct: 5.0       # allowed overshoot of the path span over the taped length/width
   room_dims_mode: walls         # walls | scale | off. Median of ceiling/length/width scale estimates
   room_box_pad_m: 0.8          # crop 0.8 m past the walls: a tighter cut eats wall/door Gaussians (black holes); bounds still stop at the walls
 
@@ -78,7 +76,7 @@ floaters:                     # automatic floater filter in S06 (pipeline/floate
   max_hole_pct: 0.05          # verify gate per view
   max_changed_pct: 5.0        # verify gate per view
   prune_unseen: false         # removing never-seen splats is not floater removal; keep off
-  unsupported: true           # Room 3: remove solid blobs floating at chest height (nothing hangs there, user 20 Nov)
+  unsupported: true           # Room 3 (20 Nov): remove solid blobs floating at chest height
 
 floor:                        # floor backing in S06 (pipeline/floor.py): clears the low-angle floor fog
   enabled: true
@@ -97,14 +95,14 @@ floor_paint:                  # floor repaint in S06 (pipeline/floor_paint.py): 
   paint_sigma_m: 0.005
   occluder_opacity: 0.5       # solid splats above the floor that hide it from a photo
   top_views: 6                # median of the best views per floor spot
-  skip_if_clean: true         # leave the floor alone when the splat floor already matches this room's photos
-  flatten: "off"              # tried 20 Nov (on + even colour): user preferred the photo-painted floor
+  flatten: "off"              # as Room 3
+  skip_if_clean: true         # as Room 3: leave the floor alone when the splats already match the photos
 
 grid:
   cell_m: 0.05
   height_band_m: [0.2, 1.7]
   n_min: 3
-  agent_radius_m: 0.2       # Room 3: 0.6 m aisle between the furniture and the cupboards (0.25 m erodes it); default stays 0.25
+  agent_radius_m: 0.25
   occupied_opacity_sum: 6.0   # a 5 cm cell is blocked when its Gaussians' opacities in the height band add up to this
   min_opacity: 0.2            # fainter Gaussians are ignored for collision
   min_obstacle_m2: 0.05       # smaller blobs are floaters, not furniture
@@ -117,3 +115,29 @@ grid:
     min_opacity: 0.2
     min_obstacle_m2: 0.02
     tall_min_layers: 4        # solid in 4+ stacked slices (0.4 m) = rod or post: kept even if only a cell wide
+
+ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.py), as Room 3 (21 Nov)
+  enabled: true
+  step_m: 0.02
+  min_painted_pct: 10         # K-720 only, this run only (user 21 Nov): photos see ~12% of the ceiling (< 20 default)
+  unseen_rgb: [0.82, 0.83, 0.81]  # K-720: the ~88% no photo saw takes the colour of one clean ceiling patch as the
+                              # model shows it (looking up at x -1.6, z 1.15; user rule 21 Nov: never an average)
+  flatten: "on"
+
+wall_cover:                   # K-720 preview (owner, 22 Nov): ceiling fog only ("fog only: less cloudy but blotchy",
+  enabled: true               # a plain painted ceiling would look fake). No walls, no room-wide fog, no panels
+  walls: false
+  fog: false
+  covers:                     # band under the ceiling over the room (inset 12 cm from the walls), K-720 world frame
+    - name: ceiling fog (big or faint)
+      min: [-2.785, 2.35, -1.623]
+      max: [2.832, 3.10, 1.567]
+      remove: fog
+      fog_size_m: 0.04
+      fog_max_opacity: 0.35
+      keep_objects: true      # fans, fittings, things on the cupboards (dark/coloured clusters) stay
+    - name: ceiling fog (pale haze)
+      min: [-2.785, 2.35, -1.623]
+      max: [2.832, 3.10, 1.567]
+      remove: pale
+      keep_objects: true
