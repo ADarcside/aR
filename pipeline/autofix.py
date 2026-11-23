@@ -735,9 +735,11 @@ def verify(scene: fl.Scene, before: np.ndarray, after: np.ndarray, grid: Dict[st
 
 def put_back_failures(scene: fl.Scene, before: np.ndarray, after: np.ndarray, labels: np.ndarray, grid: Dict[str, Any],
                       room_height_m: float, result: Dict[str, Any], step_m: float = 0.6,
-                      heights: Sequence[float] = (0.6, 1.5, 2.3), px: int = 256) -> Tuple[np.ndarray, List[int]]:
-    """Clusters seen in a failing view (hole or too much change) or sitting in a walk-band cell that changed go
-    back whole. Returns (new keep, cluster ids put back)."""
+                      heights: Sequence[float] = (0.6, 1.5, 2.3), px: int = 256, max_hole_pct: float = 0.05,
+                      max_changed_pct: float = 5.0) -> Tuple[np.ndarray, List[int]]:
+    """Clusters whose own removal fails a failing view (hole or too much change; if none does alone, every
+    cluster seen in that view), and clusters sitting in a walk-band cell that changed, go back whole. The
+    caller re-runs verify on the result. Returns (new keep, cluster ids put back)."""
     from pipeline import grid as navgrid
     removed = before & ~after
     back: set = set()
@@ -747,7 +749,15 @@ def put_back_failures(scene: fl.Scene, before: np.ndarray, after: np.ndarray, la
         ctr = np.zeros(len(scene), np.float32)
         fl.render(scene, eye, target, (px, px), 90.0, mask=before, contrib=ctr)
         seen = removed & (ctr > 0.5)
-        back |= set(np.unique(labels[seen]).tolist())
+        cands = [int(c) for c in np.unique(labels[seen]) if c > 0]
+        ref = (*fl.render(scene, eye, target, (px, px), 90.0, mask=before), None)
+        guilty = []
+        for cid in cands:   # only the clusters whose own removal fails this view go back
+            alone = before & ~(removed & (labels == cid))
+            got = (*fl.render(scene, eye, target, (px, px), 90.0, mask=alone), None)
+            if not fl.compare([ref], [got], max_hole_pct, max_changed_pct)["passed"]:
+                guilty.append(cid)
+        back |= set(guilty or cands)   # no single culprit: the whole view's clusters go back
     if result.get("walk_band_cells_differing"):
         cell = float(grid["cell_m"]); o = grid["origin"]
         w = scene.w
