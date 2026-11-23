@@ -79,7 +79,7 @@ def verify_coordinate_frame(
 def execute_ns_train(
     cmd: List[str],
     log_dir: Path,
-    timeout_s: int = 6 * 3600,
+    timeout_s: Optional[float] = None,
 ) -> Tuple[bool, int, str]:
     """
     Executes ns-train CLI command logging stdout/stderr to runs/<id>/logs/ns_train.log.
@@ -175,7 +175,11 @@ def run_s04_train(
 
     # Real Executor: if ns-train is on PATH and we are not using a MockTrainer
     if execute_training and not isinstance(active_trainer, MockTrainer) and shutil.which("ns-train"):
-        success, retcode, log_content = execute_ns_train(cmd, log_dir=logs)
+        # No time limit by default (owner, 23 Nov: the fixed 6 h limit killed the Room 3 anti-fog run at 97.8%).
+        # train.timeout_s in the config sets one if ever wanted; null/absent = wait for ns-train to finish.
+        t_lim = t_cfg.get("timeout_s")
+        success, retcode, log_content = execute_ns_train(cmd, log_dir=logs,
+                                                         timeout_s=float(t_lim) if t_lim else None)
         if not success:
             active_trainer.handle_cuda_oom(log_content)
             fail_gate(
