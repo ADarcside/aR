@@ -84,7 +84,7 @@ floor:                        # floor backing in S06 (pipeline/floor.py): clears
   max_hole_pct: 0.05
 
 floor_paint:                  # floor repaint in S06 (pipeline/floor_paint.py): paints the floor sheet from the photos
-  enabled: true               # needs <run>/frames; skipped without them
+  enabled: false              # SAFE ZONE: painted sheet off (rules: no painting)
   paint_step_m: 0.007
   paint_sigma_m: 0.005
   occluder_opacity: 0.5       # solid splats above the floor that hide it from a photo
@@ -109,9 +109,4 @@ grid:
     min_opacity: 0.2
     min_obstacle_m2: 0.02
     tall_min_layers: 4        # solid in 4+ stacked slices (0.4 m) = rod or post: kept even if only a cell wide
-
-ceiling_paint:                # AUTOMATIC ONLY: photo-painted sheet with default settings. No hand-picked colour
-  enabled: false              # SAFE ZONE (22 Nov): adds a new surface, so off
-  step_m: 0.02                # K-720 ceiling (< 20% default), so the step skips it and the ceiling stays as trained
-  flatten: "on"
 

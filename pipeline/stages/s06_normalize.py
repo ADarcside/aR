@@ -421,29 +421,6 @@ def run_s06_normalize(
             floor_lite = fb.lite_backing_rows(f_p, f_col, names, m, sheet_cfg)
         floater_metrics["floor"] = {k: v for k, v in fb_stats.items() if not k.startswith("per_view")}
         clean_stats["kept"] = int(keep.sum())
-    # Ceiling repaint (pipeline/ceiling_paint.py): solid ceiling sheet coloured from the photos, junk above it removed
-    cp_cfg = config.get("ceiling_paint", {})
-    if cp_cfg.get("enabled", False) and room_box is not None and (r_dir / "frames").is_dir():
-        from pipeline import ceiling_paint as cp
-        from pipeline import floaters as fl
-        from pipeline import floor as fb
-        from pipeline import floor_paint as fp
-        kept_idx = np.flatnonzero(keep)
-        scene = fl.Scene.from_splat(data[kept_idx], names, m)
-        if cams is None:
-            cams = fp.world_cameras(r_dir, m, xyz[opacity >= 0.5])
-        c_keep, c_p, c_col, cp_stats = cp.ceiling_paint(scene, np.ones(len(kept_idx), dtype=bool), room_box, cams,
-                                                         r_dir / "frames", cp_cfg)
-        floater_metrics["ceiling_paint"] = cp_stats
-        if len(c_p):
-            keep = np.zeros(len(data), dtype=bool)
-            keep[kept_idx[c_keep]] = True
-            c_sheet = cp.sheet_config(cp.merged_config(cp_cfg))
-            c_rows = fb.backing_rows(c_p, c_col, names, m, c_sheet)
-            c_lite = fb.lite_backing_rows(c_p, c_col, names, m, c_sheet)
-            floor_rows = c_rows if floor_rows is None else np.r_[floor_rows, c_rows]
-            floor_lite = c_lite if floor_lite is None else np.r_[floor_lite, c_lite]
-            clean_stats["kept"] = int(keep.sum())
     if floor_rows is not None:
         # The sheets (floor, ceiling, walls) are the last rows of clean.ply. S07 keeps them out of the Lite ranking and
         # appends this coarser copy instead

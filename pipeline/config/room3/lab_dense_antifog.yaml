@@ -107,13 +107,6 @@ floor_paint:                  # floor repaint in S06 (pipeline/floor_paint.py): 
   skip_if_clean: true         # leave the floor alone when the splat floor already matches this room's photos
   flatten: "off"              # tried 20 Nov (on + even colour): user preferred the photo-painted floor
 
-ceiling_paint:                # ceiling repaint in S06 (pipeline/ceiling_paint.py): solid ceiling sheet coloured from the photos
-  enabled: false              # SAFE ZONE (22 Nov): adds a new surface, so off
-  step_m: 0.02
-  min_painted_pct: 20         # the photos must see at least this much of the ceiling, else it is left as it is
-  flatten: "on"               # tried 21 Nov on v4: the evened-out colour hides fan shadows/exposure blotches better
-
-
 grid:
   cell_m: 0.05
   height_band_m: [0.2, 1.7]
