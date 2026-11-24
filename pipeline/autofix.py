@@ -728,17 +728,20 @@ def verify(scene: fl.Scene, before: np.ndarray, after: np.ndarray, grid: Dict[st
     for keep in (before, after):
         c = navgrid.occupancy_counts(scene.w[keep], scene.op[keep], o, w, h, cell, (0.2, 1.7), 0.2)
         occ.append(c >= 6.0)
+    # Removal can only free cells. A cluster the held-out photos disprove that blocked a cell was a fake obstacle,
+    # so freed cells don't fail the check: the caller rebuilds the grid (rebuild_grid) and reports them.
     res["walk_band_cells_differing"] = int((occ[0] != occ[1]).sum())
-    res["passed"] = bool(res["passed"] and res["walk_band_cells_differing"] == 0)
+    res["passed"] = bool(res["passed"])
     return res
 
 
 def put_back_failures(scene: fl.Scene, before: np.ndarray, after: np.ndarray, labels: np.ndarray, grid: Dict[str, Any],
                       room_height_m: float, result: Dict[str, Any], step_m: float = 0.6,
-                      heights: Sequence[float] = (0.6, 1.5, 2.3), px: int = 256) -> Tuple[np.ndarray, List[int]]:
-    """Clusters seen in a failing view (hole or too much change) or sitting in a walk-band cell that changed go
-    back whole. Returns (new keep, cluster ids put back)."""
-    from pipeline import grid as navgrid
+                      heights: Sequence[float] = (0.6, 1.5, 2.3), px: int = 256, max_hole_pct: float = 0.05,
+                      max_changed_pct: float = 5.0) -> Tuple[np.ndarray, List[int]]:
+    """Clusters whose own removal fails a failing view (hole or too much change; if none does alone, every
+    cluster seen in that view) go back whole. The caller re-runs verify on the result. Returns (new keep,
+    cluster ids put back)."""
     removed = before & ~after
     back: set = set()
     views = fl.viewpoints(grid, step_m, tuple(fl.room_heights(heights, room_height_m)))
@@ -747,26 +750,57 @@ def put_back_failures(scene: fl.Scene, before: np.ndarray, after: np.ndarray, la
         ctr = np.zeros(len(scene), np.float32)
         fl.render(scene, eye, target, (px, px), 90.0, mask=before, contrib=ctr)
         seen = removed & (ctr > 0.5)
-        back |= set(np.unique(labels[seen]).tolist())
-    if result.get("walk_band_cells_differing"):
-        cell = float(grid["cell_m"]); o = grid["origin"]
-        w = scene.w
-        band = removed & (w[:, 1] > 0.2) & (w[:, 1] < 1.7)
-        cnt = []
-        for keep in (before, after):
-            c = navgrid.occupancy_counts(w[keep], scene.op[keep], tuple(o), int(grid["width"]), int(grid["height"]), cell, (0.2, 1.7), 0.2)
-            cnt.append(c >= 6.0)
-        diff = cnt[0] != cnt[1]
-        col = np.floor((w[:, 0] - o[0]) / cell).astype(int); row = np.floor((w[:, 2] - o[1]) / cell).astype(int)
-        ok = band & (col >= 0) & (col < diff.shape[1]) & (row >= 0) & (row < diff.shape[0])
-        hit = np.zeros(len(w), bool)
-        hit[ok] = diff[row[ok], col[ok]]
-        back |= set(np.unique(labels[hit]).tolist())
+        cands = [int(c) for c in np.unique(labels[seen]) if c > 0]
+        ref = (*fl.render(scene, eye, target, (px, px), 90.0, mask=before), None)
+        guilty = []
+        for cid in cands:   # only the clusters whose own removal fails this view go back
+            alone = before & ~(removed & (labels == cid))
+            got = (*fl.render(scene, eye, target, (px, px), 90.0, mask=alone), None)
+            if not fl.compare([ref], [got], max_hole_pct, max_changed_pct)["passed"]:
+                guilty.append(cid)
+        back |= set(guilty or cands)   # no single culprit: the whole view's clusters go back
     back.discard(0)
     keep = after.copy()
     for cid in back:
         keep |= labels == cid
     return keep, sorted(int(c) for c in back)
+
+
+def rebuild_grid(scene: fl.Scene, before: np.ndarray, after: np.ndarray, grid: Dict[str, Any],
+                 metrics: Dict[str, Any], room_height_m: float) -> Tuple[Dict[str, Any], Dict[str, int]]:
+    """The walkable grid after removal. Both versions are rebuilt with the grid code on the same cells and only
+    the difference is applied to the published grid, so a cell can only become free (walk band) or empty (flying
+    layers), never blocked, and settings the room was built with carry over. Returns (grid doc, cells changed)."""
+    from pipeline import grid as navgrid
+    cell, w, h = float(grid["cell_m"]), int(grid["width"]), int(grid["height"])
+    r = float(grid.get("agent_radius_m", 0.25))
+    o = grid["origin"]
+    b = metrics.get("bounds_xz") or {"minX": o[0] + r, "minZ": o[1] + r,
+                                      "maxX": o[0] + w * cell - r, "maxZ": o[1] + h * cell - r}
+    start = tuple(metrics.get("grid_start_xz") or ((b["minX"] + b["maxX"]) / 2, (b["minZ"] + b["maxZ"]) / 2))
+    cfg = {"cell_m": cell, "agent_radius_m": r}
+    free = []
+    for keep in (before, after):
+        f, meta = navgrid.build_free_mask(scene.w[keep], scene.op[keep], b, start, cfg)
+        free.append(f)
+    out = dict(grid)
+    old = navgrid.decode_free_bits(grid["free_bits_b64"], w, h)
+    changed = {"walk_cells_freed": 0, "layer_cells_emptied": 0}
+    if free[0].shape == old.shape:
+        new = old | (free[1] & ~free[0])
+        changed["walk_cells_freed"] = int((new & ~old).sum())
+        out["free_bits_b64"] = navgrid.encode_free_bits(new)
+    if grid.get("layers"):
+        lay = grid["layers"]
+        lcfg = navgrid.layers_for_room({"y0_m": lay["y0_m"], "dy_m": lay["dy_m"],
+                                        "top_m": lay["y0_m"] + lay["count"] * lay["dy_m"]}, room_height_m)
+        occ = [navgrid.build_layers(scene.w[k], scene.op[k], meta, b, lcfg)[0] for k in (before, after)]
+        old_l = fl.decode_bits(lay["occupied_bits_b64"], lay["count"] * w * h).reshape(lay["count"], h, w)
+        if occ[0].shape == old_l.shape:
+            new_l = old_l & ~(occ[0] & ~occ[1])
+            changed["layer_cells_emptied"] = int((old_l & ~new_l).sum())
+            out["layers"] = dict(lay, occupied_bits_b64=navgrid.encode_free_bits(new_l))
+    return out, changed
 
 
 # ---------------------------------------------------------------------------------------------- CLI
@@ -797,7 +831,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     j.add_argument("--out", required=True, type=Path)
     j.add_argument("--workers", type=int, default=0, help="CPU processes (0 = all cores); the only setting: every "
                    "threshold is fixed so each room gets the same automatic clean-up")
-    j.add_argument("--grid", type=Path, help="grid.json: walk-through check (holes, changed pixels, walk band); "
+    j.add_argument("--grid", type=Path, help="grid.json: walk-through check (holes, changed pixels); writes a rebuilt "
+                   "grid.json to --out when removals free walkable cells; "
                    "clusters in a failing view go back whole")
     j.add_argument("--no-sheet", action="store_true")
     r = sub.add_parser("restore")
@@ -843,6 +878,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 c["removed"] = False; c["why"] = "put back: walk-through check"
         report["verify"] = res; report["put_back"] = back
         report["gaussians_removed"] = int((~keep).sum())
+        if res["passed"] and res["walk_band_cells_differing"]:
+            new_grid, changed = rebuild_grid(scene, before, keep, grid, tr.get("metrics", {}), h)
+            (a.out / "grid.json").write_text(json.dumps(new_grid))
+            report["grid_rebuilt"] = changed
+            print(f"[autofix] walkable grid rebuilt ({a.out / 'grid.json'}): {changed['walk_cells_freed']} walk cells "
+                  f"freed, {changed['layer_cells_emptied']} flying-layer cells emptied; re-check tag paths before publishing")
         print(f"[autofix] walk-through check {'PASS' if res['passed'] else 'FAIL (nothing removed)'}: worst hole "
               f"{res['hole_pct_max']}%, worst changed {res['changed_pct_max']}%, walk-band cells changed "
               f"{res['walk_band_cells_differing']}; {len(back)} clusters put back")
