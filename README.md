@@ -31,7 +31,7 @@ Our first real space is one of our own hostel rooms, K-720, bunks and all, filme
 
 Laptops load the full scene straight away; phones start with a lighter version so the first view arrives fast on mobile data. Walls, beds and bunk posts are solid, and you can fly up with **E** to look over the top bunk.
 
-**One room so far.** Rounds 1 and 2 show one complete room: all four walls, floor, ceiling and furniture. For a space with several rooms on one floor, the plan is one continuous walk through the doorways, run through the same pipeline as a single scene; we have not tested that on a real multi-room space yet. Separate floors are not joined: today each floor would be its own scene with its own link.
+**Two rooms.** The Round 2 site shows two real rooms, K-720 and Room 3 (6.05 × 3.40 × 2.61 m), each with all four walls, floor, ceiling and furniture, run through the same pipeline; a **Room** menu under the search box switches between them. For a space with several rooms on one floor, the plan is one continuous walk through the doorways, run through the same pipeline as a single scene; we have not tested that on a real multi-room space yet. Separate floors are not joined: today each floor would be its own scene with its own link.
 
 ## Round 2: find a place, follow the path
 
