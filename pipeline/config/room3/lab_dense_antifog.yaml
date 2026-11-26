@@ -22,6 +22,7 @@ frames:
   keep_target: [2200, 2400] # spread evenly over the whole video (uniform subsample); covers waist/chest/head/overhead passes
 
 colmap:
+  use_gpu: false          # CPU SIFT (VLFeat, BSD). GPU SIFT is SiftGPU, non-commercial licence: keep off
   reuse_existing: true      # poses from runs/room3_v4 (copied in), no new COLMAP
   camera_model: SIMPLE_RADIAL
   mapper: global          # global (COLMAP 4.x global_mapper) or incremental

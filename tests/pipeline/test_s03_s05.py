@@ -83,6 +83,17 @@ class TestStage03Poses:
         )
         assert "global_mapper" in cmds_global["mapper"][1]
 
+    def test_colmap_uses_cpu_sift_by_default(self):
+        """GPU SIFT (SiftGPU) has a non-commercial licence, so the default is CPU SIFT."""
+        cmds = build_colmap_commands(database_path="db.db", image_path="imgs", output_path="sparse")
+        fe, m = cmds["feature_extractor"], cmds["matcher"]
+        assert fe[fe.index("--FeatureExtraction.use_gpu") + 1] == "0"
+        assert m[m.index("--FeatureMatching.use_gpu") + 1] == "0"
+        old = build_colmap_commands(database_path="db.db", image_path="imgs", output_path="sparse",
+                                    matcher="sequential", gpu_option_prefixes=("SiftExtraction", "SiftMatching"))
+        assert "--SiftExtraction.use_gpu" in old["feature_extractor"]
+        assert "--SiftMatching.use_gpu" in old["matcher"]
+
     def test_colmap_text_parsers_with_handmade_fixtures(self, temp_dir):
         # 1. Create cameras.txt
         cam_file = temp_dir / "cameras.txt"

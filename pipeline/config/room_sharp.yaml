@@ -15,6 +15,7 @@ frames:
   keep_target: [1200, 1400] # spread evenly over the whole video (uniform subsample); covers waist/chest/head/overhead passes
 
 colmap:
+  use_gpu: false          # CPU SIFT (VLFeat, BSD). GPU SIFT is SiftGPU, non-commercial licence: keep off
   camera_model: SIMPLE_RADIAL
   mapper: global          # global (COLMAP 4.x global_mapper) or incremental
   timeout_s: 21600        # per COLMAP command (6 h); only a guard against a hung process
@@ -74,7 +75,7 @@ floaters:                     # automatic floater filter in S06 (pipeline/floate
   prune_unseen: false         # removing never-seen splats is not floater removal; keep off
 
 floor:                        # floor backing in S06 (pipeline/floor.py): clears the low-angle floor fog
-  enabled: true
+  enabled: false              # SAFE ZONE: off by default, the backing is an added sheet (rules: removal only)
   backing_y_m: -0.012         # opaque sheet just under the floor, coloured from the top-down view of the floor
   backing_step_m: 0.01
   backing_sigma_m: 0.007
