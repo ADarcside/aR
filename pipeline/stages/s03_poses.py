@@ -39,6 +39,7 @@ def build_colmap_commands(
     use_gpu: bool = False,
     gpu_option_prefixes: tuple = ("FeatureExtraction", "FeatureMatching"),
     loop_detection: bool = False,
+    loop_detection_period: Optional[int] = None,
     vocab_tree_path: Optional[Union[str, Path]] = None,
 ) -> Dict[str, List[str]]:
     """
@@ -97,6 +98,8 @@ def build_colmap_commands(
                 "--SequentialMatching.loop_detection", "1",
                 "--SequentialMatching.vocab_tree_path", str(Path(vocab_tree_path).resolve()),
             ]
+            if loop_detection_period:   # COLMAP default 10: check every Nth frame; 5 found more loops on Room 3
+                match_cmd += ["--SequentialMatching.loop_detection_period", str(int(loop_detection_period))]
         elif loop_detection and tree_ok:
             print(f"[s03_poses WARNING] colmap.loop_detection is on but vocab tree file not found "
                   f"({vocab_tree_path}); sequential matching without loop detection")
@@ -452,6 +455,7 @@ def run_s03_poses(
     sequential_overlap = int(c_cfg.get("sequential_overlap", 10))
     loop_detection = bool(c_cfg.get("loop_detection", False))
     vocab_tree_path = c_cfg.get("vocab_tree_path")
+    loop_period = int(c_cfg["loop_detection_period"]) if c_cfg.get("loop_detection_period") else None
     if vocab_tree_path:
         vocab_tree_path = Path(str(vocab_tree_path)).expanduser()
     # Licence: COLMAP's GPU SIFT is SiftGPU (non-commercial licence). CPU SIFT (VLFeat, BSD) is the default.
@@ -483,6 +487,7 @@ def run_s03_poses(
             matcher=matcher,
             sequential_overlap=sequential_overlap,
             loop_detection=loop_detection,
+            loop_detection_period=loop_period,
             vocab_tree_path=vocab_tree_path,
             use_global_mapper=use_global_mapper,
             use_gpu=use_gpu,
