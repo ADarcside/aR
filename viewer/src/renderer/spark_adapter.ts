@@ -33,6 +33,7 @@ export class SparkSceneRenderer implements SceneRenderer {
   private _splatMesh: SplatMesh | null = null;
   private _worldFromSplat: Matrix4Tuple | Mat4 | null = null;
   private _isDisposed = false;
+  private _lod = false;
 
   private readonly _onContextLostHandler: (e: Event) => void;
   private readonly _onContextRestoredHandler: (e: Event) => void;
@@ -117,6 +118,16 @@ export class SparkSceneRenderer implements SceneRenderer {
     this._spark.minAlpha = on ? 2 / 255 : 0.5 / 255;
   }
 
+  /** Experimental: build a level-of-detail tree from the next scene loaded (?lod=1) */
+  setLod(on: boolean): void {
+    this._lod = on;
+  }
+
+  /** Experimental: detail multiplier for LOD / paged scenes (?lodscale), 1 = Spark default */
+  setLodScale(scale: number | null): void {
+    if (scale !== null && !this._isDisposed) this._spark.lodSplatScale = scale;
+  }
+
   get pixelRatio(): number {
     return this._renderer.getPixelRatio();
   }
@@ -170,8 +181,10 @@ export class SparkSceneRenderer implements SceneRenderer {
         fileBytes?: ArrayBuffer | Uint8Array;
         fileName?: string;
         url?: string;
+        lod?: boolean;
         onProgress?: (event: ProgressEvent) => void;
       } = {};
+      if (this._lod) meshOptions.lod = true;
 
       if (asset.buffer) {
         // Option 'fileBytes' found in @sparkjsdev/spark/dist/types/SplatMesh.d.ts line 15
@@ -225,6 +238,31 @@ export class SparkSceneRenderer implements SceneRenderer {
       if (err instanceof ViewerError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       throw new ViewerError('E_SPZ', `Failed to decode Gaussian splat data: ${msg}`);
+    }
+  }
+
+  /**
+   * Experimental (?stream=1): streams a chunked .rad scene. Spark fetches the coarse level first and
+   * pages in detail near the camera, so this resolves as soon as the header and first pages are in.
+   * Throws E_SPZ when the header cannot be read (the caller falls back to the normal path).
+   */
+  async loadStream(url: string): Promise<void> {
+    if (this._isDisposed) {
+      throw new ViewerError('E_WEBGL', 'Renderer has been disposed.');
+    }
+    try {
+      const mesh = new SplatMesh({ url, paged: true });
+      await mesh.initialized;
+      if (this._splatMesh) {
+        this._scene.remove(this._splatMesh);
+        this._splatMesh.dispose();
+      }
+      this._splatMesh = mesh;
+      this._scene.add(mesh);
+      if (this._worldFromSplat) this._applyTransformToMesh(mesh, this._worldFromSplat);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new ViewerError('E_SPZ', `Failed to stream splat data: ${msg}`);
     }
   }
 
