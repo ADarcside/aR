@@ -13,7 +13,8 @@ case "$scene_dir" in /*) ;; *) scene_dir="$PWD/$scene_dir" ;; esac
 [ -f "$scene_dir/manifest.json" ] || { echo "no manifest.json in $scene_dir" >&2; exit 1; }
 
 # Build without viewer/public (it holds local test scenes), then add just this scene
-(cd "$root/viewer" && NS_SITE_BUILD=1 VITE_DEFAULT_SCENE="$scene_id" npx vite build --outDir "$out.tmp" --emptyOutDir)
+# VITE_DEFAULT_SCENE from the environment wins (publish_scene.sh keeps the live default room); else this scene
+(cd "$root/viewer" && NS_SITE_BUILD=1 VITE_DEFAULT_SCENE="${VITE_DEFAULT_SCENE:-$scene_id}" npx vite build --outDir "$out.tmp" --emptyOutDir)
 rm -rf "$out" && mv "$out.tmp" "$out"
 mkdir -p "$out/$scene_id"
 cp "$scene_dir"/manifest.json "$scene_dir"/*.spz "$out/$scene_id/"

@@ -11,11 +11,12 @@ cd "$root"
 [ -f "$HOME/ns_env.sh" ] && . "$HOME/ns_env.sh" || true   # lab PC / Omen env helper, if present
 
 if [ "${1:-}" = "--setup" ]; then
-  d="$HOME/.cache/colmap"; f="$d/vocab_tree_flickr100K_words256K.bin"
+  d="$HOME/.cache/colmap"; f="$d/vocab_tree_faiss_flickr100K_words256K.bin"
   mkdir -p "$d"
   if [ -s "$f" ]; then echo "vocab tree already at $f"; exit 0; fi
-  # COLMAP's own vocabulary tree (256K words, ~150 MB). Pre-fetch before the trip: no downloads on site.
-  curl -fL --retry 3 -o "$f.part" "https://demuc.de/colmap/vocab_tree_flickr100K_words256K.bin"
+  # COLMAP's own vocabulary tree, FAISS format (COLMAP 3.12+ / 4.x abort on the old FLANN .bin files), ~72 MB.
+  # Pre-fetch before the trip: no downloads on site.
+  curl -fL --retry 3 -o "$f.part" "https://github.com/colmap/colmap/releases/download/3.11.1/vocab_tree_faiss_flickr100K_words256K.bin"
   mv "$f.part" "$f"; ls -lh "$f"; exit 0
 fi
 

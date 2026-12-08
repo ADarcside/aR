@@ -13,8 +13,17 @@ from pipeline.tools import publish
 
 
 def test_loop_detection_flags_only_with_vocab_file(tmp_path, capsys):
-    vt = tmp_path / "vt.bin"
+    vt = tmp_path / "vocab_tree_faiss_flickr100K_words256K.bin"
     vt.write_bytes(b"x")
+    old_tree = tmp_path / "vocab_tree_flickr100K_words256K.bin"
+    old_tree.write_bytes(b"x")
+    # an old FLANN tree on COLMAP 3.12+/4.x would abort the matcher: loop detection is dropped instead
+    m = build_colmap_commands(tmp_path / "db", tmp_path, tmp_path / "o", matcher="sequential",
+                              loop_detection=True, vocab_tree_path=old_tree)["matcher"]
+    assert "--SequentialMatching.loop_detection" not in m and "does not match" in capsys.readouterr().out
+    m = build_colmap_commands(tmp_path / "db", tmp_path, tmp_path / "o", matcher="sequential", loop_detection=True,
+                              vocab_tree_path=old_tree, gpu_option_prefixes=("SiftExtraction", "SiftMatching"))["matcher"]
+    assert "--SequentialMatching.loop_detection" in m
     cmds = build_colmap_commands(tmp_path / "db", tmp_path, tmp_path / "o", matcher="sequential",
                                  loop_detection=True, vocab_tree_path=vt)
     m = cmds["matcher"]
@@ -93,10 +102,20 @@ def test_publish_adds_scene_keeps_rooms_and_live_tags(tmp_path):
     rooms = json.loads((site / "round2" / "rooms.json").read_text())["rooms"]
     assert [r["name"] for r in rooms] == ["K-720", "Room 3", "Hall 2"]
     assert (site / "round2" / "scn_hostelroom3f" / "pois.json").read_text() == '{"saved":"tags"}'
+    # the old splat went to trash, and the new manifest carries the live tags' hash (the viewer checks it)
+    trashed = list((site / "trash").glob("publish-*/scn_testhall0001/full.spz"))
+    assert len(trashed) == 1 and trashed[0].read_text() == "new"
+    m = json.loads((site / "round2" / "scn_testhall0001" / "manifest.json").read_text())
+    a = m["asset_table"][m["assets"]["pois"]]
+    assert a["sha256"] == publish.sha256_file(site / "round2" / "scn_testhall0001" / "pois.json")
+    assert a["bytes"] == len("saved on live") and a["uri"] == "pois.json"
 
 
 def test_publish_refuses_bad_input(tmp_path):
     site, scene = _site(tmp_path), _scene(tmp_path)
+    with pytest.raises(SystemExit):   # a capture_id that collides with a live room never replaces its files
+        publish.main([str(_scene(tmp_path / "y", "scn_hostelroom3f")), "--site", str(site)])
+    assert (site / "round2" / "scn_hostelroom3f" / "pois.json").read_text() == '{"saved":"tags"}'
     (scene / "lite.spz").unlink()
     with pytest.raises(SystemExit):
         publish.main([str(scene), "--site", str(site)])
@@ -169,3 +188,43 @@ def test_s06x_verify_failure_keeps_clean_ply(tmp_path, monkeypatch):
     _fake_autofix(monkeypatch, verify_ok=False)
     assert s06x.run_s06x_autofix(r, _cfg(tmp_path, True))["status"] == "nothing_removed"
     assert (r / "clean.ply").read_bytes() == b"clean-original" and not (r / "clean_prefix.ply").exists()
+
+
+def test_s06x_without_grid_removes_nothing(tmp_path, monkeypatch):
+    """No walkable grid = no walk-through check, so nothing unchecked is ever removed."""
+    r = _run_dir(tmp_path)
+    (r / "navgrid.json").unlink()
+    _fake_autofix(monkeypatch)
+    assert s06x.run_s06x_autofix(r, _cfg(tmp_path, True))["status"] == "skipped"
+    assert (r / "clean.ply").read_bytes() == b"clean-original"
+
+
+def test_copy_publish_keeps_scene_id_folder(tmp_path):
+    """publish.py and build_site.sh read the scene id from the folder name: publish/full/<scene_id>/."""
+    run = tmp_path / "train_full"
+    (run / "publish" / "scn_testhall0001").mkdir(parents=True)
+    (run / "publish" / "scn_testhall0001" / "manifest.json").write_text(json.dumps({"scene_id": "scn_testhall0001"}))
+    out = finale.copy_publish(run, tmp_path / "publish" / "full")
+    assert out == tmp_path / "publish" / "full" / "scn_testhall0001" and (out / "manifest.json").is_file()
+
+
+def test_resume_skips_passed_training(tmp_path):
+    cfg = finale.write_overlay(Path(finale.DEFAULT_CONFIG), tmp_path / "c.yaml", {"train": {"iterations": 7000}})
+    run = tmp_path / "train_preview"
+    run.mkdir()
+    full = ["s04", "s05", "s06", "s06x", "s07", "s08"]
+    assert finale.todo(run, cfg, full) == full
+    t = yaml.safe_load(cfg.read_text())["train"]
+    (run / "train.json").write_text("{}")
+    (run / "raw.ply").write_text("x")
+    (run / "run_report.json").write_text(json.dumps({"stages": {
+        "s04_train": {"status": "passed", "metrics": {"iterations": 7000, "holdout_every": t["holdout_every"],
+                                                       "command": ["ns-train", *map(str, t["model_args"])]}},
+        "s05_export": {"status": "passed"}}}))
+    assert finale.todo(run, cfg, full) == ["s06", "s06x", "s07", "s08"]
+    # an S06 setting changed: training is still kept
+    cfg2 = finale.write_overlay(cfg, tmp_path / "c2.yaml", {"normalize": {"room_dims_gate": "warn"}})
+    assert finale.todo(run, cfg2, full) == ["s06", "s06x", "s07", "s08"]
+    # more training steps: train again
+    cfg3 = finale.write_overlay(cfg, tmp_path / "c3.yaml", {"train": {"iterations": 20000}})
+    assert finale.todo(run, cfg3, full) == full

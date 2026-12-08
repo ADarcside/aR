@@ -28,7 +28,7 @@ colmap:
   matcher: sequential      # frames are in video order: match each with its neighbours (exhaustive is O(n^2): 4+ h at 1,400 frames)
   sequential_overlap: 20   # each frame is matched with the next 20
   loop_detection: true     # also match frames that look alike far apart (walk returning to a wall). Needs the vocab tree file below
-  vocab_tree_path: ~/.cache/colmap/vocab_tree_flickr100K_words256K.bin   # fetched once by scripts/finale.sh --setup (offline on site)
+  vocab_tree_path: ~/.cache/colmap/vocab_tree_faiss_flickr100K_words256K.bin   # COLMAP 4.x needs the FAISS tree; fetched once by scripts/finale.sh --setup (offline on site)
   min_registered_ratio: 0.95
   max_reproj_px: 1.0
   min_largest_component_ratio: 0.8

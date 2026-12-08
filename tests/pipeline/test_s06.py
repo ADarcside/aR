@@ -325,7 +325,41 @@ def test_s06_pinned_transform_reuses_preview_frame(tmp_path):
     # a pin that does not fit these poses is refused
     bad = json.loads((run1 / "transform.json").read_text())
     bad["world_from_splat"][13] += 5.0   # lifts everything: cameras end up far from a sensible height
+    bad["world_from_colmap"][13] += 5.0
     (run1 / "bad.json").write_text(json.dumps(bad))
     cfg.write_text(cfg.read_text().replace("transform.json", "bad.json"))
     with pytest.raises(GateFailure):
         run_s06_normalize(run2, run2 / "capture.json", config_path=cfg)
+
+
+def test_s06_pinned_transform_survives_a_different_splat_frame(tmp_path):
+    """The full training may land in another splat frame (another dataparser transform): the pin goes through the
+    shared COLMAP frame, so the same physical point gets the same world position (tags carry over)."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(); b.mkdir()
+    run1, _, _ = build_run(a, room_points_world(np.random.default_rng(1)))
+    tr1 = run_s06_normalize(run1, run1 / "capture.json", config_path=quick_floor(DEFAULT_CFG, a))
+    run2, _, _ = build_run(b, room_points_world(np.random.default_rng(1)))
+    (run2 / "marks_2d.json").unlink()
+    # Re-express run 2's splat in another dataparser frame: splat2 = s2 * (R2 @ splat1 + t2)
+    r2, t2, s2 = rot_y(np.radians(40)) @ rot_x(np.radians(-15)), np.array([0.4, -0.2, 0.9]), 0.37
+    ply = run2 / "splat.ply"
+    raw = ply.read_bytes()
+    head_end = raw.index(b"end_header\n") + len(b"end_header\n")
+    data = np.frombuffer(raw[head_end:], dtype="<f4").reshape(-1, 62).copy()
+    xyz1 = data[:, 0:3].astype(np.float64)
+    data[:, 0:3] = s2 * (xyz1 @ r2.T + t2)
+    sc = EXPECTED_PROPERTIES_ORDER.index("scale_0")
+    data[:, sc:sc + 3] += np.log(s2)
+    ply.write_bytes(raw[:head_end] + data.tobytes())
+    dp = next(run2.glob("**/dataparser_transforms.json"))
+    dp.write_text(json.dumps({"transform": np.c_[r2, t2].tolist(), "scale": s2}))
+    cfg = b / "pinned.yaml"
+    cfg.write_text(quick_floor(DEFAULT_CFG, b).read_text().replace(
+        "normalize:\n", f"normalize:\n  pin_transform: {run1 / 'transform.json'}\n"))
+    tr2 = run_s06_normalize(run2, run2 / "capture.json", config_path=cfg)
+    assert tr2["scale_method"].startswith("pinned:")
+    w1 = nz.apply(world_matrix(tr1), xyz1[:2000])
+    w2 = nz.apply(world_matrix(tr2), data[:2000, 0:3].astype(np.float64))
+    assert np.abs(w1 - w2).max() < 0.05   # under 5 cm: plan B6 acceptance
+    assert abs(tr2["scale"] - tr1["scale"] / s2) / (tr1["scale"] / s2) < 1e-6

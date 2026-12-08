@@ -149,7 +149,9 @@ def import_frames(src: Path, run_dir: Path) -> None:
     print(f"[finale] imported {n} frames into {dst}")
 
 
-def copy_publish(run_dir: Path, dest: Path) -> Optional[Path]:
+def copy_publish(run_dir: Path, dest_root: Path) -> Optional[Path]:
+    """Copy <run>/publish/<scene_id>/ to <dest_root>/<scene_id>/. The folder must keep the scene id as its name:
+    publish.py and build_site.sh take the scene id from it."""
     pub = run_dir / "publish"
     if not pub.is_dir():
         return None
@@ -157,10 +159,74 @@ def copy_publish(run_dir: Path, dest: Path) -> Optional[Path]:
     if not scenes:
         return None
     scene = scenes[0]
+    dest = dest_root / scene.name
+    keep_pois = dest / "pois.json"
+    saved = keep_pois.read_bytes() if keep_pois.is_file() else None   # tags saved locally next to the scene
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(scene, dest)
+    if saved is not None and not keep_pois.exists():
+        keep_pois.write_bytes(saved)
     return dest
+
+
+def stage_done(run_dir: Path, stage: str, cfg: Path) -> bool:
+    """True when run_report.json shows the stage passed with this exact config (resume after a stop or crash)."""
+    from pipeline.common import load_config
+    rp = run_dir / "run_report.json"
+    if not rp.is_file():
+        return False
+    rec = json.loads(rp.read_text()).get("stages", {}).get(stage) or {}
+    return rec.get("status") == "passed" and rec.get("config_hash") == load_config(cfg)[1]
+
+
+def todo(run_dir: Path, cfg: Path, stages: List[str]) -> List[str]:
+    """Stages still to run. Training (S04) and export (S05) have no skip of their own, so a re-run of finale.sh would
+    train again for an hour; a passed S04/S05 with the same config is kept. S06-S08 always run once anything before
+    them runs (S06x, S07 and S08 skip themselves when their inputs are unchanged)."""
+    names = {"s03": "s03_poses", "s04": "s04_train", "s05": "s05_export", "s06": "s06_normalize",
+             "s06x": "s06x_autofix", "s07": "s07_compress", "s08": "s08_manifest"}
+    out = list(stages)
+    if "s03" in out and stage_done(run_dir, "s03_poses", cfg) and any((run_dir / "colmap" / "sparse").glob("*/images.txt")):
+        out.remove("s03")
+    if "s04" in out and train_same(run_dir, cfg) and (run_dir / "train.json").is_file():
+        out.remove("s04")
+        if "s05" in out and _passed(run_dir, "s05_export") and (run_dir / "raw.ply").is_file():
+            out.remove("s05")
+    tail = ["s06", "s06x", "s07", "s08"]
+    if (set(out) <= set(tail) and all(stage_done(run_dir, names[t], cfg) or
+                                      (t == "s06x" and _skipped_ok(run_dir, cfg)) for t in tail)
+            and any((run_dir / "publish").glob("*/manifest.json"))):
+        return []   # this variant is finished
+    return out
+
+
+def _passed(run_dir: Path, stage: str) -> Dict[str, Any]:
+    rp = run_dir / "run_report.json"
+    rec = (json.loads(rp.read_text()).get("stages", {}).get(stage) or {}) if rp.is_file() else {}
+    return rec if rec.get("status") == "passed" else {}
+
+
+def train_same(run_dir: Path, cfg: Path) -> bool:
+    """S04 passed with the same training settings. Only the train section counts, so fixing an S06 setting in the
+    config after a stop does not train again for an hour."""
+    from pipeline.common import load_config
+    rec = _passed(run_dir, "s04_train")
+    if not rec:
+        return False
+    t = (load_config(cfg)[0].get("train") or {})
+    m = rec.get("metrics") or {}
+    cmd = [str(c) for c in (m.get("command") or [])]
+    return (int(m.get("iterations", -1)) == int(t.get("iterations", 30000))
+            and int(m.get("holdout_every", -1)) == int(t.get("holdout_every", 8))
+            and all(str(a) in cmd for a in (t.get("model_args") or [])))
+
+
+def _skipped_ok(run_dir: Path, cfg: Path) -> bool:
+    from pipeline.common import load_config
+    rp = run_dir / "run_report.json"
+    rec = json.loads(rp.read_text()).get("stages", {}).get("s06x_autofix") or {} if rp.is_file() else {}
+    return rec.get("status") == "skipped" and rec.get("config_hash") == load_config(cfg)[1]
 
 
 def carry_tags(preview_pub: Optional[Path], full_pub: Optional[Path]) -> Optional[str]:
@@ -186,6 +252,13 @@ def run(args: argparse.Namespace) -> int:
     check_disk(run_dir, "start")
 
     def go(rd: Path, cfg: Path, stages: str, label: str) -> bool:
+        left = todo(rd, cfg, stages.split(","))
+        if not left:
+            print(f"[finale] {label}: already done with this config (resume), skipped")
+            return True
+        if left != stages.split(","):
+            print(f"[finale] {label}: resuming, already passed: {', '.join(x for x in stages.split(',') if x not in left)}")
+        stages = ",".join(left)
         check_disk(rd, f"{label} ({stages})")
         t = time.time()
         ok = run_pipeline(video_path=args.video, capture_json_path=args.capture, run_dir=rd, config_path=cfg,
@@ -225,7 +298,9 @@ def run(args: argparse.Namespace) -> int:
             print("[finale] STOPPED at a gate in the preview run.")
             return 1
         preview_pub = copy_publish(preview_dir, run_dir / "publish" / "preview")
-        print(f"[finale] PREVIEW scene ready: {preview_pub}  (tag on this; the full scene is next)")
+        print(f"[finale] PREVIEW scene ready: {preview_pub}\n"
+              f"[finale] tag on it while the full scene trains: scripts/publish_scene.sh {preview_pub} --site <namma-space clone> --push\n"
+              f"[finale] (tags saved live stay when the full scene replaces it under the same scene id)")
         print_table("preview run", stage_rows(preview_dir))
         if args.preview_only:
             return 0

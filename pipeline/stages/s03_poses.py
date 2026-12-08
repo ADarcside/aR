@@ -81,12 +81,23 @@ def build_colmap_commands(
         ]
         # Loop detection re-matches frames that look alike far apart in the video (the walk coming back to a
         # wall it saw earlier). It needs COLMAP's vocabulary tree file; without the file the matcher stays plain.
-        if loop_detection and vocab_tree_path and Path(vocab_tree_path).is_file():
+        # COLMAP 3.12+ (FeatureExtraction.* options; the finale's 4.x) reads only FAISS vocab trees
+        # (vocab_tree_faiss_*.bin) and aborts on the old FLANN files; older builds are the other way round.
+        tree_ok = True
+        if loop_detection and vocab_tree_path:
+            new_colmap = gpu_option_prefixes[0] == "FeatureExtraction"
+            is_faiss = "faiss" in Path(vocab_tree_path).name.lower()
+            if new_colmap != is_faiss:
+                tree_ok = False
+                print(f"[s03_poses WARNING] vocab tree {Path(vocab_tree_path).name} does not match this COLMAP "
+                      f"({'FAISS' if new_colmap else 'FLANN'} format needed; scripts/finale.sh --setup fetches the "
+                      f"right one); sequential matching without loop detection")
+        if loop_detection and vocab_tree_path and tree_ok and Path(vocab_tree_path).is_file():
             match_cmd += [
                 "--SequentialMatching.loop_detection", "1",
                 "--SequentialMatching.vocab_tree_path", str(Path(vocab_tree_path).resolve()),
             ]
-        elif loop_detection:
+        elif loop_detection and tree_ok:
             print(f"[s03_poses WARNING] colmap.loop_detection is on but vocab tree file not found "
                   f"({vocab_tree_path}); sequential matching without loop detection")
     else:

@@ -85,6 +85,12 @@ def run_s06x_autofix(
         return {"status": "skipped"}
     if not clean.is_file():
         raise FileNotFoundError(f"S06x needs {clean} from S06")
+    if not (r_dir / "navgrid.json").is_file():
+        # Without the walkable grid autofix.py cannot run its walk-through check (holes, changed pixels), and an
+        # unchecked removal is not applied
+        print("[s06x_autofix] no navgrid.json from S06: walk-through check impossible, fixer skipped (clean.ply unchanged)")
+        _record(report_path, "skipped", started, config_hash, "", {"summary": "no walkable grid: skipped"})
+        return {"status": "skipped"}
 
     clean_hash = sha256_file(clean)
     if applied.is_file():
@@ -109,8 +115,7 @@ def run_s06x_autofix(
     except FileNotFoundError:
         pass
     navgrid = r_dir / "navgrid.json"
-    if navgrid.is_file():
-        args += ["--grid", str(navgrid)]
+    args += ["--grid", str(navgrid)]
     from pipeline import autofix
     try:
         rc = autofix.main(args)
