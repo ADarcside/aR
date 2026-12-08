@@ -38,6 +38,8 @@ def build_colmap_commands(
     sequential_overlap: int = 10,
     use_gpu: bool = False,
     gpu_option_prefixes: tuple = ("FeatureExtraction", "FeatureMatching"),
+    loop_detection: bool = False,
+    vocab_tree_path: Optional[Union[str, Path]] = None,
 ) -> Dict[str, List[str]]:
     """
     Builds the complete set of COLMAP CLI commands.
@@ -77,6 +79,16 @@ def build_colmap_commands(
             f"--{gpu_option_prefixes[1]}.use_gpu",
             "1" if use_gpu else "0",
         ]
+        # Loop detection re-matches frames that look alike far apart in the video (the walk coming back to a
+        # wall it saw earlier). It needs COLMAP's vocabulary tree file; without the file the matcher stays plain.
+        if loop_detection and vocab_tree_path and Path(vocab_tree_path).is_file():
+            match_cmd += [
+                "--SequentialMatching.loop_detection", "1",
+                "--SequentialMatching.vocab_tree_path", str(Path(vocab_tree_path).resolve()),
+            ]
+        elif loop_detection:
+            print(f"[s03_poses WARNING] colmap.loop_detection is on but vocab tree file not found "
+                  f"({vocab_tree_path}); sequential matching without loop detection")
     else:
         match_cmd = [
             "colmap",
@@ -427,6 +439,10 @@ def run_s03_poses(
     camera_model = str(c_cfg.get("camera_model", "SIMPLE_RADIAL"))
     matcher = str(c_cfg.get("matcher", "exhaustive"))
     sequential_overlap = int(c_cfg.get("sequential_overlap", 10))
+    loop_detection = bool(c_cfg.get("loop_detection", False))
+    vocab_tree_path = c_cfg.get("vocab_tree_path")
+    if vocab_tree_path:
+        vocab_tree_path = Path(str(vocab_tree_path)).expanduser()
     # Licence: COLMAP's GPU SIFT is SiftGPU (non-commercial licence). CPU SIFT (VLFeat, BSD) is the default.
     use_gpu = bool(c_cfg.get("use_gpu", False))
     # "global" = COLMAP 4.x global_mapper (GLOMAP), much faster than incremental on 400+ frames
@@ -455,6 +471,8 @@ def run_s03_poses(
             camera_model=camera_model,
             matcher=matcher,
             sequential_overlap=sequential_overlap,
+            loop_detection=loop_detection,
+            vocab_tree_path=vocab_tree_path,
             use_global_mapper=use_global_mapper,
             use_gpu=use_gpu,
             gpu_option_prefixes=colmap_gpu_option_prefixes(),

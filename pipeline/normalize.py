@@ -250,6 +250,10 @@ def to_column_major(m: np.ndarray) -> List[float]:
     return [float(v) for v in m.T.reshape(-1)]
 
 
+def from_column_major(v: List[float]) -> np.ndarray:
+    return np.asarray(v, dtype=np.float64).reshape(4, 4).T
+
+
 def apply(m: np.ndarray, p: np.ndarray) -> np.ndarray:
     return p @ m[:3, :3].T + m[:3, 3]
 

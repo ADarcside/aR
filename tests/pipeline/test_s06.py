@@ -305,3 +305,27 @@ def test_s06_measured_room_scale_walls_and_bounds(tmp_path):
     assert pct[idx(0.95)] < 2
     assert max(pct[idx(1.65)], pct[idx(1.75)]) > 10
     assert (run / "navgrid_layers.png").is_file()
+
+
+def test_s06_pinned_transform_reuses_preview_frame(tmp_path):
+    """Finale: the full training's S06 reuses the preview's world_from_splat, so tags made on the preview carry over."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(); b.mkdir()
+    run1, _, _ = build_run(a, room_points_world(np.random.default_rng(1)))
+    tr1 = run_s06_normalize(run1, run1 / "capture.json", config_path=quick_floor(DEFAULT_CFG, a))
+    run2, _, _ = build_run(b, room_points_world(np.random.default_rng(1)))
+    (run2 / "marks_2d.json").unlink()   # no tape: without the pin this would be an approximate camera-height scale
+    cfg = b / "pinned.yaml"
+    cfg.write_text(quick_floor(DEFAULT_CFG, b).read_text().replace(
+        "normalize:\n", f"normalize:\n  pin_transform: {run1 / 'transform.json'}\n"))
+    tr2 = run_s06_normalize(run2, run2 / "capture.json", config_path=cfg)
+    assert tr2["scale_method"].startswith("pinned:")
+    assert np.allclose(world_matrix(tr2), world_matrix(tr1))
+    assert tr2["bounds"] == tr1["bounds"]
+    # a pin that does not fit these poses is refused
+    bad = json.loads((run1 / "transform.json").read_text())
+    bad["world_from_splat"][13] += 5.0   # lifts everything: cameras end up far from a sensible height
+    (run1 / "bad.json").write_text(json.dumps(bad))
+    cfg.write_text(cfg.read_text().replace("transform.json", "bad.json"))
+    with pytest.raises(GateFailure):
+        run_s06_normalize(run2, run2 / "capture.json", config_path=cfg)

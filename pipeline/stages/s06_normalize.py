@@ -261,6 +261,31 @@ def run_s06_normalize(
                     walls_xz = None
     world_cams = nz.apply(m, centers)
 
+    # Pinned transform (finale: preview then full training on the same poses). The splat frame comes from the
+    # COLMAP poses, which both trainings share, so the preview's world_from_splat places the full scene in the
+    # same frame and every tag made on the preview stays valid. Sanity check: the cameras must still land at
+    # a sensible height above the floor.
+    pinned_bounds: Optional[Dict[str, float]] = None
+    pin_cfg = n_cfg.get("pin_transform")
+    if pin_cfg:
+        pin_file = Path(str(pin_cfg)).expanduser()
+        if not pin_file.is_file():
+            fail(str(pin_file), "normalize.pin_transform points to a transform.json", f"Pinned transform not found: {pin_file}")
+        pin = json.loads(pin_file.read_text())
+        m = nz.from_column_major(pin["world_from_splat"])
+        scale = float(pin["scale"])
+        scale_method = f"pinned:{pin.get('scale_method', 'unknown')}"
+        origin_source = f"pinned from {pin_file}"
+        world_cams = nz.apply(m, centers)
+        walls_xz = None
+        room_box = None
+        pinned_bounds = pin.get("bounds")
+        cam_y_pinned = float(np.median(world_cams[:, 1]))
+        if not 0.8 <= cam_y_pinned <= 2.5:
+            fail(cam_y_pinned, "median camera height 0.8-2.5 m with the pinned transform",
+                 "The pinned transform does not fit these poses (different COLMAP run?); remove normalize.pin_transform")
+        room_metrics["pinned_transform"] = str(pin_file)
+
     # Shape checks. A smooth stretch along one axis in the COLMAP poses keeps reprojection low,
     # so S03 cannot see it (room 2, 17 Nov: 1.8x along the length, width and height correct).
     # Both checks need the taped room size; "warn" lets a venue continue on purpose.
@@ -317,7 +342,9 @@ def run_s06_normalize(
     clean_path = r_dir / CLEAN_PLY_NAME
 
     kept_world = world_xyz[keep]
-    if walls_xz:
+    if pinned_bounds:
+        bounds_xz = dict(pinned_bounds)
+    elif walls_xz:
         inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
         bounds_xz = {
             "minX": round(walls_xz[0][0] + inset, 3), "maxX": round(walls_xz[0][1] - inset, 3),
