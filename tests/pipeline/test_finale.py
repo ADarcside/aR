@@ -228,3 +228,10 @@ def test_resume_skips_passed_training(tmp_path):
     # more training steps: train again
     cfg3 = finale.write_overlay(cfg, tmp_path / "c3.yaml", {"train": {"iterations": 20000}})
     assert finale.todo(run, cfg3, full) == full
+
+
+def test_fetch_input_local_and_cached(tmp_path):
+    assert finale.fetch_input("/a/b.mov", tmp_path, "video") == Path("/a/b.mov")
+    (tmp_path / "video_dl").write_bytes(b"x")
+    assert finale.fetch_input("https://drive.google.com/file/d/ID/view", tmp_path, "video") == tmp_path / "video_dl"
+    assert finale.is_url("https://x") and not finale.is_url("runs/a")

@@ -47,3 +47,23 @@ Switch it off for a run: `--no-autofix`, or `autofix.enabled: false` in the conf
 ## Publish rules the script keeps
 
 Pulls the site clone first (Save in the viewer commits straight to GitHub). Adds `round2/<scene_id>/` and one `rooms.json` entry; every other room stays; live tags (`pois.json`) are never overwritten (`--replace-tags` to force) and the new manifest's pois hash is set to match them; replaced files go to `trash/publish-<date>/`; a scene id equal to a live room (`scn_hostelroom3f`, `scn_hostelroomac`) is refused; nothing is pushed without `--push`. `--rebuild` rebuilds the viewer with the live settings (`VITE_AR=1`, Save-to-live, Play with friends, default room K-720), old shell to `trash/` (only needed when viewer code changed). `--smoke <round2 URL>` checks the live files about a minute after a push. Keeping NSIITB `round-2` in sync with aR `main` is still a separate code merge step, not part of a scene publish.
+
+## Path C: film, upload to Drive, the lab PC processes (nobody at VIT)
+
+On finale day: film, upload the clip to Google Drive (share: "anyone with the link"), and a Remote Control session on the lab PC pulls it and runs everything:
+
+```bash
+pip install gdown                    # once, on the lab PC
+scripts/finale.sh "https://drive.google.com/file/d/ID/view" "https://drive.google.com/file/d/ID2/view" hall1
+```
+The video and `capture.json` may each be a Drive link; they land in `runs/<run_name>/inputs/` (a re-run reuses them). Then `scripts/publish_scene.sh` as usual.
+
+**Which to upload (default): the frames, not the video.** On the laptop run `scripts/finale.sh <video> <capture.json> <run_name> --frames-only` (S01-S02, about 10-15 minutes) and upload the resulting `frames.tar` (roughly 0.2-1 GB at 1600 px) instead of a 5-10 GB 4K clip, which is far faster on IIT Wi-Fi. The lab PC then runs `--from-frames <Drive link to frames.tar>`. Upload the raw video as a second, background upload only if you want a backup. If the laptop is busy or fails, upload the video and let the lab PC do S01-S02 (slower upload, simplest).
+
+**Risks (nobody at VIT to fix them):**
+- The lab PC reboots or loses power: Remote Control stays down until someone restarts `claude remote-control` in tmux. Ask a VIT friend to check the machine on the evening of 15 Dec; leave it on.
+- Remote Control pauses on the plan usage limit: keep usage low in the days before.
+- Upload time from IIT Wi-Fi: measure it in the dry run and use a phone hotspot as a backup. Drive links need "anyone with the link"; a restricted file fails.
+- If any of these goes wrong, the HP Omen on site is the backup (Path A); keep it set up and tested.
+
+Test this week with a real large clip: upload it to Drive, run the command above from a Remote Control session, and note download speed (printed) and total time.

@@ -18,7 +18,8 @@ Modes
   --no-preview    full training only (no tag-early scene)
   --preview-only  stop after the preview scene
 
-Re-running the same command resumes: stages whose inputs and config are unchanged are skipped.
+Inputs (video, capture.json, frames.tar) can be Google Drive links shared as "anyone with the link": downloaded with gdown
+into runs/<run_name>/inputs/ (pip install gdown once). Re-running the same command resumes: stages whose inputs and config are unchanged are skipped.
 """
 
 from __future__ import annotations
@@ -240,6 +241,39 @@ def carry_tags(preview_pub: Optional[Path], full_pub: Optional[Path]) -> Optiona
     return None
 
 
+def is_url(s: Optional[str]) -> bool:
+    return bool(s) and str(s).startswith(("http://", "https://"))
+
+
+def fetch_input(src: str, dest_dir: Path, name: str) -> Path:
+    """Local path stays as is. A Google Drive share link ("anyone with the link") is downloaded with gdown into
+    <run>/inputs/ (skipped if already there, so a re-run resumes). Any other http(s) link uses plain download."""
+    if not is_url(src):
+        return Path(src)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    done = [p for p in dest_dir.glob(name + "*") if not p.name.endswith(".part")]
+    if done:
+        print(f"[finale] already downloaded: {done[0]}")
+        return done[0]
+    t = time.time()
+    if "drive.google.com" in src or "docs.google.com" in src:
+        try:
+            import gdown
+        except ImportError:
+            raise SystemExit("gdown is not installed: pip install gdown (once, with internet)")
+        out = gdown.download(url=src, output=str(dest_dir / name) + "_dl", quiet=False, fuzzy=True)
+        if not out:
+            raise SystemExit(f"Drive download failed for {src}: check the link is shared as 'anyone with the link'")
+        got = Path(out)
+    else:
+        import urllib.request
+        got = dest_dir / (name + "_dl")
+        urllib.request.urlretrieve(src, got)
+    mb = got.stat().st_size / 1e6
+    print(f"[finale] downloaded {got.name} ({mb:.0f} MB) in {fmt_s(time.time() - t)} ({mb / max(1.0, time.time() - t):.1f} MB/s)")
+    return got
+
+
 def run(args: argparse.Namespace) -> int:
     from pipeline.run_pipeline import run_pipeline
     t0 = time.time()
@@ -250,6 +284,15 @@ def run(args: argparse.Namespace) -> int:
     timings: Dict[str, float] = {}
     notes: List[str] = []
     check_disk(run_dir, "start")
+    # Inputs may be Google Drive share links: film, upload, and the GPU box (lab PC over Remote Control) pulls them
+    inputs = run_dir / "inputs"
+    args.capture = str(fetch_input(args.capture, inputs, "capture.json"))
+    if args.from_frames:
+        args.from_frames = str(fetch_input(args.from_frames, inputs, "frames"))
+        if not Path(args.video).exists() and not is_url(args.video):
+            args.video = str(run_dir / "no_video_frames_only")   # S03+ never read the video
+    else:
+        args.video = str(fetch_input(args.video, inputs, "video"))
 
     def go(rd: Path, cfg: Path, stages: str, label: str) -> bool:
         left = todo(rd, cfg, stages.split(","))
