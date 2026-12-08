@@ -64,7 +64,7 @@ export function findMarkPairs(pois: POI[]): MarkScan {
     const pb = { x: b[0].position.x, z: b[0].position.z };
     const distanceM = Math.hypot(pb.x - pa.x, pb.z - pa.z);
     if (distanceM < 0.5) {
-      problems.push(`Mark ${n}A and Mark ${n}B are only ${distanceM.toFixed(2)} m apart (use 2 m)`);
+      problems.push(`Mark ${n}A and Mark ${n}B are only ${distanceM.toFixed(2)} m apart (use 4-5 m)`);
       continue;
     }
     pairs.push({ n, labelA: `${n}A`, labelB: `${n}B`, a: pa, b: pb, distanceM });
@@ -84,4 +84,24 @@ export function marksFromParam(value: string | null): MarkPair | null {
   const distanceM = Math.hypot(bx - ax, bz - az);
   if (distanceM < 0.5) return null;
   return { n: 1, labelA: '1A', labelB: '1B', a: { x: ax, z: az }, b: { x: bx, z: bz }, distanceM };
+}
+
+/**
+ * The pair to re-align on: the one whose middle is nearest the walker's scene position. With one
+ * pair (or no position, e.g. the room was lost) that is simply the first pair, or `fallback`.
+ */
+export function nearestPair(pairs: MarkPair[], at: { x: number; z: number } | null, fallback: MarkPair | null = null): MarkPair | null {
+  if (pairs.length === 0) return fallback;
+  if (!at) return fallback && pairs.includes(fallback) ? fallback : pairs[0];
+  if (pairs.length === 1) return pairs[0];
+  let best = pairs[0];
+  let bestD = Infinity;
+  for (const p of pairs) {
+    const d = Math.hypot((p.a.x + p.b.x) / 2 - at.x, (p.a.z + p.b.z) / 2 - at.z);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
 }

@@ -10,7 +10,8 @@ const en = {
   checking: 'Checking this phone…',
   unsupportedTitle: 'AR needs Chrome on an Android phone',
   unsupportedInsecure: 'This page is not on a secure address (https or localhost), so the browser blocks AR.',
-  unsupportedNoWebxr: 'This browser has no web AR (WebXR). Open the link in Chrome on an Android phone.',
+  unsupportedNoWebxr:
+    'AR needs an Android phone with Chrome (iPhone Safari has no web AR yet). The 3D route still works: tap Back to the 3D room.',
   unsupportedNoAr:
     'This phone or browser cannot start AR. Check that "Google Play Services for AR" is installed and up to date, then reload.',
   backToRoom: 'Back to the 3D room',
@@ -70,6 +71,8 @@ const en = {
   qrPrint: 'Print',
   qrNone: 'No places are tagged in this room yet.',
   qrFailed: 'The room data could not be loaded. Check the link and the connection.',
+  driftFixed: 'Drift was {cm} cm, fixed.',
+  scaleFixed: 'Scale fixed: {pct}%',
   anchorsOn: 'Locked to the floor with anchors.',
   anchorsOff: 'Not locked with anchors, so the pins may slowly slide. Tap Re-align if they do.',
   noMarks: 'This room has no floor marks yet. In tag mode, add tags named "Mark 1A" and "Mark 1B" on the two tape crosses.',
@@ -87,7 +90,8 @@ const hi: Record<PhraseKey, string> = {
   checking: 'फ़ोन की जाँच हो रही है…',
   unsupportedTitle: 'AR के लिए Android फ़ोन पर Chrome चाहिए',
   unsupportedInsecure: 'यह पेज सुरक्षित पते (https या localhost) पर नहीं है, इसलिए ब्राउज़र AR रोक देता है।',
-  unsupportedNoWebxr: 'इस ब्राउज़र में वेब AR (WebXR) नहीं है। लिंक को Android फ़ोन पर Chrome में खोलें।',
+  unsupportedNoWebxr:
+    'AR के लिए Chrome वाला Android फ़ोन चाहिए (iPhone के Safari में अभी वेब AR नहीं है)। 3D रास्ता फिर भी चलता है: "3D कमरे में वापस" दबाएँ।',
   unsupportedNoAr:
     'यह फ़ोन या ब्राउज़र AR शुरू नहीं कर पा रहा। देखें कि "Google Play Services for AR" इंस्टॉल और अपडेट है, फिर पेज रीलोड करें।',
   backToRoom: '3D कमरे पर वापस जाएँ',
@@ -147,6 +151,8 @@ const hi: Record<PhraseKey, string> = {
   qrPrint: 'प्रिंट करें',
   qrNone: 'इस कमरे में अभी कोई जगह टैग नहीं है।',
   qrFailed: 'कमरे का डेटा लोड नहीं हुआ। लिंक और इंटरनेट जाँचें।',
+  driftFixed: 'खिसकाव {cm} सेमी था, ठीक किया।',
+  scaleFixed: 'स्केल ठीक किया: {pct}%',
   anchorsOn: 'एंकर से ज़मीन पर लॉक है।',
   anchorsOff: 'एंकर से लॉक नहीं है, इसलिए पिन धीरे-धीरे खिसक सकते हैं। ऐसा हो तो "फिर से अलाइन करें" दबाएँ।',
   noMarks: 'इस कमरे में अभी ज़मीन के निशान नहीं हैं। टैग मोड में दोनों टेप क्रॉस पर "Mark 1A" और "Mark 1B" नाम के टैग लगाएँ।',
