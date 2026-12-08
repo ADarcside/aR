@@ -513,10 +513,11 @@ async function bootstrap() {
      * mode the admin one that saves the layout for everyone.
      */
     const startRearrange = async (gridData: NavGrid, gridHash: string) => {
-      // Move furniture edits the splats in memory; a paged scene never has them all, so it is hidden there
+      // Move furniture copies splats out of mesh.packedSplats. A paged scene never has them all, and ?lod=1
+      // keeps only Spark's LOD copy (packedSplats is left empty), so it is hidden in both modes
       await streamDecided;
-      if (streamActive) {
-        console.info('[Viewer] Move furniture is off while streaming (needs the whole scene in memory)');
+      if (streamActive || streamMode === 'lod') {
+        console.info('[Viewer] Move furniture is off in streaming / LOD mode (needs the whole scene in memory)');
         return;
       }
       const text = await layoutFile;
