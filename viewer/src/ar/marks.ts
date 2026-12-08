@@ -92,7 +92,8 @@ export function marksFromParam(value: string | null): MarkPair | null {
  */
 export function nearestPair(pairs: MarkPair[], at: { x: number; z: number } | null, fallback: MarkPair | null = null): MarkPair | null {
   if (pairs.length === 0) return fallback;
-  if (!at) return fallback && pairs.includes(fallback) ? fallback : pairs[0];
+  // Pairs are rebuilt from the tags on each scan, so match the fallback by number, not by object
+  if (!at) return (fallback && pairs.find(p => p.n === fallback.n)) || pairs[0];
   if (pairs.length === 1) return pairs[0];
   let best = pairs[0];
   let bestD = Infinity;

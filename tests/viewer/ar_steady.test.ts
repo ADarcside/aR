@@ -79,6 +79,33 @@ describe('steady alignment (dead band, easing, glitch rejection)', () => {
     expect(sm.update(16, solve(2, 0), REFS).t.x).toBeCloseTo(2);
   });
 
+  it('eases about the marks, so far-off marks do not swing sideways mid-ease', () => {
+    // Marks 20 m from the scene origin; ARCore re-maps to a 15 deg turn about the marks (seen twice, so real)
+    const FA = { x: 20, z: 0 };
+    const FB = { x: 24, z: 0 };
+    const refs = [FA, FB];
+    const a1 = solveAlignment(FA, FB, { x: 20, y: 0, z: 0 }, { x: 24, y: 0, z: 0 });
+    const d = (15 * Math.PI) / 180;
+    const a2 = solveAlignment(FA, FB, { x: 22 - 2 * Math.cos(d), y: 0, z: 2 * Math.sin(d) }, { x: 22 + 2 * Math.cos(d), y: 0, z: -2 * Math.sin(d) });
+    const sm = new AlignmentSmoother();
+    sm.update(0, a1, refs);
+    for (let t = 16; t <= 160; t += 16) {
+      const cur = sm.update(t, a2, refs);
+      const mid = sceneToAr(cur, { x: 22, y: 0, z: 0 });
+      // Both alignments put the marks' middle at (22, 0): it must stay there while the turn eases
+      expect(Math.hypot(mid.x - 22, mid.z)).toBeLessThan(0.005);
+    }
+  });
+
+  it('takes a lasting jump even when its frames keep disagreeing (noisy re-map)', () => {
+    const sm = new AlignmentSmoother();
+    sm.update(0, solve(), REFS);
+    // Moved 1 m, but each frame differs from the last by 8 cm
+    const raws = Array.from({ length: 120 }, (_, i) => solve(1 + (i % 2 ? 0.08 : 0), 0));
+    const out = run(sm, raws);
+    expect(out.t.x).toBeGreaterThan(0.9);
+  });
+
   it('eases the turn the short way round', () => {
     const sm = new AlignmentSmoother();
     const a1 = solveAlignment(A, B, { x: 0, y: 0, z: 0 }, { x: 4 * Math.cos(3.1), y: 0, z: -4 * Math.sin(3.1) });
@@ -110,6 +137,8 @@ describe('nearest mark pair', () => {
   it('falls back: one pair, no position, no pairs', () => {
     expect(nearestPair([pairs[1]], { x: 0, z: 0 })?.n).toBe(2);
     expect(nearestPair(pairs, null, pairs[2])?.n).toBe(3);
+    // the pair objects are rebuilt from the tags on each scan: a copy of pair 3 still means pair 3
+    expect(nearestPair(pairs, null, { ...pairs[2] })?.n).toBe(3);
     expect(nearestPair(pairs, null)?.n).toBe(1);
     expect(nearestPair([], { x: 0, z: 0 })).toBeNull();
   });

@@ -221,11 +221,14 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 
 The AR guide is a bonus on top of the 3D room. Skip this section if there is no time.
 
-**Needs:** an Android phone on Google's ARCore list (tested: Realme Narzo), Chrome, Google Play Services for AR updated the day before, a full battery, two strips of masking tape and the tape measure.
+**Needs:** an Android phone on Google's ARCore list (tested: Realme Narzo), Chrome, Google Play Services for AR updated the day before, a full battery, masking tape (two crosses per pair) and the tape measure.
+
+**Before filming (5 min), so the crosses are in the 3D room:**
+1. Stick two tape crosses on open flat floor **4 to 5 m apart** (not 2 m: the further apart, the less far pins swing), near where visitors start, away from mirrors and shiny floor. This is pair 1. For a long route, lay **one more pair every 10 to 15 m** along it (pairs 2, 3, ...), each also 4 to 5 m apart. Film them in the tape-marks pass and leave them on the floor for the AR demo.
+2. Measure the distance between the crosses of each pair and write it down.
 
 **After the room is published (about 10 min):**
-1. Stick two tape crosses on open flat floor **4 to 5 m apart** (not 2 m: the further apart, the less far pins swing), near where visitors start, away from mirrors and shiny floor. This is pair 1. For a long route, lay **one more pair every 10 to 15 m** along it (pairs 2, 3, ...), each also 4 to 5 m apart, and film them in the capture pass.
-2. Measure the distance between the crosses of each pair and write it down.
+
 3. Open the site with `?tag=1`. Add a tag named `Mark 1A`, then `Mark 1B` (and `Mark 2A`, `Mark 2B`, ... for more pairs). To put each one exactly on its cross: turn on Adjust mode (T), pick the tag in the list, and Shift-click the cross on the floor (with the mouse locked, aim the middle of the screen at it). A gold ring on the floor shows where the tag stands. Check that the distance between them in the 3D room matches the tape within about 5 cm. If it doesn't, Shift-click again.
 4. Save the tags to the site. Mark tags never show to visitors.
 5. Build the site with AR switched on: `VITE_AR=1 scripts/build_site.sh <run>/publish/<scene_id> site`, then publish it as usual.

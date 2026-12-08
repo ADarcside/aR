@@ -130,8 +130,12 @@ function bootstrap(): void {
   const smoother = new AlignmentSmoother();
   /** Scale from the taps (only with ?fitscale=1 and a 3-10% gap), else 1 */
   let tapScale = 1;
-  /** The alignment in force when Re-align was pressed, to measure how far it had drifted */
-  let prevAlignment: Alignment | null = null;
+  /**
+   * The alignment in force when Re-align was pressed, to measure how far it had drifted. Kept until
+   * Yes (so Redo/Flip on the confirm screen measure again), with the phone's drop and reset counts
+   * at that moment: a drop or reset since then makes the old alignment meaningless.
+   */
+  let prevAlignment: { al: Alignment; drops: number; resets: number } | null = null;
   const driftCm: number[] = [];
   let note: { text: Phrase; until: number } | null = null;
   /** The walker's last phone position (AR space) */
@@ -548,20 +552,20 @@ function bootstrap(): void {
   }
 
   /** How far the alignment in force before Re-align put the two crosses from where they were just tapped (cm) */
-  let driftNote: { text: Phrase; until: number } | null = null;
-  function measureDrift(tappedA: Vec3, tappedB: Vec3): void {
+  let driftNote: { text: Phrase; until: number; cm: number } | null = null;
+  function measureDrift(): void {
     driftNote = null;
     const prev = prevAlignment;
-    prevAlignment = null;
-    if (!prev || !pair) return;
-    // An AR-space reset or lost tracking since then makes the old numbers meaningless
-    if (trackingDropped || (session?.resets ?? 0) > resetsAtTaps) return;
-    const a = sceneToAr(prev, { x: pair.a.x, y: 0, z: pair.a.z });
-    const b = sceneToAr(prev, { x: pair.b.x, y: 0, z: pair.b.z });
-    const cm = Math.round(((Math.hypot(a.x - tappedA.x, a.z - tappedA.z) + Math.hypot(b.x - tappedB.x, b.z - tappedB.z)) / 2) * 100);
-    driftCm.push(cm);
-    if (driftCm.length > DRIFT_KEEP) driftCm.shift();
-    driftNote = { text: { key: 'driftFixed', vars: { cm } }, until: Infinity };
+    if (!prev || !pair || !tapA || !tapB) return;
+    // Lost tracking or an AR-space reset since Re-align makes the old numbers meaningless
+    if (dropCount > prev.drops || (session?.resets ?? 0) > prev.resets) return;
+    // Mark A is the first tap, unless Flip says the taps were made the other way round
+    const tA = flipped ? tapB.point : tapA.point;
+    const tB = flipped ? tapA.point : tapB.point;
+    const a = sceneToAr(prev.al, { x: pair.a.x, y: 0, z: pair.a.z });
+    const b = sceneToAr(prev.al, { x: pair.b.x, y: 0, z: pair.b.z });
+    const cm = Math.round(((Math.hypot(a.x - tA.x, a.z - tA.z) + Math.hypot(b.x - tB.x, b.z - tB.z)) / 2) * 100);
+    driftNote = { text: { key: 'driftFixed', vars: { cm } }, until: Infinity, cm };
   }
 
   function recordTap(point: Vec3): TapRecord {
@@ -643,7 +647,7 @@ function bootstrap(): void {
     tapB = recordTap(point);
     flipped = false;
     tapScale = check.scale ?? 1;
-    measureDrift(tapA.point, point);
+    measureDrift();
     smoother.reset();
     applyAlignment();
     note = check.scale
@@ -656,10 +660,17 @@ function bootstrap(): void {
     const state = machine.state;
     if (id === 'yes' && state === 'confirm') {
       if (note) note = { text: note.text, until: lastFrameTime + NOTE_MS };
-      if (driftNote) driftNote = { text: driftNote.text, until: lastFrameTime + NOTE_MS };
+      if (driftNote) {
+        driftNote = { ...driftNote, until: lastFrameTime + NOTE_MS };
+        // Only a confirmed re-align counts toward the drift history
+        driftCm.push(driftNote.cm);
+        if (driftCm.length > DRIFT_KEEP) driftCm.shift();
+      }
+      prevAlignment = null;
       machine.send('confirm-yes');
     } else if (id === 'flip' && state === 'confirm') {
       flipped = !flipped;
+      measureDrift();
       smoother.reset();
       applyAlignment();
     } else if (id === 'use-anyway' && state === 'align-a' && missedTaps) {
@@ -678,6 +689,10 @@ function bootstrap(): void {
       missedTaps = null;
       alignError = null;
       flipped = false;
+      tapScale = 1;
+      note = null;
+      driftNote = null;
+      smoother.reset();
       applyAlignment();
       machine.send('use-anyway');
     } else if (id === 'voice') {
@@ -701,11 +716,17 @@ function bootstrap(): void {
         // Re-align: use the pair of crosses nearest where the walker stands now, and keep the
         // old alignment to measure how far it had drifted. (Room lost: stay on the same pair.)
         const lost = alignmentLost();
-        prevAlignment = lost ? null : { theta: alignment.theta, t: { ...alignment.t }, scale: alignment.scale ?? 1 };
+        prevAlignment = lost
+          ? null
+          : {
+              al: { theta: alignment.theta, t: { ...alignment.t }, scale: alignment.scale ?? 1 },
+              drops: dropCount,
+              resets: session?.resets ?? 0,
+            };
         if (!testMarks && scene.status === 'ok') {
           const at = !lost && lastCamera ? arToScene(alignment, lastCamera) : null;
           const next = nearestPair(findMarkPairs(scene.pois).pairs, at, pair);
-          if (next && next !== pair) preparePair(next);
+          if (next && next.n !== pair?.n) preparePair(next);
         }
       }
       resetAlignment();
@@ -813,6 +834,9 @@ function bootstrap(): void {
     floor.reset();
     resetAlignment();
     missedTaps = null;
+    prevAlignment = null;
+    note = null;
+    driftNote = null;
     view?.setRing(null, false);
     if (IN_SESSION.has(machine.state)) {
       closedNote = true;

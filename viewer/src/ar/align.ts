@@ -134,6 +134,8 @@ export const EASE_MS = 500;
 export const JUMP_M = 0.3;
 /** Two glitchy frames count as the same jump when they agree within this (m) */
 const JUMP_AGREE_M = 0.05;
+/** A jump still there after this long (ms) is taken as real even if the frames keep disagreeing */
+const JUMP_MAX_HOLD_MS = 300;
 
 function copyAlignment(from: Alignment, to: Alignment): void {
   to.theta = from.theta;
@@ -168,6 +170,8 @@ export class AlignmentSmoother {
   private readonly target: Alignment = { theta: 0, t: { x: 0, y: 0, z: 0 }, scale: 1 };
   private readonly pending: Alignment = { theta: 0, t: { x: 0, y: 0, z: 0 }, scale: 1 };
   private hasPending = false;
+  /** When the jump being held back was first seen (ms) */
+  private pendingSince = 0;
   private started = false;
   private lastTime = 0;
 
@@ -202,9 +206,14 @@ export class AlignmentSmoother {
     const jump = alignmentShiftM(this.target, raw, refs);
     if (jump > this.opts.jumpM) {
       // One odd frame is dropped; the same jump twice in a row is real (e.g. ARCore re-mapped)
-      if (this.hasPending && alignmentShiftM(this.pending, raw, refs) <= JUMP_AGREE_M) {
+      // (a jump that lasts JUMP_MAX_HOLD_MS is real too, so a noisy re-map is never held back for good)
+      if (
+        this.hasPending &&
+        (alignmentShiftM(this.pending, raw, refs) <= JUMP_AGREE_M || now - this.pendingSince >= JUMP_MAX_HOLD_MS)
+      ) {
         this.hasPending = false;
       } else {
+        if (!this.hasPending) this.pendingSince = now;
         copyAlignment(raw, this.pending);
         this.hasPending = true;
         accepted = false;
@@ -217,15 +226,32 @@ export class AlignmentSmoother {
       const dScale = Math.abs((raw.scale ?? 1) - (this.target.scale ?? 1));
       if (jump > this.opts.deadbandM || dTheta > this.opts.deadbandRad || dScale > 0.005) copyAlignment(raw, this.target);
     }
-    // Ease the shown alignment toward the target (about 95% there after easeMs)
+    // Ease the shown alignment toward the target (about 95% there after easeMs). The easing turns
+    // the room about the middle of the marks, not about the AR origin: easing theta and t separately
+    // would swing the marks (and every pin) sideways mid-ease when they are far from the origin.
     const k = this.opts.easeMs <= 0 ? 1 : 1 - Math.exp((-3 * dt) / this.opts.easeMs);
     const cur = this.current;
     const tg = this.target;
+    let mx = 0;
+    let mz = 0;
+    for (const r of refs) {
+      mx += r.x / refs.length;
+      mz += r.z / refs.length;
+    }
+    const mid = { x: mx, y: 0, z: mz };
+    const pc = sceneToAr(cur, mid);
+    const pt = sceneToAr(tg, mid);
     cur.theta = wrapAngle(cur.theta + wrapAngle(tg.theta - cur.theta) * k);
-    cur.t.x += (tg.t.x - cur.t.x) * k;
-    cur.t.y += (tg.t.y - cur.t.y) * k;
-    cur.t.z += (tg.t.z - cur.t.z) * k;
     cur.scale = (cur.scale ?? 1) + ((tg.scale ?? 1) - (cur.scale ?? 1)) * k;
+    const px = pc.x + (pt.x - pc.x) * k;
+    const pz = pc.z + (pt.z - pc.z) * k;
+    // t such that the middle of the marks lands on the eased point under the eased turn and scale
+    const c = Math.cos(cur.theta);
+    const sn = Math.sin(cur.theta);
+    const ks = cur.scale ?? 1;
+    cur.t.x = px - ks * (mx * c + mz * sn);
+    cur.t.z = pz - ks * (-mx * sn + mz * c);
+    cur.t.y += (tg.t.y - cur.t.y) * k;
     return cur;
   }
 }
