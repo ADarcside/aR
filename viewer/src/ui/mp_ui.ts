@@ -24,6 +24,8 @@ export interface RosterEntry {
   slot: number;
   speaking: boolean;
   me: boolean;
+  /** Laptop is following this player's camera (net/watch.ts) */
+  watched?: boolean;
 }
 
 export interface MpUIOptions {
@@ -39,6 +41,10 @@ export interface MpUIOptions {
   onToggleMic: () => void;
   onPoint: () => void;
   onGoTo: (id: string) => void;
+  /** Watch: follow a player's camera (click again to stop); View: switch third / first person while watching */
+  onWatch?: (id: string) => void;
+  onWatchView?: () => void;
+  watchViewLabel?: () => string;
   onLeave: () => void;
   /** Round 2 page: Close is offered in the lobby too and goes back to exploring alone */
   closable?: boolean;
@@ -532,6 +538,19 @@ export class MpUI {
         go.title = `Show the path to ${e.name}`;
         go.addEventListener('click', () => this._o.onGoTo(e.id));
         li.append(go);
+        if (this._o.onWatch) {
+          const watch = el('button', 'mp-btn small' + (e.watched ? ' primary' : ''), e.watched ? 'Stop watching' : 'Watch');
+          watch.type = 'button';
+          watch.title = e.watched ? 'Stop following their camera (Esc)' : `Follow ${e.name}'s camera`;
+          watch.addEventListener('click', () => this._o.onWatch?.(e.id));
+          li.append(watch);
+          if (e.watched && this._o.onWatchView) {
+            const view = el('button', 'mp-btn small', this._o.watchViewLabel?.() ?? 'View');
+            view.type = 'button';
+            view.addEventListener('click', () => this._o.onWatchView?.());
+            li.append(view);
+          }
+        }
       }
       this._roster.append(li);
     }

@@ -14,7 +14,8 @@
  * "lost the room" only after a full second (voice and turn text: the shared tour guide).
  *
  * Link switches: ?scene=<id>  ?to=<place>  ?marks=ax,az,bx,bz (test marks)  ?pois=<url> (test
- * tags, no hash check)  ?debug=1 (tracking line).
+ * tags, no hash check)  ?debug=1 (tracking line)  ?measure=1 (accuracy at the crosses)
+ * ?live=CODE (send the phone's pose to the laptop's 3D twin; ?relay= overrides the relay).
  */
 
 import { ArMachine, IN_SESSION, type ArState, type SupportResult } from './ar_state.js';
@@ -37,6 +38,9 @@ import { validatePoiSet } from '../nav/pois.js';
 import { resolvePoiRef } from '../nav/share.js';
 import { NavPlanner, type Point2 } from '../nav/astar.js';
 import type { NavGrid, POI } from '../contracts/types.js';
+import { liveSpec } from './live_spec.js';
+import type { LiveLink } from './live_link.js';
+import { MeasureLog, marksFromPairs, marksFromPois, measureText, type MeasureMark } from './measure.js';
 
 /** What the page knows about the room once the small scene files are in */
 type SceneInfo =
@@ -102,6 +106,11 @@ function bootstrap(): void {
   const fitScale = params.get('fitscale') === '1';
   /** ?qr=1: a printable sheet of QR codes for this room instead of the AR guide */
   const qrMode = params.get('qr') === '1';
+  /** ?measure=1 (or ?debug=1): the Measure button, error in cm at the tape crosses */
+  const measureOn = params.get('measure') === '1' || debug;
+  /** ?live=CODE: the phone's pose goes to the laptop's room (loaded on demand, off without the switch) */
+  const liveCfg = liveSpec(params, import.meta.env.VITE_MP_URL as string | undefined, import.meta.env.DEV);
+  let live: LiveLink | null = null;
 
   let lang: Lang = loadLang();
   let support: SupportResult = 'ok';
@@ -137,6 +146,12 @@ function bootstrap(): void {
    */
   let prevAlignment: { al: Alignment; drops: number; resets: number } | null = null;
   const driftCm: number[] = [];
+  // Measure mode (?measure=1)
+  const measureLog = new MeasureLog();
+  let measuring = false;
+  let measureNote: { text: string; until: number } | null = null;
+  /** Scene spot the distances are counted from: the first mark of the pair first confirmed */
+  let startMark: { x: number; z: number } | null = null;
   let note: { text: Phrase; until: number } | null = null;
   /** The walker's last phone position (AR space) */
   let lastCamera: Vec3 | null = null;
@@ -353,6 +368,10 @@ function bootstrap(): void {
       if (state === 'navigate' && scene.status === 'ok' && scene.places.length > 0)
         actions.push({ id: 'change-place', label: target ? t('changePlace') : t('pickPlace') });
     }
+    if (measureOn && (state === 'navigate' || state === 'arrived')) {
+      actions.push({ id: 'measure', label: measuring ? 'Stop measuring' : 'Measure' });
+      if (measureLog.rows.length > 0) actions.push({ id: 'measure-copy', label: `Copy ${measureLog.rows.length} results` });
+    }
     const picker = state === 'navigate' || state === 'arrived' ? pickerView() : undefined;
     // Speaker button while a route is followed (text stays when muted)
     const guiding = follower !== null && (state === 'navigate' || state === 'arrived' || state === 'tracking-lost');
@@ -425,6 +444,46 @@ function bootstrap(): void {
     view?.setGoalSpot(null);
     hud.setEdgeArrow(null);
     view?.setPinsVisible(true);
+  }
+
+  /** Every tagged cross (or the ?marks= test pair) as the measure mode's targets */
+  function measureMarks(): MeasureMark[] {
+    if (testMarks) return marksFromPairs([testMarks]);
+    return scene.status === 'ok' ? marksFromPois(scene.pois) : [];
+  }
+
+  /** Tap in measure mode: error of the steady floor point against the nearest cross */
+  function takeMeasure(now: number): void {
+    const point = sampler.steadyPoint(now, steady);
+    if (!point) {
+      measureNote = { text: lastFloor ? t('holdStill') : t('noFloorUnderRing'), until: now + TAP_MESSAGE_MS };
+      return;
+    }
+    const res = measureLog.measure(point, alignment, measureMarks(), startMark, rawAlign ? 'raw' : 'steady', now);
+    if (!res.ok) {
+      measureNote = { text: 'Aim the ring at a tape cross', until: now + TAP_MESSAGE_MS };
+      return;
+    }
+    measureNote = { text: measureText(res.row), until: now + 2 * NOTE_MS };
+    const sp = arToScene(alignment, point);
+    live?.ping(sp.x, sp.z, `${res.row.errorCm}cm ${res.row.mark}`);
+    try {
+      navigator.vibrate?.(60);
+    } catch {
+      // Vibration is optional
+    }
+    sampler.reset();
+  }
+
+  async function copyMeasures(): Promise<void> {
+    const csv = measureLog.csv();
+    try {
+      await navigator.clipboard.writeText(csv);
+      measureNote = { text: `Copied ${measureLog.rows.length} results`, until: lastFrameTime + TAP_MESSAGE_MS };
+    } catch {
+      measureNote = { text: 'Could not copy (clipboard blocked)', until: lastFrameTime + TAP_MESSAGE_MS };
+    }
+    lastDetailAt = -Infinity;
   }
 
   /** One guidance step: where the walker is in the scan, the route, arrows, pin, arrival. */
@@ -597,6 +656,11 @@ function bootstrap(): void {
 
   const onSelect = (): void => {
     const state = machine.state;
+    if (measuring && (state === 'navigate' || state === 'arrived')) {
+      takeMeasure(lastFrameTime);
+      lastDetailAt = -Infinity;
+      return;
+    }
     if (state !== 'align-a' && state !== 'align-b') return;
     if (!pair) return;
     const point = sampler.steadyPoint(lastFrameTime, steady);
@@ -666,6 +730,9 @@ function bootstrap(): void {
         driftCm.push(driftNote.cm);
         if (driftCm.length > DRIFT_KEEP) driftCm.shift();
       }
+      if (pair) startMark ??= { x: pair.a.x, z: pair.a.z };
+      // A confirmed re-align tells the laptop how far the old alignment had drifted
+      if (driftNote && pair) live?.ping((pair.a.x + pair.b.x) / 2, (pair.a.z + pair.b.z) / 2, `drift ${driftNote.cm}cm`);
       prevAlignment = null;
       machine.send('confirm-yes');
     } else if (id === 'flip' && state === 'confirm') {
@@ -695,6 +762,13 @@ function bootstrap(): void {
       smoother.reset();
       applyAlignment();
       machine.send('use-anyway');
+    } else if (id === 'measure' && (state === 'navigate' || state === 'arrived')) {
+      measuring = !measuring;
+      sampler.reset();
+      measureNote = null;
+      render();
+    } else if (id === 'measure-copy') {
+      void copyMeasures();
     } else if (id === 'voice') {
       voice.toggleVoice();
       render();
@@ -755,6 +829,9 @@ function bootstrap(): void {
     }
     if (state === 'confirm' || state === 'navigate')
       for (const n of [driftNote, note]) if (n && info.time < n.until) parts.push(tp(n.text));
+    if (measuring && measureNote && info.time < measureNote.until) parts.push(measureNote.text);
+    else if (measuring) parts.push('Measure: aim at a cross, hold still, tap');
+    if (live) parts.push(live.text);
     if (debug) {
       if (driftCm.length > 0) parts.push(`drift ${driftCm.join(', ')} cm`);
       const h = info.heightAboveFloorM;
@@ -803,10 +880,16 @@ function bootstrap(): void {
       // Gold once the ring has been still long enough for a tap to count
       view?.setRing(info.floorMatrix, sampler.steadyPoint(info.time, steady) !== null);
     } else if (IN_SESSION.has(state)) {
-      view?.setRing(null, false);
+      if (!measuring) view?.setRing(null, false);
       // Anchors follow ARCore's improving map, so the alignment is refreshed every frame
       applyAlignment();
       if (state === 'navigate' || state === 'arrived') guideFrame(info);
+      if (measuring && (state === 'navigate' || state === 'arrived')) {
+        sampler.push(info.time, info.floorPoint);
+        view?.setRing(info.floorMatrix, sampler.steadyPoint(info.time, steady) !== null);
+      }
+      // Live twin: only while aligned and tracking (alignmentLost is false), else the avatar freezes
+      if (live && (state === 'navigate' || state === 'arrived')) live.frame(alignmentLost() ? null : alignment, info.camera, info.cameraForward, info.time);
       const lost = alignmentLost();
       if (lost) {
         hud.setEdgeArrow(null);
@@ -827,6 +910,7 @@ function bootstrap(): void {
   const onEnd = (): void => {
     stopGuidance();
     pickerOpen = false;
+    measuring = false;
     lostSince = null;
     lastTracking = true;
     trackingDropped = false;
@@ -860,6 +944,7 @@ function bootstrap(): void {
       await pending;
       busy = false;
       floor.reset();
+      startLive();
       machine.send('session-started');
     } catch (err) {
       busy = false;
@@ -870,6 +955,17 @@ function bootstrap(): void {
       console.warn('[AR] Session failed to start:', err);
       render();
     }
+  }
+
+  /** ?live=: connects to the laptop's room on the first AR session; failures never touch AR */
+  function startLive(): void {
+    if (!liveCfg || live) return;
+    void import('./live_link.js')
+      .then(m => {
+        live = new m.LiveLink({ ...liveCfg, scene: sceneId });
+        live.start();
+      })
+      .catch(err => console.warn('[AR] Live link could not start:', err));
   }
 
   async function exitToViewer(): Promise<void> {

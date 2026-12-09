@@ -17,6 +17,7 @@ import { PeerManager } from '../avatars/peers.js';
 import { listCharacters, defaultLook } from '../avatars/catalog.js';
 import { MpUI, type RosterEntry } from '../ui/mp_ui.js';
 import { startDemoPeers } from './demo.js';
+import { WatchController, findAutoWatch } from './watch.js';
 
 export interface MpContext {
   scene: THREE.Scene;
@@ -125,6 +126,9 @@ export function startMultiplayer(
   let mySpeaking = false;
   const speaking = new Set<string>();
   const sender = new PoseSender();
+  // Watch: follow another player's camera. ?watch=1 follows the first player named "AR phone".
+  const watch = new WatchController();
+  const watchOn = params.get('watch') === '1';
   let voiceTimer = 0;
   // "Take me to a friend": a moving target that the Round 2 route follows
   let follow: { id: string; poi: POI; lastPlan: { x: number; z: number }; lastAt: number } | null = null;
@@ -164,6 +168,17 @@ export function startMultiplayer(
     onToggleMic: () => ui.setMic(voice.setMuted(!voice.muted)),
     onPoint: () => point(),
     onGoTo: id => goTo(id),
+    // Watch buttons only with ?watch=1, so the Round 2 room panel is unchanged for everyone else
+    ...(watchOn
+      ? {
+          onWatch: (id: string) => toggleWatch(id),
+          onWatchView: () => {
+            watch.toggleMode();
+            refreshRoster();
+          },
+          watchViewLabel: () => (watch.mode === 'third' ? 'View: behind' : 'View: first person'),
+        }
+      : {}),
     onLeave: () => leave(),
     closable: opts.embedded,
     onClose: () => backToSolo(),
@@ -307,6 +322,10 @@ export function startMultiplayer(
           peers.add(p, now);
           voice.call(p.id); // the newcomer starts each call
         }
+        if (watchOn && !watch.watching) {
+          const id = findAutoWatch(m.peers);
+          if (id) watch.start(id);
+        }
         sender.reset();
         ui.setStatus(`Online, room for ${cap}`);
         refreshRoster();
@@ -314,6 +333,10 @@ export function startMultiplayer(
       }
       case 'join':
         peers.add(m.peer, now);
+        if (watchOn && !watch.watching) {
+          const id = findAutoWatch([m.peer]);
+          if (id) watch.start(id);
+        }
         ui.toast(`${m.peer.name} joined`);
         refreshRoster();
         return;
@@ -324,6 +347,7 @@ export function startMultiplayer(
         peers.remove(m.id);
         speaking.delete(m.id);
         if (follow?.id === m.id) follow = null;
+        if (watch.peerLeft(m.id)) ui.toast('The player you were watching left');
         refreshRoster();
         return;
       }
@@ -351,7 +375,7 @@ export function startMultiplayer(
   function refreshRoster(): void {
     const list: RosterEntry[] = [];
     if (myId) list.push({ id: myId, name, slot: mySlot, speaking: mySpeaking, me: true });
-    for (const p of peers.peers.values()) list.push({ id: p.id, name: p.name, slot: p.slot, speaking: speaking.has(p.id), me: false });
+    for (const p of peers.peers.values()) list.push({ id: p.id, name: p.name, slot: p.slot, speaking: speaking.has(p.id), me: false, watched: watch.watching === p.id });
     ui.setRoster(list);
     if (myId && client?.online) ui.setStatus(`Online, ${list.length} of ${cap} here`);
   }
@@ -407,7 +431,22 @@ export function startMultiplayer(
     ctx.routeTo(poi);
   }
 
+  function toggleWatch(id: string): void {
+    if (watch.watching === id) watch.stop();
+    else watch.start(id);
+    refreshRoster();
+  }
+
+  if (watchOn)
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && watch.watching) {
+        watch.stop();
+        refreshRoster();
+      }
+    });
+
   function leave(): void {
+    watch.stop();
     client?.close();
     client = null;
     voice.stop();
@@ -449,6 +488,16 @@ export function startMultiplayer(
         if (out) client.send({ t: 's', p: out, e, f: body.f });
       }
       peers.update(dt, now);
+      // Watching: the camera is the watched player's, every frame (keys and mouse cannot move it)
+      const wid = watch.watching;
+      if (wid) {
+        const cam = watch.camera(peers.peers.get(wid)?.shown ?? null, dt, b);
+        if (cam) {
+          ctx.setPose(cam);
+          ctx.camera.position.set(cam.x, cam.y, cam.z);
+          ctx.camera.rotation.set(cam.pitch, cam.yaw, 0, 'YXZ');
+        }
+      }
       if (now - voiceTimer > 100) {
         voiceTimer = now;
         voice.tick(now);
