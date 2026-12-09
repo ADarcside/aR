@@ -145,6 +145,17 @@ describe('LiveLink', () => {
     expect(FakeWS.last!.sent.filter(m => m.t === 's')).toHaveLength(0);
   });
 
+  it('no room yet: says what to do, and asks for the largest room if it ever re-creates one', async () => {
+    const link = mk();
+    link.start();
+    await tick();
+    expect(FakeWS.last!.sent[0]).toMatchObject({ t: 'hello', cap: 6, create: false });
+    FakeWS.last!.serverSays({ t: 'error', code: 'not_found' });
+    expect(link.status).toBe('closed');
+    expect(link.text).toContain('create it on the laptop');
+    link.stop();
+  });
+
   it('a socket that cannot be made only shows offline', () => {
     const link = new LiveLink({
       code: 'K7QX2M',

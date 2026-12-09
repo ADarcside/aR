@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { THIRD_BACK_M, THIRD_UP_M, WatchController, findAutoWatch, watchCamera } from '../../viewer/src/net/watch.js';
+import { THIRD_BACK_M, THIRD_MAX_Y_M, THIRD_UP_M, WatchController, findAutoWatch, watchCamera } from '../../viewer/src/net/watch.js';
 import type { Pose5 } from '../../viewer/src/net/protocol.js';
 
 const P: Pose5 = [3, 1.5, 4, 0.7, -0.2];
@@ -17,10 +17,17 @@ describe('watchCamera', () => {
     // Behind = opposite the facing direction (forward is (-sin yaw, -cos yaw))
     expect(c.x).toBeCloseTo(3 + Math.sin(0.7) * THIRD_BACK_M, 6);
     expect(c.z).toBeCloseTo(4 + Math.cos(0.7) * THIRD_BACK_M, 6);
-    expect(c.y).toBeCloseTo(1.5 + THIRD_UP_M, 6);
+    expect(c.y).toBeCloseTo(Math.min(1.5 + THIRD_UP_M, THIRD_MAX_Y_M), 6);
     // Same heading as the player, tilted down at them
     expect(c.yaw).toBeCloseTo(0.7, 6);
     expect(c.pitch).toBeLessThan(0);
+  });
+  it('third person stays under a low ceiling (eye + 1.3 m would be above a 2.6 m room)', () => {
+    const c = watchCamera([0, 1.5, 0, 0, 0], 'third', 0);
+    expect(c.y).toBeCloseTo(THIRD_MAX_Y_M, 6);
+    expect(c.pitch).toBeLessThan(0);
+    // A phone held very high still gets a camera just above it
+    expect(watchCamera([0, 2.4, 0, 0, 0], 'third', 0).y).toBeCloseTo(2.6, 6);
   });
   it('third person stays inside the room and still faces the player', () => {
     const c = watchCamera([0, 1.5, 0, 0, 0], 'third', 0, { minX: -5, maxX: 5, minZ: -5, maxZ: 1 });

@@ -454,6 +454,11 @@ function bootstrap(): void {
 
   /** Tap in measure mode: error of the steady floor point against the nearest cross */
   function takeMeasure(now: number): void {
+    // A lost alignment would measure the drift of a stale frame, not the tracking
+    if (alignmentLost()) {
+      measureNote = { text: t('roomLost'), until: now + TAP_MESSAGE_MS };
+      return;
+    }
     const point = sampler.steadyPoint(now, steady);
     if (!point) {
       measureNote = { text: lastFloor ? t('holdStill') : t('noFloorUnderRing'), until: now + TAP_MESSAGE_MS };
@@ -657,8 +662,11 @@ function bootstrap(): void {
   const onSelect = (): void => {
     const state = machine.state;
     if (measuring && (state === 'navigate' || state === 'arrived')) {
+      const before = measureLog.rows.length;
       takeMeasure(lastFrameTime);
-      lastDetailAt = -Infinity;
+      // A new result changes the "Copy N results" button, so redraw the buttons too
+      if (measureLog.rows.length !== before) render();
+      else lastDetailAt = -Infinity;
       return;
     }
     if (state !== 'align-a' && state !== 'align-b') return;
@@ -959,7 +967,13 @@ function bootstrap(): void {
 
   /** ?live=: connects to the laptop's room on the first AR session; failures never touch AR */
   function startLive(): void {
-    if (!liveCfg || live) return;
+    if (!liveCfg) return;
+    // A closed link (no room yet, wrong scene, room full) is tried again on the next AR start
+    if (live?.status === 'closed') {
+      live.stop();
+      live = null;
+    }
+    if (live) return;
     void import('./live_link.js')
       .then(m => {
         live = new m.LiveLink({ ...liveCfg, scene: sceneId });

@@ -22,6 +22,12 @@ export const WATCH_AUTO_NAME = 'AR phone';
 /** Third-person camera: metres behind and above the watched player's eye */
 export const THIRD_BACK_M = 2.2;
 export const THIRD_UP_M = 1.3;
+/**
+ * Highest the third-person camera goes (m above the scan floor). Manifests carry no ceiling height and
+ * small rooms are about 2.6 m high (Room 3: 2.61 m), so eye + 1.3 m would put the camera in or above the
+ * ceiling and show the room from outside. Never lower than just above the player's eye.
+ */
+export const THIRD_MAX_Y_M = 2.3;
 /** How quickly the third-person view follows the player's turning (per second); smooths a jittery phone */
 const YAW_FOLLOW_PER_S = 4;
 
@@ -44,7 +50,7 @@ export function watchCamera(p: Pose5, mode: WatchMode, yaw: number, bounds?: Bou
     x = Math.min(bounds.maxX, Math.max(bounds.minX, x));
     z = Math.min(bounds.maxZ, Math.max(bounds.minZ, z));
   }
-  const y = p[1] + THIRD_UP_M;
+  const y = Math.min(p[1] + THIRD_UP_M, Math.max(p[1] + 0.2, THIRD_MAX_Y_M));
   // Look at the player's head from where the camera really ended up (after the clamp)
   const dx = p[0] - x;
   const dz = p[2] - z;

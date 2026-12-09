@@ -13,7 +13,7 @@
 import { arToScene, type Alignment, type Vec3 } from './align.js';
 import { MpClient, type ConnState } from '../net/client.js';
 import { PoseSender } from '../net/interp.js';
-import { cleanName, type AvatarLook, type Pose5 } from '../net/protocol.js';
+import { cleanName, MAX_ROOM_CAP, type AvatarLook, type Pose5 } from '../net/protocol.js';
 import type { LiveSpec } from './live_spec.js';
 
 /** Name the laptop looks for (?watch=1 follows the first player with this name) */
@@ -79,7 +79,8 @@ export class LiveLink {
 
   /** One short line for the overlay, e.g. "Live: K7QX2M · online" */
   get text(): string {
-    const tail = this._status === 'closed' && this._detail ? `closed (${this._detail})` : this._status;
+    const why = this._detail === 'not_found' ? 'no room: create it on the laptop, then restart AR' : this._detail;
+    const tail = this._status === 'closed' && why ? `closed (${why})` : this._status;
     return `Live: ${this._opts.code} · ${tail}`;
   }
 
@@ -91,7 +92,8 @@ export class LiveLink {
         relayUrl: this._opts.relayUrl,
         room: this._opts.code,
         scene: this._opts.scene,
-        cap: 2,
+        // Only used if the relay forgot the room and the phone re-creates it: never lock others out
+        cap: MAX_ROOM_CAP,
         name: AR_PHONE_NAME,
         look: AR_PHONE_LOOK,
         create: false,

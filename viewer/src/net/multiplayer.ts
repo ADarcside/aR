@@ -322,6 +322,8 @@ export function startMultiplayer(
           peers.add(p, now);
           voice.call(p.id); // the newcomer starts each call
         }
+        // After my own reconnect the watched player may be gone (or back under a new id)
+        if (watch.watching && !m.peers.some(p => p.id === watch.watching)) watch.stop();
         if (watchOn && !watch.watching) {
           const id = findAutoWatch(m.peers);
           if (id) watch.start(id);
