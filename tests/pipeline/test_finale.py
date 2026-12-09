@@ -40,7 +40,9 @@ def test_loop_detection_flags_only_with_vocab_file(tmp_path, capsys):
 def test_finale_config_loads_and_overlay(tmp_path):
     base = Path(finale.DEFAULT_CONFIG)
     cfg = yaml.safe_load(base.read_text())
-    assert cfg["colmap"]["matcher"] == "sequential" and cfg["colmap"]["loop_detection"] is True
+    assert cfg["colmap"]["matcher"] == "exhaustive" and cfg["colmap"]["use_gpu"] is True and cfg["colmap"]["mapper"] == "global"
+    cpu = yaml.safe_load((base.parent / "finale_cpu.yaml").read_text())
+    assert cpu["colmap"]["use_gpu"] is False and cpu["colmap"]["matcher"] == "sequential"
     assert cfg["autofix"]["enabled"] is True and cfg["floor"]["enabled"] is False and cfg["floor_paint"]["enabled"] is False
     out = finale.write_overlay(base, tmp_path / "o.yaml", {"train": {"iterations": 7000}, "autofix": {"enabled": False},
                                                           "normalize": {"pin_transform": "/x/transform.json"}})

@@ -19,7 +19,7 @@ scripts/publish_scene.sh runs/<run_name>/publish/full/<scene_id> --site ~/namma-
 
 | Step | Config / stage | Notes |
 |---|---|---|
-| Base | S01 validate, S02 frames, S03 poses | `pipeline/config/finale.yaml`: 800-1000 frames at 1600 px, sequential matcher (overlap 20) + loop detection + global mapper |
+| Base | S01 validate, S02 frames, S03 poses | `pipeline/config/finale.yaml`: 900-1000 frames at 1600 px, SiftGPU exhaustive matcher + global mapper (CPU-only fallback: `finale_cpu.yaml`, slower and its poses were not trusted on Room 3) |
 | Preview | S04 at 7,000 steps, S05-S08, fixer off | copied to `runs/<run_name>/publish/preview/<scene_id>/`; publish it and tag on it while the full scene trains |
 | Full | S04 at 20,000 steps (`--iterations`), S05, S06 **pinned** to the preview's transform (through the shared COLMAP poses, so tags land within cm), **S06x fixer**, S07, S08 | copied to `runs/<run_name>/publish/full/<scene_id>/`; a local `pois.json` from the preview is copied across |
 

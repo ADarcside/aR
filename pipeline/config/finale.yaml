@@ -1,11 +1,12 @@
 # Namma Space - FINALE profile (Round 3, unseen venue, live). Runs on any Linux CUDA box: the HP Omen
 # (RTX 5050, 8 GB VRAM, WSL2), a rented cloud GPU, or the lab PC. Built from omen.yaml with:
-#   - fast poses: sequential matcher + loop detection + global mapper (exhaustive took 4.2-4.7 h per room)
+#   - fast poses: SiftGPU exhaustive matching + global mapper (Room 3, 1,000 frames: poses 42 min; CPU needs 3.6 h for matching alone)
 #   - fewer frames (800-1000 at 1600 px) so COLMAP and training fit the clock and 8 GB
 #   - the automatic room fixer on (removal only, pipeline/autofix.py, stage S06x)
 #   - one training length here; scripts/finale.sh --preview trains a short 7k-step copy first (tag on it), then the full one
 # Use: scripts/finale.sh <video> <capture.json> <scene_id>      (or --config pipeline/config/finale.yaml)
 # Hash of this file is recorded in every run_report.json
+# CPU-only fallback (no SiftGPU): pipeline/config/finale_cpu.yaml. It is slower and its poses were NOT trusted on Room 3 (size check stopped them).
 # Numbers marked (TUNE) are starting values; the Room 3 benchmarks on the Omen set the final ones.
 
 validate:
@@ -17,18 +18,16 @@ frames:
   blur_factor: 0.6
   keep_min: 150
   keep_max: 1000
-  keep_target: [800, 1000]  # (TUNE) enough for a hall; fewer than room.yaml (1200-1400) to fit the clock, 11 GB RAM and 8 GB VRAM
+  keep_target: [900, 1000]  # (TUNE) enough for a hall; fewer than room.yaml (1200-1400) to fit the clock, 11 GB RAM and 8 GB VRAM
   max_width: 1600           # Omen: lab runs pass --max-width 1920; the command-line flag still wins if given
 
 colmap:
-  use_gpu: false          # CPU SIFT (VLFeat, BSD). GPU SIFT is SiftGPU, non-commercial licence: keep off
+  use_gpu: true           # GPU SIFT (SiftGPU, non-commercial licence). User OK 9 Dec: not deployed commercially, organisers to be told. CPU fallback: finale_cpu.yaml
   camera_model: SIMPLE_RADIAL
   mapper: global          # global (COLMAP 4.x global_mapper) or incremental
   timeout_s: 21600        # per COLMAP command (6 h); only a guard against a hung process
-  matcher: sequential      # frames are in video order: match each with its neighbours (exhaustive is O(n^2): 4+ h at 1,400 frames)
+  matcher: exhaustive      # Room 3 benchmark 9 Dec (A4000, SiftGPU): 1,000 frames matched in 16 min; CPU exhaustive took 3.6 h
   sequential_overlap: 20   # each frame is matched with the next 20
-  loop_detection: true     # also match frames that look alike far apart (walk returning to a wall). Needs the vocab tree file below
-  vocab_tree_path: ~/.cache/colmap/vocab_tree_faiss_flickr100K_words256K.bin   # COLMAP 4.x needs the FAISS tree; fetched once by scripts/finale.sh --setup (offline on site)
   min_registered_ratio: 0.95
   max_reproj_px: 1.0
   min_largest_component_ratio: 0.8
