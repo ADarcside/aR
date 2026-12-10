@@ -40,6 +40,7 @@ def build_colmap_commands(
     gpu_option_prefixes: tuple = ("FeatureExtraction", "FeatureMatching"),
     loop_detection: bool = False,
     loop_detection_period: Optional[int] = None,
+    vocab_tree_num_images: int = 50,
     vocab_tree_path: Optional[Union[str, Path]] = None,
 ) -> Dict[str, List[str]]:
     """
@@ -103,6 +104,26 @@ def build_colmap_commands(
         elif loop_detection and tree_ok:
             print(f"[s03_poses WARNING] colmap.loop_detection is on but vocab tree file not found "
                   f"({vocab_tree_path}); sequential matching without loop detection")
+    elif matcher == "vocab_tree":
+        # Retrieval matching: each frame is matched with its 50 most similar frames (found with the vocabulary tree)
+        # instead of every other frame. Room 3 (9-10 Dec): CPU SIFT, 1,000 frames, matching 46 min vs 3.6 h exhaustive,
+        # poses as good as SiftGPU exhaustive and the room size check passed. Needs the FAISS tree on COLMAP 4.x.
+        if not vocab_tree_path or not Path(vocab_tree_path).is_file():
+            raise FileNotFoundError(
+                f"colmap.matcher: vocab_tree needs the vocabulary tree file ({vocab_tree_path}); "
+                f"run scripts/finale.sh --setup once with internet")
+        match_cmd = [
+            "colmap",
+            "vocab_tree_matcher",
+            "--database_path",
+            db,
+            "--VocabTreeMatching.vocab_tree_path",
+            str(Path(vocab_tree_path).resolve()),
+            "--VocabTreeMatching.num_images",
+            str(int(vocab_tree_num_images)),
+            f"--{gpu_option_prefixes[1]}.use_gpu",
+            "1" if use_gpu else "0",
+        ]
     else:
         match_cmd = [
             "colmap",
@@ -455,6 +476,7 @@ def run_s03_poses(
     sequential_overlap = int(c_cfg.get("sequential_overlap", 10))
     loop_detection = bool(c_cfg.get("loop_detection", False))
     vocab_tree_path = c_cfg.get("vocab_tree_path")
+    vocab_tree_num_images = int(c_cfg.get("vocab_tree_num_images", 50))
     loop_period = int(c_cfg["loop_detection_period"]) if c_cfg.get("loop_detection_period") else None
     if vocab_tree_path:
         vocab_tree_path = Path(str(vocab_tree_path)).expanduser()
@@ -488,6 +510,7 @@ def run_s03_poses(
             sequential_overlap=sequential_overlap,
             loop_detection=loop_detection,
             loop_detection_period=loop_period,
+            vocab_tree_num_images=vocab_tree_num_images,
             vocab_tree_path=vocab_tree_path,
             use_global_mapper=use_global_mapper,
             use_gpu=use_gpu,

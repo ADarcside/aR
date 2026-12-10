@@ -237,3 +237,18 @@ def test_fetch_input_local_and_cached(tmp_path):
     (tmp_path / "video_dl").write_bytes(b"x")
     assert finale.fetch_input("https://drive.google.com/file/d/ID/view", tmp_path, "video") == tmp_path / "video_dl"
     assert finale.is_url("https://x") and not finale.is_url("runs/a")
+
+
+def test_vocab_tree_matcher_command(tmp_path):
+    vt = tmp_path / "vocab_tree_faiss_flickr100K_words256K.bin"
+    vt.write_bytes(b"x")
+    m = build_colmap_commands(tmp_path / "db", tmp_path, tmp_path / "o", matcher="vocab_tree",
+                              vocab_tree_path=vt, vocab_tree_num_images=50)["matcher"]
+    assert m[1] == "vocab_tree_matcher"
+    assert m[m.index("--VocabTreeMatching.num_images") + 1] == "50"
+    assert m[m.index("--VocabTreeMatching.vocab_tree_path") + 1] == str(vt.resolve())
+    with pytest.raises(FileNotFoundError):
+        build_colmap_commands(tmp_path / "db", tmp_path, tmp_path / "o", matcher="vocab_tree", vocab_tree_path=tmp_path / "no.bin")
+    import yaml
+    cfg = yaml.safe_load(Path(finale.DEFAULT_CONFIG).read_text())["colmap"]
+    assert cfg["matcher"] == "vocab_tree" and cfg["use_gpu"] is False
