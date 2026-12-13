@@ -77,6 +77,9 @@ export async function checkArSupport(): Promise<SupportResult> {
 export class ArSession {
   private session: XRSession | null = null;
   private hitSource: XRHitTestSource | null = null;
+  private viewerSpace: XRReferenceSpace | null = null;
+  /** True while the hit test is switched off on purpose (locked alignment: no floor ring needed) */
+  private hitPaused = false;
   private refSpace: XRReferenceSpace | null = null;
   private readonly info: ArFrameInfo = {
     time: 0,
@@ -152,6 +155,7 @@ export class ArSession {
       this.refSpace = renderer.xr.getReferenceSpace();
       this.refSpace?.addEventListener?.('reset', this.handleReset);
       const viewerSpace = await session.requestReferenceSpace('viewer');
+      this.viewerSpace = viewerSpace;
       this.hitSource = (await session.requestHitTestSource?.({ space: viewerSpace })) ?? null;
       if (!this.hitSource) throw new Error('This phone did not give a floor hit test');
     } catch (err) {
@@ -202,7 +206,45 @@ export class ArSession {
     });
   }
 
-  /** Forgets every anchor (Redo, Re-align, session end). */
+  /** Stops the floor hit test (saves CPU once the alignment is locked). Resume before the next tap. */
+  pauseHitTest(): void {
+    this.hitPaused = true;
+    try {
+      this.hitSource?.cancel();
+    } catch {
+      // Already gone
+    }
+    this.hitSource = null;
+  }
+
+  /** Starts the floor hit test again (Re-align, new pair). Does nothing when it is already running. */
+  resumeHitTest(): void {
+    this.hitPaused = false;
+    const s = this.session;
+    const request = s?.requestHitTestSource;
+    if (!s || this.hitSource || !this.viewerSpace || !request) return;
+    void Promise.resolve(request.call(s, { space: this.viewerSpace }))
+      .then(src => {
+        // Ended or paused again while waiting
+        if (!src || this.hitPaused || this.session !== s || this.hitSource) src?.cancel();
+        else this.hitSource = src;
+      })
+      .catch(() => undefined);
+  }
+
+  /** Forgets one anchor (its pair was re-tapped), leaving the others in place. */
+  releaseAnchor(a: TrackedAnchor): void {
+    const i = this.anchors.indexOf(a as AnchorSlot);
+    if (i < 0) return;
+    try {
+      this.anchors[i].anchor.delete();
+    } catch {
+      // Already gone with the session
+    }
+    this.anchors.splice(i, 1);
+  }
+
+  /** Forgets every anchor (session end, or when every pair is dropped). */
   clearAnchors(): void {
     for (const a of this.anchors) {
       try {
@@ -317,6 +359,8 @@ export class ArSession {
       // The source ends with the session anyway
     }
     this.hitSource = null;
+    this.viewerSpace = null;
+    this.hitPaused = false;
     this.refSpace = null;
     this.session = null;
     this.handlers.onEnd();

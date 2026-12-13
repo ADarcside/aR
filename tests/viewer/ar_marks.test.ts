@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { findMarkPairs, isFloorMark, marksFromParam, visiblePlaces } from '../../viewer/src/ar/marks.js';
+import { findMarkPairs, isFloorMark, marksFromParam, pairToSwitchTo, visiblePlaces, type MarkPair } from '../../viewer/src/ar/marks.js';
 import { searchPois } from '../../viewer/src/nav/search.js';
 import type { POI } from '../../viewer/src/contracts/types.js';
 import k720 from '../../sample/test-capture/pois.json';
@@ -61,5 +61,41 @@ describe('AR floor marks', () => {
     expect(marksFromParam('1,2,3')).toBeNull();
     expect(marksFromParam('a,b,c,d')).toBeNull();
     expect(marksFromParam(null)).toBeNull();
+  });
+});
+
+describe('switching between calibrated pairs (one alignment per pair)', () => {
+  const p1: MarkPair = { n: 1, labelA: '1A', labelB: '1B', a: { x: 0, z: 0 }, b: { x: 4, z: 0 }, distanceM: 4 };
+  const p2: MarkPair = { n: 2, labelA: '2A', labelB: '2B', a: { x: 10, z: 0 }, b: { x: 14, z: 0 }, distanceM: 4 };
+  const both = [
+    { pair: p1, usable: true },
+    { pair: p2, usable: true },
+  ];
+  const M = 1.5;
+
+  it('never switches with one pair', () => {
+    expect(pairToSwitchTo([{ pair: p1, usable: true }], 1, { x: 30, z: 0 }, M)).toBeNull();
+  });
+
+  it('does not flip back and forth around the midpoint between pairs', () => {
+    // Middles at x=2 and x=12; the midpoint is x=7
+    for (const x of [6.3, 6.9, 7, 7.1, 7.7]) {
+      expect(pairToSwitchTo(both, 1, { x, z: 0 }, M)).toBeNull();
+      // Walking back from pair 2 over the same ground stays on pair 2 too
+      expect(pairToSwitchTo(both, 2, { x, z: 0 }, M)).toBeNull();
+    }
+    expect(pairToSwitchTo(both, 1, { x: 7.8, z: 0 }, M)?.n).toBe(2);
+    expect(pairToSwitchTo(both, 2, { x: 6.2, z: 0 }, M)?.n).toBe(1);
+  });
+
+  it('only switches to a pair whose anchors are usable', () => {
+    const p2Lost = [both[0], { pair: p2, usable: false }];
+    expect(pairToSwitchTo(p2Lost, 1, { x: 12, z: 0 }, M)).toBeNull();
+  });
+
+  it('when the current pair is lost, moves to the nearest usable pair at once', () => {
+    const p1Lost = [{ pair: p1, usable: false }, both[1]];
+    expect(pairToSwitchTo(p1Lost, 1, { x: 3, z: 0 }, M, true)?.n).toBe(2);
+    expect(pairToSwitchTo([{ pair: p1, usable: false }], 1, { x: 3, z: 0 }, M, true)).toBeNull();
   });
 });

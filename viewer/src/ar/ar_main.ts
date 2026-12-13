@@ -24,7 +24,7 @@ import { ArSession, checkArSupport, type ArFrameInfo, type TrackedAnchor } from 
 import { FloorWatch } from './floor.js';
 import { FloorHeight, SETTLED_CM, SettleMeter, WarmUp, progressBar } from './warmup.js';
 import { arTarget, viewerUrlFromAr } from './links.js';
-import { findMarkPairs, marksFromParam, nearestPair, visiblePlaces, type MarkPair } from './marks.js';
+import { findMarkPairs, marksFromParam, nearestPair, pairToSwitchTo, visiblePlaces, type MarkPair } from './marks.js';
 import { AlignmentSmoother, TapSampler, arToScene, checkTaps, sceneToAr, solveAlignment, type Alignment, type Vec3 } from './align.js';
 import { RouteFollower, type GuideState } from '../nav/route_follower.js';
 import { VoiceGuide, type GuideInput } from '../nav/voice_guide.js';
@@ -62,6 +62,12 @@ const PIN_RADIUS_M = 12;
 const PIN_MAX = 12;
 /** The phone must be lost this long before the "lost the room" screen (ms); the pins hide at once */
 const LOST_SCREEN_MS = 1000;
+/** Switch to another calibrated pair only when it is this much nearer the walker (m) */
+const SWITCH_MARGIN_M = 1.5;
+/** The "Tap cross" prompt shows within this distance of an untapped pair's cross (m) */
+const PROMPT_RADIUS_M = 3;
+/** A pair tapped longer ago than this (ms) is offered for a re-tap; a skipped prompt stays quiet this long */
+const STALE_MS = 180000;
 /** Places listed in the picker */
 const PICKER_MAX = 8;
 /** Buzz on arrival (ms on, off, on) */
@@ -103,8 +109,8 @@ function bootstrap(): void {
   const fitScale = params.get('fitscale') === '1';
   /** ?nowarmup=1: skip the sweep-the-floor gate before the first tap */
   const warmupOn = params.get('nowarmup') !== '1';
-  /** ?anchor=free: pin taps with a free anchor at the tap point, not on the floor plane under the ring */
-  const anchorFree = params.get('anchor') === 'free';
+  /** ?anchor=ring: the old way, anchor on the floor plane under the ring (default: a free anchor at the tap point) */
+  const anchorRing = params.get('anchor') === 'ring';
   /** ?qr=1: a printable sheet of QR codes for this room instead of the AR guide */
   const qrMode = params.get('qr') === '1';
 
@@ -137,6 +143,25 @@ function bootstrap(): void {
   const alignment: Alignment = { theta: 0, t: { x: 0, y: 0, z: 0 }, scale: 1 };
   const rawSolved: Alignment = { theta: 0, t: { x: 0, y: 0, z: 0 }, scale: 1 };
   const smoother = new AlignmentSmoother();
+  /**
+   * Every confirmed pair keeps its own taps and anchors (one alignment per pair). The alignment in
+   * force is the one of the calibrated pair nearest the walker, so a pin is only a few metres from
+   * the marks that place it; the shown alignment eases when the nearest pair changes.
+   */
+  interface Calib {
+    pair: MarkPair;
+    a: TapRecord;
+    b: TapRecord;
+    flipped: boolean;
+    scale: number;
+    /** Frame time of the Yes (ms) */
+    at: number;
+  }
+  const calibs = new Map<number, Calib>();
+  /** Pairs whose "Tap cross" prompt was skipped, until this frame time (ms) */
+  const promptSkipUntil = new Map<number, number>();
+  /** The pair the prompt is showing for now */
+  let promptPair: MarkPair | null = null;
   /** Scale from the taps (only with ?fitscale=1 and a 3-10% gap), else 1 */
   let tapScale = 1;
   /**
@@ -280,14 +305,27 @@ function bootstrap(): void {
     view.setPins(pins);
   }
 
+  /** True when a tap record belongs to a confirmed pair (its anchors must stay) */
+  function inCalibs(rec: TapRecord | null): boolean {
+    if (!rec) return false;
+    for (const c of calibs.values()) if (c.a === rec || c.b === rec) return true;
+    return false;
+  }
+
+  /** Drops a tap's anchor unless a confirmed pair still uses it */
+  function releaseRec(rec: TapRecord | null): void {
+    if (rec?.anchor && !inCalibs(rec)) session?.releaseAnchor(rec.anchor);
+  }
+
   function resetAlignment(): void {
+    releaseRec(tapA);
+    releaseRec(tapB);
     tapA = null;
     tapB = null;
     flipped = false;
     tapScale = 1;
     smoother.reset();
     sampler.reset();
-    session?.clearAnchors();
     view?.clearTapDots();
     view?.setAlignment(null);
   }
@@ -359,6 +397,10 @@ function bootstrap(): void {
       message = target ? t('navGoing', { place: target.name }) : t('aligned');
       note = target ? t('navHint') : t('phase2Note');
       actions = [{ id: 'redo', label: t('realign') }];
+      if (state === 'navigate' && promptPair) {
+        actions.unshift({ id: 'calibrate-pair', label: t('calibrateNear', { mark: promptPair.labelA }) });
+        actions.push({ id: 'skip-calibrate', label: t('skip') });
+      }
       if (state === 'navigate' && scene.status === 'ok' && scene.places.length > 0)
         actions.push({ id: 'change-place', label: target ? t('changePlace') : t('pickPlace') });
     }
@@ -586,20 +628,23 @@ function bootstrap(): void {
 
   /**
    * Pins a tap to ARCore's map so the alignment follows its corrections instead of sliding.
-   * A live tap (`onRing`: the ring is still on the cross) gets an anchor on the floor plane under
-   * the ring, the usual and steadiest kind; the tap offset covers the small gap to the averaged
-   * point. Otherwise, or if that fails, a free anchor at the exact tap point.
+   * By default a free anchor at the exact averaged tap point (a detected floor plane slides on
+   * plain floors). With ?anchor=ring a live tap (`onRing`) gets an anchor on the floor plane under
+   * the ring instead, the tap offset covering the small gap; if that fails, a free anchor.
    */
   function attachAnchor(rec: TapRecord, onRing: boolean): void {
     const s = session;
     if (!s) return;
     void (async () => {
-      let anchor = onRing && !anchorFree ? await s.anchorAtRing() : null;
+      let anchor = onRing && anchorRing ? await s.anchorAtRing() : null;
       anchor ??= await s.anchorAt(rec.point);
       // Still the same tap (no Redo meanwhile)?
       if (anchor && (tapA === rec || tapB === rec || missedTaps?.a === rec || missedTaps?.b === rec)) {
         rec.anchor = anchor;
         lastDetailAt = -Infinity;
+      } else if (anchor) {
+        // The tap was dropped while its anchor was being made: nothing else would ever release it
+        s.releaseAnchor(anchor);
       }
     })();
   }
@@ -616,6 +661,15 @@ function bootstrap(): void {
     return p;
   }
 
+  /** Forgets the taps of a distance miss, with their anchors */
+  function dropMissedTaps(): void {
+    if (missedTaps) {
+      releaseRec(missedTaps.a);
+      releaseRec(missedTaps.b);
+    }
+    missedTaps = null;
+  }
+
   const onSelect = (): void => {
     const state = machine.state;
     if (state !== 'align-a' && state !== 'align-b') return;
@@ -629,11 +683,10 @@ function bootstrap(): void {
     tapMessage = null;
     if (state === 'align-a') {
       alignError = null;
-      missedTaps = null;
+      dropMissedTaps();
       // From this first tap on, a tracking drop or AR-space reset counts against the alignment
       resetsAtTaps = session?.resets ?? 0;
       trackingDropped = false;
-      session?.clearAnchors();
       view?.clearTapDots();
       tapB = null;
       tapA = recordTap(point);
@@ -659,7 +712,7 @@ function bootstrap(): void {
         sampler.reset();
         view?.setAlignment(null);
       } else {
-        missedTaps = null;
+        dropMissedTaps();
         resetAlignment();
       }
       machine.send('tap-b-bad');
@@ -677,6 +730,104 @@ function bootstrap(): void {
     machine.send('tap-b-ok');
   };
 
+  /** Keeps the confirmed taps as this pair's calibration (replacing its older one) */
+  function keepCalibration(): void {
+    if (!pair || !tapA || !tapB) return;
+    const old = calibs.get(pair.n);
+    calibs.set(pair.n, { pair, a: tapA, b: tapB, flipped, scale: tapScale, at: lastFrameTime });
+    if (old) {
+      if (old.a !== tapA) releaseRec(old.a);
+      if (old.b !== tapB) releaseRec(old.b);
+    }
+    promptPair = null;
+  }
+
+  /**
+   * Switches the alignment to the calibrated pair nearest the walker (needs both its anchors
+   * placed and tracked). The shown alignment eases over; the pins are rebuilt around the new pair.
+   * Only while navigating on a confirmed pair (never over fresh taps on the confirm screen). When
+   * the pair in force has lost an anchor, another usable pair takes over at once (the pins were
+   * hidden, so there is nothing to ease).
+   */
+  function pickNearestCalibration(state: ArState): void {
+    if (state !== 'navigate' && state !== 'arrived' && state !== 'tracking-lost') return;
+    if (calibs.size < 2 || !pair || !lastCamera || !lastTracking) return;
+    const cur = calibs.get(pair.n);
+    if (!cur || cur.a !== tapA || cur.b !== tapB) return;
+    const lost = alignmentLost();
+    // While lost, `alignment` still holds the last one shown: good enough to tell which pair is near
+    const here = arToScene(alignment, lastCamera);
+    const choices = [...calibs.values()].map(c => ({ pair: c.pair, usable: Boolean(c.a.anchor?.valid && c.b.anchor?.valid) }));
+    const next = pairToSwitchTo(choices, pair.n, here, SWITCH_MARGIN_M, lost);
+    const best = next ? calibs.get(next.n) : undefined;
+    if (!best) return;
+    pair = best.pair;
+    tapA = best.a;
+    tapB = best.b;
+    flipped = best.flipped;
+    tapScale = best.scale;
+    preparePair(best.pair);
+    currentPoint(tapA, pa);
+    currentPoint(tapB, pb);
+    if (flipped) solveAlignment(pair.a, pair.b, pb, pa, rawSolved, tapScale);
+    else solveAlignment(pair.a, pair.b, pa, pb, rawSolved, tapScale);
+    smoother.retarget(rawSolved);
+  }
+
+  /** The tagged mark pairs, parsed once per tag set (the prompt checks them every frame) */
+  let pairsCache: { pois: POI[]; pairs: MarkPair[] } | null = null;
+  function scenePairs(): MarkPair[] {
+    if (scene.status !== 'ok') return [];
+    if (pairsCache?.pois !== scene.pois) pairsCache = { pois: scene.pois, pairs: findMarkPairs(scene.pois).pairs };
+    return pairsCache.pairs;
+  }
+
+  /** The pair whose cross the walker is near and has not tapped (or tapped long ago): prompt to tap it */
+  function updatePrompt(now: number): void {
+    let next: MarkPair | null = null;
+    if (machine.state === 'navigate' && scene.status === 'ok' && !testMarks && lastCamera && !alignmentLost() && !pickerOpen) {
+      const here = arToScene(alignment, lastCamera);
+      let bestD = Infinity;
+      for (const p of scenePairs()) {
+        if ((promptSkipUntil.get(p.n) ?? -Infinity) > now) continue;
+        const c = calibs.get(p.n);
+        if (c && now - c.at < STALE_MS) continue;
+        const d = Math.min(Math.hypot(p.a.x - here.x, p.a.z - here.z), Math.hypot(p.b.x - here.x, p.b.z - here.z));
+        if (d <= PROMPT_RADIUS_M && d < bestD) {
+          bestD = d;
+          next = p;
+        }
+      }
+    }
+    if ((next?.n ?? null) !== (promptPair?.n ?? null)) {
+      promptPair = next;
+      render();
+    }
+  }
+
+  /** Starts a Re-align on the pair nearest the walker, or on `forced` (the "Tap cross" prompt) */
+  function startRealign(state: ArState, forced?: MarkPair): void {
+    const lost = alignmentLost();
+    prevAlignment = lost
+      ? null
+      : {
+          al: { theta: alignment.theta, t: { ...alignment.t }, scale: alignment.scale ?? 1 },
+          drops: dropCount,
+          resets: session?.resets ?? 0,
+        };
+    if (!testMarks && scene.status === 'ok') {
+      const at = !lost && lastCamera ? arToScene(alignment, lastCamera) : null;
+      const next = forced ?? nearestPair(findMarkPairs(scene.pois).pairs, at, pair);
+      if (next && next.n !== pair?.n) preparePair(next);
+    }
+    promptPair = null;
+    resetAlignment();
+    // The floor height is learned again at the cross: the map may have moved it since, or this is another pair
+    floorY.reset();
+    session?.resumeHitTest();
+    machine.send(state === 'confirm' ? 'redo' : 'realign');
+  }
+
   function onAction(id: string): void {
     const state = machine.state;
     if (id === 'yes' && state === 'confirm') {
@@ -688,6 +839,9 @@ function bootstrap(): void {
         if (driftCm.length > DRIFT_KEEP) driftCm.shift();
       }
       prevAlignment = null;
+      keepCalibration();
+      // Locked: the floor ring is not needed until the next tap, so stop the hit test (Re-align restarts it)
+      session?.pauseHitTest();
       machine.send('confirm-yes');
     } else if (id === 'flip' && state === 'confirm') {
       flipped = !flipped;
@@ -697,9 +851,8 @@ function bootstrap(): void {
     } else if (id === 'use-anyway' && state === 'align-a' && missedTaps) {
       // Taps from before a tracking drop or a reset of the AR space no longer fit the room
       if (trackingDropped || (session?.resets ?? 0) > resetsAtTaps) {
-        missedTaps = null;
+        dropMissedTaps();
         alignError = { key: 'roomLost' };
-        session?.clearAnchors();
         view?.clearTapDots();
         render();
         return;
@@ -730,30 +883,26 @@ function bootstrap(): void {
       pickPlace(id.slice(5));
     } else if (id === 'redo' && (state === 'confirm' || state === 'navigate' || state === 'tracking-lost')) {
       alignError = null;
-      missedTaps = null;
+      dropMissedTaps();
       note = null;
       driftNote = null;
-      if (state !== 'confirm') {
-        // Re-align: use the pair of crosses nearest where the walker stands now, and keep the
-        // old alignment to measure how far it had drifted. (Room lost: stay on the same pair.)
-        const lost = alignmentLost();
-        prevAlignment = lost
-          ? null
-          : {
-              al: { theta: alignment.theta, t: { ...alignment.t }, scale: alignment.scale ?? 1 },
-              drops: dropCount,
-              resets: session?.resets ?? 0,
-            };
-        if (!testMarks && scene.status === 'ok') {
-          const at = !lost && lastCamera ? arToScene(alignment, lastCamera) : null;
-          const next = nearestPair(findMarkPairs(scene.pois).pairs, at, pair);
-          if (next && next.n !== pair?.n) preparePair(next);
-        }
-      }
-      resetAlignment();
-      // The floor height is learned again at the cross: the map may have moved it since, or this is another pair
-      floorY.reset();
-      machine.send(state === 'confirm' ? 'redo' : 'realign');
+      // Redo on the confirm screen keeps the old alignment kept at Re-align; Re-align stores it
+      if (state === 'confirm') {
+        resetAlignment();
+        floorY.reset();
+        session?.resumeHitTest();
+        machine.send('redo');
+      } else startRealign(state);
+    } else if (id === 'calibrate-pair' && state === 'navigate' && promptPair) {
+      alignError = null;
+      dropMissedTaps();
+      note = null;
+      driftNote = null;
+      startRealign(state, promptPair);
+    } else if (id === 'skip-calibrate' && promptPair) {
+      promptSkipUntil.set(promptPair.n, lastFrameTime + STALE_MS);
+      promptPair = null;
+      render();
     }
   }
 
@@ -795,7 +944,7 @@ function bootstrap(): void {
       if (driftCm.length > 0) parts.push(`drift ${driftCm.join(', ')} cm`);
       const h = info.heightAboveFloorM;
       const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
-      const flags = `${anchorFree ? ' · anchor free' : ''}${warmupOn ? '' : ' · no warm-up'}`;
+      const flags = `${anchorRing ? ' · anchor ring' : ''}${warmupOn ? '' : ' · no warm-up'}`;
       parts.push(`track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}${h !== null ? ` · h ${h.toFixed(2)} m` : ''}${flags}`);
       // Each mark's anchor: none (not made), wait (made, not placed yet), lost, or how far ARCore
       // has moved it since the tap (cm), which is the drift the anchor corrects
@@ -846,8 +995,10 @@ function bootstrap(): void {
     } else if (IN_SESSION.has(state)) {
       view?.setRing(null, false);
       // Anchors follow ARCore's improving map, so the alignment is refreshed every frame
+      pickNearestCalibration(state);
       applyAlignment();
       if (state === 'navigate' || state === 'arrived') guideFrame(info);
+      if (state === 'navigate') updatePrompt(info.time);
       const lost = alignmentLost();
       if (lost) {
         hud.setEdgeArrow(null);
@@ -876,6 +1027,9 @@ function bootstrap(): void {
     warm.reset();
     floorY.reset();
     settle.reset();
+    calibs.clear();
+    promptSkipUntil.clear();
+    promptPair = null;
     resetAlignment();
     missedTaps = null;
     prevAlignment = null;
