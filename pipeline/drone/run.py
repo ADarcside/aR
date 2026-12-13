@@ -19,6 +19,7 @@ import numpy as np
 
 from pipeline.drone import cells as dc
 from pipeline.drone import depth as dd
+from pipeline.drone import roomgrid as rg
 from pipeline.drone import stretch as ds
 
 
@@ -35,7 +36,9 @@ def zbuffer_points(cam: Dict[str, Any], intr: Dict[str, float], pts: np.ndarray,
 
 def run_drone(scene, cams: Dict[str, Any], depth_fn: Callable[[str], Optional[np.ndarray]], box_lo: Sequence[float],
               box_hi: Sequence[float], cfg: Optional[Dict[str, Any]] = None, up: Sequence[float] = (0, 1, 0),
-              max_cams: int = 150, size: Optional[Sequence[int]] = None, log=print) -> Dict[str, Any]:
+              max_cams: int = 150, size: Optional[Sequence[int]] = None, log=print,
+              grid_box: Optional[Sequence[Sequence[float]]] = None, open_sides: Sequence[str] = (),
+              length_axis: int = 0) -> Dict[str, Any]:
     """
     scene: pipeline.floaters.Scene; cams: autofix.load_cameras output; depth_fn(name) -> metric depth HxW in the
     resolution given by `size` (w, h) or None to skip that photo. Returns report dict with cells, junk mask.
@@ -61,12 +64,19 @@ def run_drone(scene, cams: Dict[str, Any], depth_fn: Callable[[str], Optional[np
         used += 1
     log(f"[drone] carved with {used} of {len(names)} photos")
     planes = dc.fit_planes(scene.w, scene.op, up)
-    dc.label(cells, planes, c)
+    box = None
+    if grid_box is not None:
+        # the taped room's walls, floor and ceiling (trusted sides only) replace the fitted planes
+        planes = rg.planes_from_grid(grid_box[0], grid_box[1], open_sides, length_axis) or planes
+        box = rg.box_bounds(grid_box[0], grid_box[1], open_sides, length_axis)
+    dc.label(cells, planes, c, box=box)
     junk = dc.junk_splats(cells, scene.w, scene.op, c["min_opacity"])
+    outside = dc.outside_suspects(scene.w, scene.op, box, 0.3, c["min_opacity"]) if box is not None else np.zeros(len(junk), bool)
     st = ds.stretch_score(scene.w, scene.op, planes, None, scene.sc * 2, None)
     rep = {"photos_used": used, "planes": planes, "cells": dc.summary(cells), "junk_gaussians": int(junk.sum()),
+           "outside_suspects": int(outside.sum()), "grid_used": box is not None,
            "stretch": st, "removal": "none here: candidates go through the auto fixer's photo test"}
-    return {"report": rep, "cells": cells, "junk": junk}
+    return {"report": rep, "cells": cells, "junk": junk, "outside": outside}
 
 
 def save(out: Path, res: Dict[str, Any]) -> None:
@@ -74,7 +84,7 @@ def save(out: Path, res: Dict[str, Any]) -> None:
     cl = res["cells"]
     np.savez_compressed(out / "cells.npz", labels=cl.labels, free=cl.free, surf=cl.surf, seen=cl.seen, mass=cl.mass,
                         lo=cl.lo, cell=cl.cell)
-    np.save(out / "junk_candidates.npy", np.flatnonzero(res["junk"]))
+    np.save(out / "junk_candidates.npy", np.flatnonzero(res["junk"] | res["outside"]))
     (out / "report.json").write_text(json.dumps(res["report"], indent=1))
 
 
@@ -91,6 +101,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:  # pragma: no cover (need
     ap.add_argument("--frames", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--points", type=Path, help="world-frame sparse points .npy for the depth fit (default: opaque Gaussian centres)")
+    ap.add_argument("--capture", type=Path, help="capture.json: taped room box (and open_sides) guide the drone")
     ap.add_argument("--max-cams", type=int, default=150)
     ap.add_argument("--long-side", type=int, default=640)
     a = ap.parse_args(argv)
@@ -113,7 +124,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:  # pragma: no cover (need
         return dd.metric_depth(model(rgb), uv, z)
 
     box = (scene.w.min(0), scene.w.max(0))
-    res = run_drone(scene, cams, depth_fn, box[0], box[1], max_cams=a.max_cams)
+    gbox, osides, laxis = None, (), 0
+    m = tr.get("metrics", {})
+    if a.capture and m.get("room_box_min") and m.get("room_box_max"):
+        osides = tuple(json.loads(a.capture.read_text()).get("open_sides", []))
+        gbox = (m["room_box_min"], m["room_box_max"])
+        laxis = 0 if m.get("length_axis", "x") == "x" else 2
+    res = run_drone(scene, cams, depth_fn, box[0], box[1], max_cams=a.max_cams, grid_box=gbox, open_sides=osides,
+                    length_axis=laxis)
     save(a.out, res)
     print(json.dumps({k2: v for k2, v in res["report"].items() if k2 != "planes"}, indent=1))
     return 0

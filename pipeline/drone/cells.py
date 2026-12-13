@@ -18,8 +18,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-EMPTY, SURFACE, WALL, OBJECT, JUNK, SMEAR, UNSURE = range(7)
-LABELS = ["empty", "surface", "wall", "object", "junk", "smear", "unsure"]  # WALL also covers floor and ceiling
+EMPTY, SURFACE, WALL, OBJECT, JUNK, SMEAR, UNSURE, OUTSIDE = range(8)
+LABELS = ["empty", "surface", "wall", "object", "junk", "smear", "unsure", "outside"]  # WALL also covers floor and ceiling
 
 DEFAULTS: Dict[str, Any] = {
     "cell_m": 0.10,
@@ -161,7 +161,8 @@ def fit_planes(xyz: np.ndarray, opacity: np.ndarray, up: Sequence[float] = (0, 1
     return planes
 
 
-def label(cells: Cells, planes: Sequence[Dict[str, Any]] = (), cfg: Optional[Dict[str, Any]] = None) -> np.ndarray:
+def label(cells: Cells, planes: Sequence[Dict[str, Any]] = (), cfg: Optional[Dict[str, Any]] = None,
+          box: Optional[Tuple[Sequence[float], Sequence[float]]] = None) -> np.ndarray:
     c = merged(cfg)
     occ = cells.mass >= c["occupied_mass"]
     votes = cells.free + cells.surf
@@ -184,6 +185,11 @@ def label(cells: Cells, planes: Sequence[Dict[str, Any]] = (), cfg: Optional[Dic
     lab[smear] = SMEAR
     lab[junk] = JUNK
     lab[occ & ~seen_enough] = UNSURE
+    if box is not None:     # taped room box from the virtual grid; +-inf on open sides = not trusted, never 'outside'
+        cen = cells.centres()
+        lo, hi = np.asarray(box[0], float), np.asarray(box[1], float)
+        out = np.any((cen < lo - c["plane_tol_m"]) | (cen > hi + c["plane_tol_m"]), axis=1).reshape(cells.shape)
+        lab[out & ~(lab == JUNK)] = OUTSIDE
     cells.labels = lab
     return lab
 
@@ -200,3 +206,12 @@ def junk_splats(cells: Cells, xyz: np.ndarray, opacity: np.ndarray, min_opacity:
 def summary(cells: Cells) -> Dict[str, Any]:
     n = np.bincount(cells.labels.ravel(), minlength=len(LABELS))
     return {"cells": int(cells.labels.size), "cell_m": cells.cell, "counts": {LABELS[i]: int(n[i]) for i in range(len(LABELS))}}
+
+
+def outside_suspects(xyz: np.ndarray, opacity: np.ndarray, box: Tuple[Sequence[float], Sequence[float]],
+                     pad_m: float = 0.3, min_opacity: float = 0.05) -> np.ndarray:
+    """Gaussians centred more than pad_m past a TRUSTED side of the grid box. A suspect only: walls are partly
+    drawn by splats centred just outside them, so position alone never removes anything (photo test decides)."""
+    lo, hi = np.asarray(box[0], float), np.asarray(box[1], float)
+    out = np.any((xyz < lo - pad_m) | (xyz > hi + pad_m), axis=1)
+    return out & (opacity >= min_opacity)

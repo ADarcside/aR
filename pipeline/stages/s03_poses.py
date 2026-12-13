@@ -454,6 +454,7 @@ def run_s03_poses(
     config_path: Optional[Union[str, Path]] = None,
     image_dir: Optional[Union[str, Path]] = None,
     log_dir: Optional[Union[str, Path]] = None,
+    capture_path: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
     """
     Runs or parses sparse COLMAP model, keeps the largest component, evaluates Gate G3,
@@ -517,6 +518,20 @@ def run_s03_poses(
             gpu_option_prefixes=colmap_gpu_option_prefixes(),
         )
         ok = execute_colmap(cmds, log_dir=logs, timeout_s=colmap_timeout_s)
+
+        def _rerun_exhaustive() -> Path:
+            # drone ladder B1: fresh database, same frames, the slow but stronger matcher
+            for child in s_dir.iterdir():
+                shutil.rmtree(child, ignore_errors=True) if child.is_dir() else child.unlink()
+            db_path.unlink(missing_ok=True)
+            cmds2 = build_colmap_commands(
+                database_path=db_path, image_path=image_dir, output_path=s_dir, camera_model=camera_model,
+                matcher="exhaustive", use_global_mapper=use_global_mapper, use_gpu=use_gpu,
+                gpu_option_prefixes=colmap_gpu_option_prefixes(),
+            )
+            if not execute_colmap(cmds2, log_dir=logs, timeout_s=colmap_timeout_s):
+                raise RuntimeError("exhaustive retry failed")
+            return discover_and_parse_components(s_dir)[0]["dir"]
         if not ok:
             fail_gate(
                 gate="G3",
@@ -542,6 +557,15 @@ def run_s03_poses(
     # Keep largest component
     largest = components[0]
     num_components = len(components)
+
+    # Virtual room grid + straighten ladder (branch `drone`, off by default: grid.enabled)
+    grid_cfg = config.get("grid", {})
+    grid_report = None
+    if grid_cfg.get("enabled") and capture_path and largest.get("dir"):
+        grid_report = _run_grid_ladder(largest["dir"], capture_path, grid_cfg, locals().get("_rerun_exhaustive"), report_path, start_time)
+        components = discover_and_parse_components(s_dir)
+        largest = components[0]
+        num_components = len(components)
 
     metrics = compute_colmap_metrics(
         total_input_images=total_input_images,
@@ -615,6 +639,7 @@ def run_s03_poses(
             "num_components": num_components,
         },
         "kept_model_dir": largest["dir"],
+        "room_grid": grid_report,
         "human_check_instructions": [
             "[HUMAN] Open sparse reconstruction model in COLMAP GUI or MeshLab.",
             "[HUMAN] Verify visually that the room boundaries, floor, and walls are aligned without ghost structures.",
@@ -649,6 +674,38 @@ def run_s03_poses(
         f"({metrics['largest_component_ratio']:.1%}) frames, discarded={metrics['discarded_frames']}, reproj={metrics['mean_reproj_px']}px"
     )
     return poses_data
+
+
+def _run_grid_ladder(model_dir, capture_path, grid_cfg, rerun, report_path, start_time):
+    """Plan v2 A2 + B1/B2: stretch check against the taped room, retry, rescale, gate (grid.gate: fail|warn)."""
+    from pipeline.drone import straighten
+
+    capture = json.loads(Path(capture_path).read_text(encoding="utf-8"))
+    dims = capture.get("room_dims_m")
+    if not dims:
+        print("[s03_poses] grid: capture.json has no room_dims_m; grid check skipped")
+        return {"final": "skipped", "why": "no room_dims_m"}
+    cfg = dict(grid_cfg)
+    cfg.setdefault("open_sides", capture.get("open_sides", []))
+    try:
+        rep = straighten.run_ladder(Path(model_dir), dims, cfg, rerun=rerun)
+    except ValueError as e:
+        print(f"[s03_poses WARNING] grid could not be built: {e}")
+        return {"final": "unknown", "why": str(e)}
+    out = {k: v for k, v in rep.items() if k != "grid"}
+    out["grid_file"] = None
+    grid_path = Path(report_path).parent / "room_grid.json"
+    grid_path.write_text(json.dumps(rep["grid"], indent=1))
+    out["grid_file"] = str(grid_path)
+    if rep["final"] == "fail":
+        msg = (f"model still disagrees with the taped room after the ladder: {rep['check'].get('error_pct')} "
+               f"(worst direction: {rep['check'].get('worst_direction')}); film more passes along that direction")
+        if str(grid_cfg.get("gate", "fail")).lower() == "warn":
+            print(f"[s03_poses WARNING] {msg}; grid.gate is 'warn', continuing")
+        else:
+            fail_gate(gate="G3", stage="s03_poses", measured=rep["check"], threshold=f"direction scales within {rep['check'].get('limit_pct')}%",
+                      message=msg, report_path=report_path, duration_s=time.time() - start_time)
+    return out
 
 
 def main() -> int:

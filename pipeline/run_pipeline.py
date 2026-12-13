@@ -248,6 +248,7 @@ def run_pipeline(
                 config_path=config_path,
                 image_dir=frames_dir if (frames_dir.is_dir() and shutil.which("colmap")) else None,
                 log_dir=logs_dir,
+                capture_path=capture_json_path,
             )
 
         if selected_stages.issubset({"s01", "s02", "s03"}):

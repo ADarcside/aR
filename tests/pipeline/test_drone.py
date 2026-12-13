@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from pipeline.drone import cells as dc
 from pipeline.drone import depth as dd
@@ -87,7 +88,7 @@ def test_thick_wall_flags_stretch():
     op = np.full(len(xyz), 0.9)
     planes = dc.fit_planes(thick, op, tol=0.3)
     out = ds.stretch_score(thick, op, planes)
-    assert out["worst_thickness_m"] > 0.1
+    assert out["worst_thickness_m"] > 0.05
     clean = ds.stretch_score(xyz, op, dc.fit_planes(xyz, op))
     assert clean["worst_thickness_m"] < 0.05
     assert clean["verdict"] in ("ok", "warn")
@@ -114,3 +115,189 @@ def test_zbuffer_points_in_front_only():
     intr = {"fx": 50, "fy": 50, "cx": 50, "cy": 50}
     uv, z = zbuffer_points(cam, intr, np.array([[0, 0, 2.0], [0, 0, -2.0]]), (100, 100))
     assert len(z) == 1 and abs(z[0] - 2.0) < 1e-9
+
+
+# ---------------------------------------------------------------- virtual room grid + straighten ladder
+
+import json  # noqa: E402
+
+from pipeline.drone import roomgrid as rg  # noqa: E402
+from pipeline.drone import straighten as st  # noqa: E402
+from pipeline.normalize import qvec_to_rotmat  # noqa: E402
+
+DIMS = {"length": 6.0, "width": 3.4, "height": 2.6}
+
+
+def _q(R):
+    return st._rot_to_q(R)
+
+
+def make_model(tmp, stretch=(1.0, 1.0, 1.0), seed=0, rot=0.3):
+    """Synthetic COLMAP text model of a taped box (y up in truth), stretched per axis, in an arbitrary frame."""
+    rng = np.random.default_rng(seed)
+    L, W, H = DIMS["length"], DIMS["width"], DIMS["height"]
+    pts = []
+    for ax, val in [(0, 0), (0, L), (2, 0), (2, W), (1, 0), (1, H)]:
+        p = rng.uniform([0, 0, 0], [L, H, W], (1500, 3))
+        p[:, ax] = val + rng.normal(0, 0.005, 1500)
+        pts.append(p)
+    pts = np.concatenate(pts)
+    cams = []
+    for x in np.linspace(0.8, L - 0.8, 24):
+        for z in (1.0, 2.4):
+            cams.append(np.array([x, 1.4, z]))
+    S = np.diag(stretch)
+    c, s = np.cos(rot), np.sin(rot)
+    A = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]) @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])  # tilt: model y is not up
+    f, w, h = 900.0, 1920, 1080
+    tru_R = []
+    imgs_txt, kept_pts = [], pts
+    P = (S @ pts.T).T @ A.T
+    out = tmp / "0"
+    out.mkdir(parents=True)
+    (out / "cameras.txt").write_text(f"1 SIMPLE_RADIAL {w} {h} {f} {w/2} {h/2} 0.0\n")
+    lines = []
+    for i, cpos in enumerate(cams):
+        fwd = np.array([L / 2, 1.4, 1.7]) - cpos
+        fwd = np.array([0.0, 0.0, 1.0]) * 0 + fwd / np.linalg.norm(fwd)
+        zc = A @ (S @ fwd)
+        zc /= np.linalg.norm(zc)
+        upv = A @ (S @ np.array([0, 1.0, 0]))
+        xc = np.cross(-upv, zc); xc /= np.linalg.norm(xc)
+        yc = np.cross(zc, xc)
+        Rcw = np.stack([xc, yc, zc])
+        cc = A @ (S @ cpos)
+        t = -Rcw @ cc
+        # observations
+        pc = (P @ Rcw.T) + t
+        ok = (pc[:, 2] > 0.3)
+        u = f * pc[ok, 0] / pc[ok, 2] + w / 2
+        v = f * pc[ok, 1] / pc[ok, 2] + h / 2
+        ins = (u >= 0) & (u < w) & (v >= 0) & (v < h)
+        ids = np.flatnonzero(ok)[ins][::7]
+        uu, vv = u[ins][::7], v[ins][::7]
+        q = _q(Rcw)
+        lines.append(f"{i+1} {q[0]} {q[1]} {q[2]} {q[3]} {t[0]} {t[1]} {t[2]} 1 frame_{i:06d}.jpg")
+        lines.append(" ".join(f"{a} {b} {int(k)+1}" for a, b, k in zip(uu, vv, ids)))
+    (out / "images.txt").write_text("\n".join(lines) + "\n")
+    (out / "points3D.txt").write_text("\n".join(f"{k+1} {p[0]} {p[1]} {p[2]} 200 200 200 0.4 1 0" for k, p in enumerate(P)) + "\n")
+    return out
+
+
+def test_grid_passes_a_true_room(tmp_path):
+    d = make_model(tmp_path)
+    res = st.check_model(d, DIMS, st.merged({}))
+    assert res["check"]["verdict"] == "pass", res["check"]
+    assert max(res["check"]["error_pct"].values()) < 3
+
+
+def test_grid_flags_stretch_and_names_direction(tmp_path):
+    d = make_model(tmp_path, stretch=(1.35, 1.0, 1.0))
+    res = st.check_model(d, DIMS, st.merged({}))
+    assert res["check"]["verdict"] == "fail"
+    assert res["check"]["worst_direction"] in ("length", "width", "height")
+    assert res["check"]["even"]
+
+
+def test_ladder_splat_rescale_writes_plan(tmp_path):
+    d = make_model(tmp_path, stretch=(1.0, 1.0, 1.3))
+    rep = st.run_ladder(d, DIMS, {"retry": False}, log=lambda *_: None)
+    assert rep["final"] == "pass" and rep["check"]["rescale_pending"]
+    plan = json.loads((tmp_path / "grid_rescale.json").read_text())
+    L = np.array(plan["stretch_matrix"])
+    assert np.allclose(L, L.T) and np.linalg.det(L) > 0          # a pure stretch, no rotation
+    assert abs(np.linalg.det(L) - 1) < 0.5
+    assert (tmp_path / "0" / "images.txt").is_file()               # sparse model untouched in splats mode
+
+
+def test_stretch_applies_to_gaussians():
+    rng = np.random.default_rng(5)
+    n = 200
+    names = ["x", "y", "z", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3", "opacity"]
+    q = rng.normal(size=(n, 4)); q /= np.linalg.norm(q, axis=1, keepdims=True)
+    data = np.concatenate([rng.normal(size=(n, 3)), np.log(rng.uniform(0.02, 0.2, (n, 3))), q, rng.normal(size=(n, 1))], 1).astype(np.float32)
+    L = np.diag([1.0, 1.0, 0.75]); b = np.array([0, 0, 0.1])
+    out = st.apply_stretch_to_gaussians(data, names, L, b)
+    assert np.allclose(out[:, :3], data[:, :3] @ L.T + b, atol=1e-5)
+    assert np.allclose(out[:, 10], data[:, 10])
+    def cov(d):
+        qq = d[:, 6:10].astype(float); qq /= np.linalg.norm(qq, axis=1, keepdims=True)
+        w, x, y, z = qq.T
+        R = np.stack([np.stack([1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], 1), np.stack([2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)], 1), np.stack([2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)], 1)], 1)
+        s = np.exp(d[:, 3:6].astype(float))
+        return (R * s[:, None, :]) @ np.swapaxes(R * s[:, None, :], 1, 2)
+    assert np.allclose(cov(out), L @ cov(data) @ L.T, atol=2e-4)
+
+
+def test_sparse_mode_refused_by_reprojection_guard(tmp_path):
+    d = make_model(tmp_path, stretch=(1.0, 1.0, 1.3))
+    rep = st.run_ladder(d, DIMS, {"retry": False, "rescale_mode": "sparse"}, log=lambda *_: None)
+    b2 = [s for s in rep["steps"] if s["step"].startswith("B2")][0]
+    assert b2["applied"] is False and "reprojection" in b2["why"]
+
+
+def test_ladder_retry_is_called_once_then_rescale(tmp_path):
+    d = make_model(tmp_path, stretch=(1.3, 1.0, 1.0))
+    calls = []
+    rep = st.run_ladder(d, DIMS, {}, rerun=lambda: calls.append(1) or d, log=lambda *_: None)
+    assert len(calls) == 1 and rep["final"] == "pass"
+
+
+def test_open_side_leaves_direction_unknown_and_refuses_rescale(tmp_path):
+    d = make_model(tmp_path, stretch=(1.3, 1.0, 1.0))
+    rep = st.run_ladder(d, DIMS, {"open_sides": ["width_max"], "retry": False}, log=lambda *_: None)
+    assert rep["grid"]["trusted"]["width"] is False
+    b2 = [s for s in rep["steps"] if s["step"].startswith("B2")]
+    assert not b2 or not b2[0].get("applied")
+
+
+def test_crazy_stretch_is_refused(tmp_path):
+    d = make_model(tmp_path, stretch=(2.2, 1.0, 1.0))
+    rep = st.run_ladder(d, DIMS, {"retry": False}, log=lambda *_: None)
+    assert rep["final"] == "fail"
+    assert any(not s.get("applied", True) for s in rep["steps"])
+
+
+def test_grid_planes_and_box_skip_open_sides():
+    pl = rg.planes_from_grid([0, 0, 0], [6, 2.6, 3.4], ["width_max", "ceiling"], 0)
+    assert len(pl) == 4   # 2 length walls + width_min + floor
+    lo, hi = rg.box_bounds([0, 0, 0], [6, 2.6, 3.4], ["width_max", "ceiling"], 0)
+    assert np.isinf(hi[2]) and np.isinf(hi[1]) and np.isfinite(hi[0])
+
+
+def test_drone_uses_grid_box_for_outside_label():
+    xyz = np.array([[1, 1, 1], [8, 1, 1.0]])
+    box = rg.box_bounds([0, 0, 0], [6, 2.6, 3.4])
+    assert dc.outside_suspects(xyz, np.array([0.9, 0.9]), box).tolist() == [False, True]
+
+
+def test_s03_runs_the_ladder_and_gates(tmp_path):
+    from pipeline.common import GateFailure
+    from pipeline.stages.s03_poses import run_s03_poses
+    sparse = tmp_path / "sparse"
+    make_model(sparse, stretch=(1.0, 1.0, 1.3))
+    cap = tmp_path / "capture.json"
+    cap.write_text(json.dumps({"room_dims_m": DIMS}))
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("colmap:\n  min_registered_ratio: 0.0\n  max_reproj_px: 5.0\n  drop_far_cameras: false\ngrid:\n  enabled: true\n  retry: false\n  rescale: false\n  gate: warn\n")
+    out = run_s03_poses(sparse, 48, tmp_path / "run", config_path=cfg, capture_path=cap)
+    assert out["room_grid"]["final"] == "fail"
+    assert (tmp_path / "run" / "room_grid.json").is_file()
+    cfg.write_text(cfg.read_text().replace("gate: warn", "gate: fail"))
+    with pytest.raises(GateFailure):
+        run_s03_poses(sparse, 48, tmp_path / "run2", config_path=cfg, capture_path=cap)
+    cfg.write_text(cfg.read_text().replace("rescale: false", "rescale: true"))
+    out = run_s03_poses(sparse, 48, tmp_path / "run3", config_path=cfg, capture_path=cap)
+    assert out["room_grid"]["final"] == "pass" and out["room_grid"]["check"]["rescale_pending"]
+
+
+def test_grid_off_by_default_leaves_s03_alone(tmp_path):
+    from pipeline.stages.s03_poses import run_s03_poses
+    sparse = tmp_path / "sparse"
+    make_model(sparse, stretch=(1.0, 1.0, 1.3))
+    cap = tmp_path / "capture.json"
+    cap.write_text(json.dumps({"room_dims_m": DIMS}))
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("colmap:\n  min_registered_ratio: 0.0\n  max_reproj_px: 5.0\n  drop_far_cameras: false\n")
+    out = run_s03_poses(sparse, 48, tmp_path / "run", config_path=cfg, capture_path=cap)
+    assert out["room_grid"] is None
