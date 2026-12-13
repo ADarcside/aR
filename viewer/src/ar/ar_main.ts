@@ -24,7 +24,7 @@ import { ArSession, checkArSupport, type ArFrameInfo, type TrackedAnchor } from 
 import { FloorWatch } from './floor.js';
 import { FloorHeight, SETTLED_CM, SettleMeter, WarmUp, progressBar } from './warmup.js';
 import { arTarget, viewerUrlFromAr } from './links.js';
-import { findMarkPairs, marksFromParam, nearestPair, visiblePlaces, type MarkPair } from './marks.js';
+import { findMarkPairs, marksFromParam, nearestPair, pairToSwitchTo, visiblePlaces, type MarkPair } from './marks.js';
 import { AlignmentSmoother, TapSampler, arToScene, checkTaps, sceneToAr, solveAlignment, type Alignment, type Vec3 } from './align.js';
 import { RouteFollower, type GuideState } from '../nav/route_follower.js';
 import { VoiceGuide, type GuideInput } from '../nav/voice_guide.js';
@@ -642,6 +642,9 @@ function bootstrap(): void {
       if (anchor && (tapA === rec || tapB === rec || missedTaps?.a === rec || missedTaps?.b === rec)) {
         rec.anchor = anchor;
         lastDetailAt = -Infinity;
+      } else if (anchor) {
+        // The tap was dropped while its anchor was being made: nothing else would ever release it
+        s.releaseAnchor(anchor);
       }
     })();
   }
@@ -742,23 +745,22 @@ function bootstrap(): void {
   /**
    * Switches the alignment to the calibrated pair nearest the walker (needs both its anchors
    * placed and tracked). The shown alignment eases over; the pins are rebuilt around the new pair.
+   * Only while navigating on a confirmed pair (never over fresh taps on the confirm screen). When
+   * the pair in force has lost an anchor, another usable pair takes over at once (the pins were
+   * hidden, so there is nothing to ease).
    */
-  function pickNearestCalibration(): void {
-    if (calibs.size < 2 || !pair || !lastCamera || alignmentLost()) return;
+  function pickNearestCalibration(state: ArState): void {
+    if (state !== 'navigate' && state !== 'arrived' && state !== 'tracking-lost') return;
+    if (calibs.size < 2 || !pair || !lastCamera || !lastTracking) return;
+    const cur = calibs.get(pair.n);
+    if (!cur || cur.a !== tapA || cur.b !== tapB) return;
+    const lost = alignmentLost();
+    // While lost, `alignment` still holds the last one shown: good enough to tell which pair is near
     const here = arToScene(alignment, lastCamera);
-    const dist = (p: MarkPair) => Math.hypot((p.a.x + p.b.x) / 2 - here.x, (p.a.z + p.b.z) / 2 - here.z);
-    let best: Calib | null = null;
-    let bestD = Infinity;
-    for (const c of calibs.values()) {
-      if (!c.a.anchor?.valid || !c.b.anchor?.valid) continue;
-      const d = dist(c.pair);
-      if (d < bestD) {
-        bestD = d;
-        best = c;
-      }
-    }
-    // A little stickiness so standing between two pairs does not flip back and forth
-    if (!best || best.pair.n === pair.n || bestD > dist(pair) - SWITCH_MARGIN_M) return;
+    const choices = [...calibs.values()].map(c => ({ pair: c.pair, usable: Boolean(c.a.anchor?.valid && c.b.anchor?.valid) }));
+    const next = pairToSwitchTo(choices, pair.n, here, SWITCH_MARGIN_M, lost);
+    const best = next ? calibs.get(next.n) : undefined;
+    if (!best) return;
     pair = best.pair;
     tapA = best.a;
     tapB = best.b;
@@ -772,13 +774,21 @@ function bootstrap(): void {
     smoother.retarget(rawSolved);
   }
 
+  /** The tagged mark pairs, parsed once per tag set (the prompt checks them every frame) */
+  let pairsCache: { pois: POI[]; pairs: MarkPair[] } | null = null;
+  function scenePairs(): MarkPair[] {
+    if (scene.status !== 'ok') return [];
+    if (pairsCache?.pois !== scene.pois) pairsCache = { pois: scene.pois, pairs: findMarkPairs(scene.pois).pairs };
+    return pairsCache.pairs;
+  }
+
   /** The pair whose cross the walker is near and has not tapped (or tapped long ago): prompt to tap it */
   function updatePrompt(now: number): void {
     let next: MarkPair | null = null;
     if (machine.state === 'navigate' && scene.status === 'ok' && !testMarks && lastCamera && !alignmentLost() && !pickerOpen) {
       const here = arToScene(alignment, lastCamera);
       let bestD = Infinity;
-      for (const p of findMarkPairs(scene.pois).pairs) {
+      for (const p of scenePairs()) {
         if ((promptSkipUntil.get(p.n) ?? -Infinity) > now) continue;
         const c = calibs.get(p.n);
         if (c && now - c.at < STALE_MS) continue;
@@ -985,7 +995,7 @@ function bootstrap(): void {
     } else if (IN_SESSION.has(state)) {
       view?.setRing(null, false);
       // Anchors follow ARCore's improving map, so the alignment is refreshed every frame
-      pickNearestCalibration();
+      pickNearestCalibration(state);
       applyAlignment();
       if (state === 'navigate' || state === 'arrived') guideFrame(info);
       if (state === 'navigate') updatePrompt(info.time);

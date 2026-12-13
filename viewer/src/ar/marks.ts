@@ -106,3 +106,39 @@ export function nearestPair(pairs: MarkPair[], at: { x: number; z: number } | nu
   }
   return best;
 }
+
+/** A confirmed pair the alignment could switch to; `usable`: both its anchors placed and tracked now */
+export interface PairChoice {
+  pair: MarkPair;
+  usable: boolean;
+}
+
+/**
+ * The calibrated pair to switch the alignment to, or null to stay on `currentN`. The nearest usable
+ * pair (by its middle) wins only when it is `marginM` nearer than the current one, so standing
+ * between two pairs never flips back and forth: the switch back needs the same margin the other
+ * way. `force` (the current pair's anchors are lost): any usable pair, nearest first.
+ */
+export function pairToSwitchTo(
+  choices: readonly PairChoice[],
+  currentN: number,
+  at: { x: number; z: number },
+  marginM: number,
+  force = false
+): MarkPair | null {
+  const dist = (p: MarkPair) => Math.hypot((p.a.x + p.b.x) / 2 - at.x, (p.a.z + p.b.z) / 2 - at.z);
+  let best: MarkPair | null = null;
+  let bestD = Infinity;
+  let currentD = Infinity;
+  for (const c of choices) {
+    const d = dist(c.pair);
+    if (c.pair.n === currentN) currentD = d;
+    if (c.usable && d < bestD) {
+      bestD = d;
+      best = c.pair;
+    }
+  }
+  if (!best || best.n === currentN) return null;
+  if (force) return best;
+  return bestD < currentD - marginM ? best : null;
+}
