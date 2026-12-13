@@ -270,6 +270,8 @@ export const TAP_OUTLIER_FRAC = 0.25;
  */
 export class TapSampler {
   private static readonly CAP = 90;
+  /** How long the ring must be still (ms); the classic 300 ms is kept for ?classic=1 */
+  constructor(private readonly steadyMs: number = TAP_STEADY_MS) {}
   private readonly xs = new Float64Array(TapSampler.CAP);
   private readonly ys = new Float64Array(TapSampler.CAP);
   private readonly zs = new Float64Array(TapSampler.CAP);
@@ -305,7 +307,7 @@ export class TapSampler {
     let oldest = now;
     for (let k = 0; k < this.count; k++) {
       const i = (this.head - 1 - k + TapSampler.CAP) % TapSampler.CAP;
-      if (now - this.ts[i] > TAP_STEADY_MS) break;
+      if (now - this.ts[i] > this.steadyMs) break;
       sx += this.xs[i];
       sy += this.ys[i];
       sz += this.zs[i];
@@ -313,7 +315,7 @@ export class TapSampler {
       n++;
     }
     // The samples must cover (almost) the whole window, not just the last frame or two
-    if (n < 3 || now - oldest < TAP_STEADY_MS * 0.8) return null;
+    if (n < 3 || now - oldest < this.steadyMs * 0.8) return null;
     const mx = sx / n;
     const mz = sz / n;
     // Jumpy frames are left out of the tap point, as long as there are only a few of them

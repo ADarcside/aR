@@ -93,6 +93,8 @@ export const NEAR_M = 0.04;
 const KEEP = 240;
 /** Hits needed before the median is trusted */
 export const MIN_FOR_MEDIAN = 15;
+/** The median uses only this many newest hits (all kept; 240 is what the Narzo test of 13 Dec ran) */
+export const MEDIAN_WINDOW = 240;
 /**
  * A ring held still this long without the heights agreeing (two floor patches at different
  * heights, or the map moved the floor) gets its own averaged height instead of waiting forever (ms)
@@ -114,7 +116,11 @@ export class FloorHeight {
   /** Median floor height so far, or null before MIN_FOR_MEDIAN hits */
   median(): number | null {
     if (this.count < MIN_FOR_MEDIAN) return null;
-    const a = Array.from(this.ys.subarray(0, this.count)).sort((p, q) => p - q);
+    // Only the newest MEDIAN_WINDOW hits: the map keeps moving the floor, an old height is stale
+    const n = Math.min(this.count, MEDIAN_WINDOW);
+    const a: number[] = [];
+    for (let k = 0; k < n; k++) a.push(this.ys[(this.head - 1 - k + KEEP) % KEEP]);
+    a.sort((p, q) => p - q);
     const m = a.length >> 1;
     return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
   }
