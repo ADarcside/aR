@@ -139,6 +139,7 @@ export class ArScene {
     }
     this.sceneRoot.rotation.set(0, al.theta, 0);
     this.sceneRoot.position.set(al.t.x, al.t.y, al.t.z);
+    this.sceneRoot.scale.setScalar(al.scale ?? 1);
     this.sceneRoot.visible = true;
   }
 

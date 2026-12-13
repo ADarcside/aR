@@ -221,12 +221,15 @@ Every stage has a measured pass/fail gate. A failed gate means reshoot or reproc
 
 The AR guide is a bonus on top of the 3D room. Skip this section if there is no time.
 
-**Needs:** an Android phone on Google's ARCore list (tested: Realme Narzo), Chrome, Google Play Services for AR updated the day before, a full battery, two strips of masking tape and the tape measure.
+**Needs:** an Android phone on Google's ARCore list (tested: Realme Narzo), Chrome, Google Play Services for AR updated the day before, a full battery, masking tape (two crosses per pair) and the tape measure.
+
+**Before filming (5 min), so the crosses are in the 3D room:**
+1. Stick two tape crosses on open flat floor **4 to 5 m apart** (not 2 m: the further apart, the less far pins swing), near where visitors start, away from mirrors and shiny floor. This is pair 1. For a long route, lay **one more pair every 10 to 15 m** along it (pairs 2, 3, ...), each also 4 to 5 m apart. Film them in the tape-marks pass and leave them on the floor for the AR demo.
+2. Measure the distance between the crosses of each pair and write it down.
 
 **After the room is published (about 10 min):**
-1. Stick two tape crosses on open floor about 2 m apart, near where visitors start, away from mirrors and shiny floor.
-2. Measure the distance between the crosses and write it down.
-3. Open the site with `?tag=1`. Add a tag named `Mark 1A`, then `Mark 1B`. To put each one exactly on its cross: turn on Adjust mode (T), pick the tag in the list, and Shift-click the cross on the floor (with the mouse locked, aim the middle of the screen at it). A gold ring on the floor shows where the tag stands. Check that the distance between them in the 3D room matches the tape within about 5 cm. If it doesn't, Shift-click again.
+
+3. Open the site with `?tag=1`. Add a tag named `Mark 1A`, then `Mark 1B` (and `Mark 2A`, `Mark 2B`, ... for more pairs). To put each one exactly on its cross: turn on Adjust mode (T), pick the tag in the list, and Shift-click the cross on the floor (with the mouse locked, aim the middle of the screen at it). A gold ring on the floor shows where the tag stands. Check that the distance between them in the 3D room matches the tape within about 5 cm. If it doesn't, Shift-click again.
 4. Save the tags to the site. Mark tags never show to visitors.
 5. Build the site with AR switched on: `VITE_AR=1 scripts/build_site.sh <run>/publish/<scene_id> site`, then publish it as usual.
 6. Open `ar.html?qr=1` on the laptop and print the sheet. Stick the codes near the door, or keep the sheet in hand for the demo.
@@ -235,7 +238,12 @@ The AR guide is a bonus on top of the 3D room. Skip this section if there is no 
 1. Open the site online once and start AR, so the page is stored for offline use.
 2. Pick a place, tap **AR** on the route card, tap **Start AR**, and move the phone slowly over the floor until the gold ring sits on it.
 3. Tap cross 1A, then cross 1B, then check that the pins sit on their real objects and tap **Yes**. If everything is turned around, tap **Flip**.
-4. Follow the arrows. If the pins drift, tap **Re-align** and tap the two crosses again. The route to the same place carries on.
+4. Follow the arrows. If the pins drift, tap **Re-align**: it asks for the pair of crosses **nearest to where you stand** (for example "Tap cross 2A"), so walk to those crosses and tap the two. The route to the same place carries on, and the screen says how far the pins had drifted ("Drift was 12 cm, fixed"). With `?debug=1` the last five drift numbers show; note them down, they are the measured tracking accuracy for the pitch.
+5. Pins now hold still against small wobble and move smoothly when the phone corrects itself. `?rawalign=1` switches that off, to compare. `?fitscale=1` (off by default) lets a 3 to 10% gap between your taps and the tagged distance fix the scale instead of failing ("Scale fixed: 4%"); a gap over 10% still fails and means a tag is misplaced.
+
+**Keep AR routes on one flat floor** (foyer, front of a lecture hall, aisles): AR assumes the floor is at height 0, so tiered seating or stairs give wrong arrow heights.
+
+**Phone prep the day before:** Google Play Services for AR and Chrome updated, full battery, screen brightness up. iPhone cannot run this (Safari has no web AR yet): use the Android phone.
 
 **Good light and slow movement matter most.** If the phone loses tracking for more than a second, the pins hide and a message asks you to point at the floor and furniture. Record one good run on the phone as soon as it works at the venue, as a backup in case tracking fails in front of the judges.
 
