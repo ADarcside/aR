@@ -190,6 +190,16 @@ export class AlignmentSmoother {
     this.hasPending = false;
   }
 
+  /**
+   * Heads for a different alignment (the walker moved on to another pair of marks) without a jump:
+   * the shown alignment eases there on the next updates. Does nothing before the first update.
+   */
+  retarget(raw: Alignment): void {
+    if (!this.started) return;
+    copyAlignment(raw, this.target);
+    this.hasPending = false;
+  }
+
   /** `refs`: scene floor points that stand for the room (the two marks). Returns `current`. */
   update(now: number, raw: Alignment, refs: readonly FloorPoint[]): Alignment {
     if (!this.started) {

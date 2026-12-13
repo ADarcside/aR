@@ -175,3 +175,27 @@ describe('scale fit (?fitscale=1)', () => {
     expect(back.z).toBeCloseTo(0);
   });
 });
+
+describe('retarget (walker moves to another mark pair)', () => {
+  it('eases to the new alignment instead of snapping or holding it back as a jump', () => {
+    const sm = new AlignmentSmoother();
+    sm.update(0, solve(0, 0), REFS);
+    const next = solve(1.2, 0.8); // well past the jump limit
+    sm.retarget(next);
+    const first = sm.update(16, next, REFS);
+    // Not snapped on the first frame...
+    expect(Math.abs(first.t.x - next.t.x)).toBeGreaterThan(0.05);
+    // ...but there after about a second
+    let out = first;
+    for (let i = 2; i < 100; i++) out = sm.update(16 * i, next, REFS);
+    expect(out.t.x).toBeCloseTo(next.t.x, 1);
+    expect(out.t.z).toBeCloseTo(next.t.z, 1);
+  });
+
+  it('does nothing before the first update', () => {
+    const sm = new AlignmentSmoother();
+    sm.retarget(solve(5, 5));
+    const out = sm.update(0, solve(1, 1), REFS);
+    expect(out.t.x).toBeCloseTo(solve(1, 1).t.x);
+  });
+});
