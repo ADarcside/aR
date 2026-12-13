@@ -257,7 +257,7 @@ export class AlignmentSmoother {
 }
 
 /** How long the ring must stay still on a cross before a tap counts (ms) */
-export const TAP_STEADY_MS = 300;
+export const TAP_STEADY_MS = 600;
 /** "Still": the floor points in that time within this distance of their average (m) */
 export const TAP_STEADY_RADIUS_M = 0.08;
 /** Share of those points allowed outside the radius (jumpy frames in dim light) */
@@ -266,7 +266,7 @@ export const TAP_OUTLIER_FRAC = 0.25;
 /**
  * Collects the floor point under the ring each frame and gives the averaged point once the ring
  * has been held still on one spot. Phone AR floor points jitter by a few cm frame to frame; a tap
- * uses the average of the last 0.3 s instead of one frame. Fixed buffer, no allocation.
+ * uses the average of the last 0.6 s instead of one frame. Fixed buffer, no allocation.
  */
 export class TapSampler {
   private static readonly CAP = 90;
