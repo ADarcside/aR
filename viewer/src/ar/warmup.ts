@@ -93,8 +93,8 @@ export const NEAR_M = 0.04;
 const KEEP = 240;
 /** Hits needed before the median is trusted */
 export const MIN_FOR_MEDIAN = 15;
-/** The median uses only this many newest hits (about 1 to 2 s) */
-export const MEDIAN_WINDOW = 60;
+/** The median uses only this many newest hits (all kept; 240 is what the Narzo test of 13 Dec ran) */
+export const MEDIAN_WINDOW = 240;
 /**
  * A ring held still this long without the heights agreeing (two floor patches at different
  * heights, or the map moved the floor) gets its own averaged height instead of waiting forever (ms)
