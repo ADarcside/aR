@@ -287,11 +287,9 @@ def test_s03_runs_the_ladder_and_gates(tmp_path):
     with pytest.raises(GateFailure):
         run_s03_poses(sparse, 48, tmp_path / "run2", config_path=cfg, capture_path=cap)
     cfg.write_text(cfg.read_text().replace("rescale: false", "rescale: true"))
-    with pytest.raises(GateFailure):          # a planned rescale that nothing applies yet still gates
-        run_s03_poses(sparse, 48, tmp_path / "run3", config_path=cfg, capture_path=cap)
-    cfg.write_text(cfg.read_text().replace("gate: fail", "gate: warn"))
-    out = run_s03_poses(sparse, 48, tmp_path / "run4", config_path=cfg, capture_path=cap)
+    out = run_s03_poses(sparse, 48, tmp_path / "run3", config_path=cfg, capture_path=cap)   # S06 applies the rescale: gate lets it through
     assert out["room_grid"]["final"] == "rescale_pending" and out["room_grid"]["check"]["rescale_pending"]
+    assert (tmp_path / "run3" / "grid_rescale.json").is_file()
 
 
 def test_grid_off_by_default_leaves_s03_alone(tmp_path):
@@ -344,3 +342,56 @@ def test_zbuffer_drops_hidden_points():
     pts = np.array([[0.0, 0.0, 2.0], [0.001, 0.0, 5.0], [0.4, 0.0, 2.0]])   # 2nd hides behind the 1st
     uv, z = zbuffer_points(cam, intr, pts, (100, 100))
     assert sorted(z.tolist()) == [2.0, 2.0]
+
+
+def test_apply_pending_stretches_ply_and_sparse_together(tmp_path):
+    from pipeline import floaters as fl
+    from pipeline.stages.s05_export import read_ply_gaussians_numpy, write_synthetic_ply
+    run = tmp_path / "run"
+    sparse = run / "colmap" / "sparse"
+    make_model(sparse, stretch=(1.0, 1.0, 1.3))
+    rep = st.run_ladder(sparse / "0", DIMS, {"retry": False}, log=lambda *_: None, out_dir=run)
+    assert rep["final"] == "rescale_pending"
+    assert (run / "grid_rescale.json").is_file()
+    pts = st.load_model(sparse / "0")[2]
+    ply = run / "raw.ply"
+    write_synthetic_ply(ply, num_gaussians=len(pts))
+    d = read_ply_gaussians_numpy(ply)
+    data = np.array(d["data"], dtype=np.float32)
+    names = d["property_names"]
+    ix = {k: i for i, k in enumerate(names)}
+    data[:, [ix["x"], ix["y"], ix["z"]]] = pts
+    data[:, ix["opacity"]] = 3.0
+    fl.write_ply(ply, run / "tmp.ply", data, np.ones(len(data), bool))
+    (run / "tmp.ply").replace(ply)
+    (run / "dp.json").write_text(json.dumps({"transform": np.eye(4)[:3].tolist(), "scale": 1.0}))
+    info = st.apply_pending(run, ply, run / "dp.json", log=lambda *_: None)
+    assert info and info["applied"] and info["frame"] in ("colmap_raw", "dataparser")
+    new = np.array(read_ply_gaussians_numpy(ply)["data"])[:, [ix["x"], ix["y"], ix["z"]]]
+    new_sparse = st.load_model(sparse / "0")[2]
+    assert np.allclose(new, new_sparse, atol=1e-3)                       # ply and sparse stay in one frame
+    assert not np.allclose(new, pts, atol=1e-3)                          # and they did move
+    assert (run / "raw_prerescale.ply").is_file() and (sparse / "0_before_rescale").is_dir()
+    assert st.apply_pending(run, ply, run / "dp.json", log=lambda *_: None) is None   # once only
+    # the rebuilt grid of the stretched sparse model passes
+    assert st.check_model(sparse / "0", DIMS, st.merged({}))["check"]["verdict"] == "pass"
+
+
+def test_s06x_skips_when_splat_was_rescaled(tmp_path):
+    from pipeline.stages.s06x_autofix import run_s06x_autofix
+    (tmp_path / "clean.ply").write_bytes(b"x")
+    (tmp_path / "navgrid.json").write_text("{}")
+    (tmp_path / "grid_rescale_applied.json").write_text("{}")
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("autofix:\n  enabled: true\n")
+    assert run_s06x_autofix(tmp_path, cfg)["status"] == "skipped"
+
+
+def test_nearby_views_pick_photos_that_see_the_cluster():
+    from pipeline import autofix as af
+    cams = {"cams": {"a": {"c": np.array([0, 0, 0.0]), "R": np.eye(3)},
+                     "b": {"c": np.array([0, 0, 5.0]), "R": np.eye(3)},       # behind the target: sees nothing
+                     "c": {"c": np.array([0, 0, -1.0]), "R": np.eye(3)}}}
+    intr = {"fx": 50.0, "fy": 50.0, "cx": 50.0, "cy": 50.0}
+    out = af.nearby_views(np.array([0, 0, 3.0]), cams, ["a", "b", "c"], 5, 0.8, (100, 100), intr)
+    assert out == ["a", "c"]

@@ -12,6 +12,7 @@ The grid is a reference. B2 moves cameras and points by one straight-line transf
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -32,6 +33,7 @@ DEFAULTS: Dict[str, Any] = {
     "max_spread_ratio": 2.0,    # ... or the largest and smallest direction scales differ by more than this
     "rescale_mode": "splats",   # splats: write grid_rescale.json, applied to the trained splats (poses stay consistent with the photos)
                                 # sparse: rewrite the sparse model before training (only accepted if reprojection stays good)
+    "retry_timeout_s": 43200,   # COLMAP timeout for the exhaustive retry (12 h; the normal S03 timeout is too short for it)
     "max_reproj_increase": 1.5, # sparse mode: refuse a rescale that makes mean reprojection error this many times worse
     "open_sides": [],
 }
@@ -97,7 +99,7 @@ def rescale_plan(grid: Dict[str, Any], check: Dict[str, Any], cfg: Dict[str, Any
     L = R.T @ np.diag(D) @ R
     o = np.asarray(grid["origin"], float)
     return {"ok": True, "M": M.tolist(), "origin": grid["origin"], "ratios": dict(zip(rg.DIRECTIONS, np.round(ratios, 3).tolist())),
-            "stretch_matrix": L.tolist(), "stretch_offset": (o - L @ o).tolist(), "units": "colmap frame, relative (median scale = 1)"}
+            "stretch_matrix": L.tolist(), "stretch_offset": (-L @ o).tolist(), "units": "colmap frame, relative (median scale = 1)"}
 
 
 def apply_stretch_to_gaussians(data: np.ndarray, names: Sequence[str], L: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -259,7 +261,7 @@ def apply_rescale(src: Path, dst: Path, plan: Dict[str, Any], cfg: Dict[str, Any
 
 def run_ladder(model_dir: Path, dims: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None,
                rerun: Optional[Callable[[], Path]] = None, log=print,
-               restore: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
+               restore: Optional[Callable[[], None]] = None, out_dir: Optional[Path] = None) -> Dict[str, Any]:
     """Returns the report; its 'model_dir' is the model to use and 'final' is pass | fail | unknown."""
     cfg = merged(cfg)
     steps: List[Dict[str, Any]] = []
@@ -291,14 +293,14 @@ def run_ladder(model_dir: Path, dims: Dict[str, Any], cfg: Optional[Dict[str, An
     if res["check"]["verdict"] == "fail" and cfg["rescale"]:
         plan = rescale_plan(res["grid"], res["check"], cfg)
         if plan["ok"] and cfg["rescale_mode"] == "splats":
-            path = cur.parent / "grid_rescale.json"
+            path = Path(out_dir or cur.parent) / "grid_rescale.json"
             path.write_text(json.dumps({k: plan[k] for k in ("stretch_matrix", "stretch_offset", "ratios", "units")}, indent=1))
             steps.append({"step": "B2 per-direction rescale", "applied": "after training (splats)", "file": str(path),
                           "ratios": plan["ratios"], "predicted_error_pct": 0.0})
-            # Nothing applies grid_rescale.json to the trained splats yet (S06 consumer not built), so this is
-            # NOT a pass: the gate still sees it (grid.gate: warn lets the run continue).
+            # Applied by S06 (straighten.apply_pending: stretches raw.ply and the sparse model once). The verdict stays
+            # distinct from "pass" so reports show the model needed a rescale; the S03 gate lets it through.
             res["check"] = {**res["check"], "verdict": "rescale_pending", "rescale_pending": True}
-            log("[grid] rescale planned for the trained splats (not applied yet: no S06 step reads it): " + str(plan["ratios"]))
+            log("[grid] rescale planned; S06 applies it to the trained splats: " + str(plan["ratios"]))
         elif plan["ok"]:
             backup = cur.parent / (cur.name + "_before_rescale")
             if backup.exists():
@@ -319,3 +321,53 @@ def run_ladder(model_dir: Path, dims: Dict[str, Any], cfg: Optional[Dict[str, An
     if res["check"]["verdict"] == "fail" and cfg["resolve"]:
         steps.append({"step": "B3 grid-guided re-solve", "applied": False, "why": "not built (needs pyceres)"})
     return {"final": res["check"]["verdict"], "model_dir": str(cur), "grid": res["grid"], "check": res["check"], "steps": steps}
+
+
+def apply_pending(run_dir: Path, ply_path: Path, dp_path: Path, log=print) -> Optional[Dict[str, Any]]:
+    """
+    S06 entry: if S03 left grid_rescale.json, stretch the exported splat AND the sparse model by it (same straight-line
+    stretch, p' = L (p - origin)), so S06 sees one consistent, now evenly scaled room. Originals are kept
+    (raw_prerescale.ply, colmap/sparse/0_before_rescale). Runs once; grid_rescale_applied.json marks it.
+    """
+    from pipeline.stages.s05_export import read_ply_gaussians_numpy
+    from pipeline import floaters as fl
+
+    run_dir = Path(run_dir)
+    plan_path, done_path = run_dir / "grid_rescale.json", run_dir / "grid_rescale_applied.json"
+    if not plan_path.is_file() or done_path.is_file():
+        return None
+    plan = json.loads(plan_path.read_text())
+    L = np.asarray(plan["stretch_matrix"], float)
+    b = np.asarray(plan["stretch_offset"], float)
+    sparse = run_dir / "colmap" / "sparse" / "0"
+    pts = parse_points3D_txt(sparse / "points3D.txt")
+    sparse_xyz = np.asarray([p["xyz"] for p in pts.values()], float).reshape(-1, 3)
+    ply = read_ply_gaussians_numpy(ply_path)
+    data, names = ply["data"], ply["property_names"]
+    ix = {k: i for i, k in enumerate(names)}
+    xyz = data[:, [ix["x"], ix["y"], ix["z"]]].astype(np.float64)
+    op = 1 / (1 + np.exp(-data[:, ix["opacity"]].astype(np.float64)))
+    t_dp, s_dp, frame, errs = nz.choose_colmap_frame(json.loads(Path(dp_path).read_text()), sparse_xyz, xyz[op >= 0.5])
+    A = np.eye(4)
+    A[:3, :] = s_dp * np.asarray(t_dp, float)
+    Ls, bs = to_splat_frame(L, b, A)
+    new = apply_stretch_to_gaussians(data, names, Ls, bs)
+    backup = run_dir / "raw_prerescale.ply"
+    if not backup.exists():
+        shutil.copy2(ply_path, backup)
+    del data, ply
+    tmp = run_dir / "_rescaled.ply"
+    fl.write_ply(backup, tmp, new, np.ones(len(new), bool))
+    os.replace(tmp, ply_path)
+    stretched = sparse.parent / "0_rescaled"
+    rep = apply_rescale(sparse, stretched, {"M": L.tolist(), "origin": (-np.linalg.solve(L, b)).tolist()},
+                        {**merged({}), "max_reproj_increase": float("inf")})
+    keep_orig = sparse.parent / "0_before_rescale"
+    if keep_orig.exists():
+        shutil.rmtree(keep_orig)
+    sparse.rename(keep_orig)
+    stretched.rename(sparse)
+    info = {"applied": True, "frame": frame, "ratios": plan.get("ratios"), "gaussians": int(len(new)), "sparse": rep}
+    done_path.write_text(json.dumps(info, indent=1))
+    log(f"[grid] stretched {len(new):,} Gaussians and the sparse model to the taped room: {plan.get('ratios')}")
+    return info

@@ -92,6 +92,9 @@ def run_s06_normalize(
         dp_path = find_dataparser_transforms(r_dir)
     except FileNotFoundError as e:
         fail(str(e), "S05 PLY and Nerfstudio dataparser_transforms.json present", str(e))
+    if (r_dir / "grid_rescale.json").is_file():   # branch `drone`: S03 found an even stretch against the taped room
+        from pipeline.drone import straighten
+        straighten.apply_pending(r_dir, ply_path, dp_path)
     sparse = r_dir / "colmap" / "sparse" / "0"
     cameras = parse_cameras_txt(sparse / "cameras.txt")
     images = parse_images_txt(sparse / "images.txt")

@@ -425,8 +425,25 @@ def _test_cluster(args):
 
 # --------------------------------------------------------------------------------------------- judge
 
+def nearby_views(centre: np.ndarray, cams: Dict[str, Any], names: Sequence[str], k: int, min_depth: float,
+                 size: Tuple[int, int], intr: Dict[str, float]) -> List[str]:
+    """Held-out photos that see `centre` in frame, at least min_depth away, closest first. Used for suspects that the
+    blame pass never touched (the drone's junk list): the same photo test still decides."""
+    scored = []
+    for name in names:
+        cam = cams["cams"][name]
+        pc = (centre - np.asarray(cam["c"], float)) @ np.asarray(cam["R"], float).T
+        if pc[2] < min_depth:
+            continue
+        u = intr["fx"] * pc[0] / pc[2] + intr["cx"]
+        v = intr["fy"] * pc[1] / pc[2] + intr["cy"]
+        if 0 <= u < size[0] and 0 <= v < size[1]:
+            scored.append((float(np.linalg.norm(pc)), name))
+    return [n for _, n in sorted(scored)[:k]]
+
+
 def judge(scene: fl.Scene, cams: Dict[str, Any], frames: Path, cfg: Optional[Dict[str, Any]] = None,
-          keep: Optional[np.ndarray] = None, log=print) -> Tuple[np.ndarray, Dict[str, Any], np.ndarray]:
+          keep: Optional[np.ndarray] = None, log=print, extra_suspects: Optional[np.ndarray] = None) -> Tuple[np.ndarray, Dict[str, Any], np.ndarray]:
     """Returns (keep mask, report, cluster label per Gaussian)."""
     cfg = merged_config(cfg)
     t0 = time.time()
@@ -460,6 +477,12 @@ def judge(scene: fl.Scene, cams: Dict[str, Any], frames: Path, cfg: Optional[Dic
     seen = keep & (mass >= float(cfg["min_mass_px"]))
     thr = max(float(cfg["blame_min"]), float(np.percentile(avg[seen], float(cfg["blame_pct"])))) if seen.any() else 1e9
     sus = seen & (avg >= thr)
+    extra = np.zeros(n, bool)
+    if extra_suspects is not None and len(extra_suspects):
+        extra[np.asarray(extra_suspects, dtype=np.int64)] = True   # the drone's junk list: suspects only, not verdicts
+        extra &= keep
+        sus = sus | extra
+        log(f"[autofix] {int(extra.sum())} extra suspects from the drone go through the same photo test")
     lab = clusters_of(scene.w, sus, float(cfg["voxel_m"]))
     ids, counts = np.unique(lab[lab > 0], return_counts=True)
     cl_blame = ndi.sum(blame, lab, ids) if len(ids) else np.array([])
@@ -484,6 +507,9 @@ def judge(scene: fl.Scene, cams: Dict[str, Any], frames: Path, cfg: Optional[Dic
     tests = []
     for cid in members:
         vs = sorted(view_score[cid].items(), key=lambda kv: -kv[1])[: int(cfg["test_views"])]
+        if not vs and extra[members[cid]].any():
+            vs = [(v, 0.0) for v in nearby_views(np.median(scene.w[members[cid]], 0), cams, names, int(cfg["test_views"]),
+                                                 float(cfg["min_depth_m"]), size, intr)]
         tests.append((cid, members[cid], [v for v, _ in vs]))
     need = sorted({v for _, _, vs in tests for v in vs})
     photos = {v: load_photo(frames / v, cams, size, div, float(cfg["blur_px"])) for v in need}
@@ -514,6 +540,7 @@ def judge(scene: fl.Scene, cams: Dict[str, Any], frames: Path, cfg: Optional[Dic
             "size_median_m": round(float(np.median(scene.sc[mem].max(1))), 4),
             "colour_median": np.round(np.median(scene.col[mem], 0), 3).tolist(),
             "test_photos": used,
+            "from_drone": bool(extra[mem].mean() > 0.5),
         })
     report_cl.sort(key=lambda c: -c["gain_pct"])
     keep_out = keep & ~removed
@@ -834,6 +861,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     j.add_argument("--grid", type=Path, help="grid.json: walk-through check (holes, changed pixels); writes a rebuilt "
                    "grid.json to --out when removals free walkable cells; "
                    "clusters in a failing view go back whole")
+    j.add_argument("--extra-suspects", type=Path, help=".npy of Gaussian indices (the drone's junk list) added to the "
+                   "suspects; each cluster still has to pass the photo test and the walk-through check")
     j.add_argument("--no-sheet", action="store_true")
     r = sub.add_parser("restore")
     r.add_argument("--work", required=True, type=Path)
@@ -861,7 +890,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     dp = json.loads(a.dataparser.read_text()) if a.dataparser else None
     cams = load_cameras(a.colmap, tr, dp, a.frame, splat_xyz(data, names))
     print(f"[autofix] cameras: {len(cams['cams'])} ({cams['frame']}), {cams['w']}x{cams['h']}")
-    keep, report, lab = judge(scene, cams, a.frames, cfg)
+    extra = np.load(a.extra_suspects) if a.extra_suspects else None
+    keep, report, lab = judge(scene, cams, a.frames, cfg, extra_suspects=extra)
     if a.grid:
         grid = json.loads(a.grid.read_text())
         h = fl.estimate_room_height(scene)

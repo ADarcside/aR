@@ -535,7 +535,8 @@ def run_s03_poses(
                 matcher="exhaustive", use_global_mapper=use_global_mapper, use_gpu=use_gpu,
                 gpu_option_prefixes=colmap_gpu_option_prefixes(),
             )
-            if not execute_colmap(cmds2, log_dir=logs, timeout_s=colmap_timeout_s):
+            retry_timeout = max(colmap_timeout_s, int(config.get("grid", {}).get("retry_timeout_s", 43200)))
+            if not execute_colmap(cmds2, log_dir=logs, timeout_s=retry_timeout):
                 raise RuntimeError("exhaustive retry failed")
             comps = discover_and_parse_components(s_dir)
             if not comps:
@@ -708,7 +709,7 @@ def _run_grid_ladder(model_dir, capture_path, grid_cfg, rerun, report_path, star
     cfg = dict(grid_cfg)
     cfg.setdefault("open_sides", capture.get("open_sides", []))
     try:
-        rep = straighten.run_ladder(Path(model_dir), dims, cfg, rerun=rerun, restore=restore)
+        rep = straighten.run_ladder(Path(model_dir), dims, cfg, rerun=rerun, restore=restore, out_dir=Path(report_path).parent)
     except ValueError as e:
         print(f"[s03_poses WARNING] grid could not be built: {e}")
         return {"final": "unknown", "why": str(e)}
@@ -717,11 +718,11 @@ def _run_grid_ladder(model_dir, capture_path, grid_cfg, rerun, report_path, star
     grid_path = Path(report_path).parent / "room_grid.json"
     grid_path.write_text(json.dumps(rep["grid"], indent=1))
     out["grid_file"] = str(grid_path)
-    if rep["final"] in ("fail", "rescale_pending"):
+    if rep["final"] == "rescale_pending":
+        print(f"[s03_poses] grid: even stretch {rep['check'].get('error_pct')}; S06 will rescale the splat to the taped room")
+    if rep["final"] == "fail":
         msg = (f"model still disagrees with the taped room after the ladder: {rep['check'].get('error_pct')} "
                f"(worst direction: {rep['check'].get('worst_direction')}); film more passes along that direction")
-        if rep["final"] == "rescale_pending":
-            msg += "; a per-direction rescale is planned in grid_rescale.json but no later stage applies it yet"
         if str(grid_cfg.get("gate", "fail")).lower() == "warn":
             print(f"[s03_poses WARNING] {msg}; grid.gate is 'warn', continuing")
         else:

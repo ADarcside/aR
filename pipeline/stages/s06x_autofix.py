@@ -64,6 +64,27 @@ def _summarise(work: Path) -> Dict[str, Any]:
     return out
 
 
+def _drone_candidates(r_dir: Path, config: Dict[str, Any], clean: Path, sparse: Path, started: float) -> Optional[Path]:
+    """Branch `drone`: the drone's junk list for the fixer's photo test. Runs the drone when drone.enabled and the
+    list is missing; any failure just means no extra suspects (the normal fixer still runs)."""
+    d_cfg = config.get("drone", {}) or {}
+    cand = r_dir / "drone" / "junk_candidates.npy"
+    if not d_cfg.get("enabled", False):
+        return None
+    if not cand.is_file():
+        try:
+            from pipeline.drone import run as drone_run
+            args = ["--ply", str(clean), "--transform", str(r_dir / "transform.json"), "--colmap", str(sparse),
+                    "--frames", str(r_dir / "frames"), "--out", str(r_dir / "drone")]
+            if d_cfg.get("capture"):
+                args += ["--capture", str(d_cfg["capture"])]
+            drone_run.main(args)
+        except Exception as e:  # noqa: BLE001
+            print(f"[s06x_autofix WARNING] drone failed, fixer runs without its suspects: {e}")
+            return None
+    return cand if cand.is_file() else None
+
+
 def run_s06x_autofix(
     run_dir: Union[str, Path],
     config_path: Optional[Union[str, Path]] = None,
@@ -92,6 +113,13 @@ def run_s06x_autofix(
         _record(report_path, "skipped", started, config_hash, "", {"summary": "no walkable grid: skipped"})
         return {"status": "skipped"}
 
+    if (r_dir / "grid_rescale_applied.json").is_file():
+        # The splat was stretched to the taped room (drone ladder B2). The held-out photos no longer match renders of a
+        # stretched splat, so the photo test would blame everything: no removal without a valid photo test.
+        print("[s06x_autofix] splat was rescaled to the grid: photo test invalid, fixer skipped (clean.ply unchanged)")
+        _record(report_path, "skipped", started, config_hash, "", {"summary": "grid rescale applied: photo test invalid"})
+        return {"status": "skipped"}
+
     clean_hash = sha256_file(clean)
     if applied.is_file():
         done = json.loads(applied.read_text())
@@ -116,6 +144,9 @@ def run_s06x_autofix(
         pass
     navgrid = r_dir / "navgrid.json"
     args += ["--grid", str(navgrid)]
+    extra = _drone_candidates(r_dir, config, clean, sparse, started)
+    if extra is not None:
+        args += ["--extra-suspects", str(extra)]
     from pipeline import autofix
     try:
         rc = autofix.main(args)
