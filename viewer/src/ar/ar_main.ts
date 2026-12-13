@@ -22,6 +22,7 @@ import { ArHud, type HudAction, type HudPicker, type HudView } from './ar_hud.js
 import { ArScene, type PinSpec } from './ar_scene.js';
 import { ArSession, checkArSupport, type ArFrameInfo, type TrackedAnchor } from './ar_session.js';
 import { FloorWatch } from './floor.js';
+import { FloorHeight, SETTLED_CM, SettleMeter, WarmUp, progressBar } from './warmup.js';
 import { arTarget, viewerUrlFromAr } from './links.js';
 import { findMarkPairs, marksFromParam, nearestPair, visiblePlaces, type MarkPair } from './marks.js';
 import { AlignmentSmoother, TapSampler, arToScene, checkTaps, sceneToAr, solveAlignment, type Alignment, type Vec3 } from './align.js';
@@ -100,6 +101,10 @@ function bootstrap(): void {
   const rawAlign = params.get('rawalign') === '1';
   /** ?fitscale=1: a 3-10% gap between tapped and tagged mark distance fixes the scale instead of failing */
   const fitScale = params.get('fitscale') === '1';
+  /** ?nowarmup=1: skip the sweep-the-floor gate before the first tap */
+  const warmupOn = params.get('nowarmup') !== '1';
+  /** ?anchor=free: pin taps with a free anchor at the tap point, not on the floor plane under the ring */
+  const anchorFree = params.get('anchor') === 'free';
   /** ?qr=1: a printable sheet of QR codes for this room instead of the AR guide */
   const qrMode = params.get('qr') === '1';
 
@@ -114,6 +119,10 @@ function bootstrap(): void {
   let session: ArSession | null = null;
   const floor = new FloorWatch();
   const sampler = new TapSampler();
+  const warm = new WarmUp();
+  const floorY = new FloorHeight();
+  const settle = new SettleMeter();
+  let settleCm: number | null = null;
   let lastDetailAt = -Infinity;
   let lastFrameTime = 0;
   let lastFloor: Vec3 | null = null;
@@ -585,7 +594,7 @@ function bootstrap(): void {
     const s = session;
     if (!s) return;
     void (async () => {
-      let anchor = onRing ? await s.anchorAtRing() : null;
+      let anchor = onRing && !anchorFree ? await s.anchorAtRing() : null;
       anchor ??= await s.anchorAt(rec.point);
       // Still the same tap (no Redo meanwhile)?
       if (anchor && (tapA === rec || tapB === rec || missedTaps?.a === rec || missedTaps?.b === rec)) {
@@ -595,11 +604,20 @@ function bootstrap(): void {
     })();
   }
 
+  /** The averaged tap point once steady and the floor height agrees; y snapped to the median floor height */
+  function tapPoint(now: number): Vec3 | null {
+    const p = sampler.steadyPoint(now, steady);
+    if (!p || !floorY.agrees()) return null;
+    const med = floorY.median();
+    if (med !== null) p.y = med;
+    return p;
+  }
+
   const onSelect = (): void => {
     const state = machine.state;
     if (state !== 'align-a' && state !== 'align-b') return;
     if (!pair) return;
-    const point = sampler.steadyPoint(lastFrameTime, steady);
+    const point = tapPoint(lastFrameTime);
     if (!point) {
       tapMessage = { text: { key: lastFloor ? 'holdStill' : 'noFloorUnderRing' }, until: lastFrameTime + TAP_MESSAGE_MS };
       lastDetailAt = -Infinity;
@@ -755,7 +773,17 @@ function bootstrap(): void {
     }
     if (state === 'confirm' || state === 'navigate')
       for (const n of [driftNote, note]) if (n && info.time < n.until) parts.push(tp(n.text));
+    if (state === 'find-floor' && warmupOn) parts.push(`${t('warmup')} ${progressBar(warm.progress(info.time))}`);
     if (debug) {
+      if (tapA && tapB) {
+        const pa = { x: 0, y: 0, z: 0 };
+        const pb = { x: 0, y: 0, z: 0 };
+        currentPoint(tapA, pa);
+        currentPoint(tapB, pb);
+        const moved = settle.push(info.time, [pa.x, pa.z, pb.x, pb.z]);
+        if (moved !== null) settleCm = moved;
+      } else settle.reset();
+      if (settleCm !== null && tapA && tapB) parts.push(`map ${settleCm <= SETTLED_CM ? 'settled' : 'settling'} · ${settleCm.toFixed(1)} cm/2 s`);
       if (driftCm.length > 0) parts.push(`drift ${driftCm.join(', ')} cm`);
       const h = info.heightAboveFloorM;
       const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
@@ -797,11 +825,15 @@ function bootstrap(): void {
     if (state === 'find-floor') {
       // White ring on any surface while searching, so aiming shows something; only floor counts
       view?.setRing(info.floorMatrix ?? info.anyMatrix, false);
-      if (floor.update(info.time, info.floorMatrix !== null)) machine.send('floor-steady');
+      if (info.floorPoint) floorY.push(info.floorPoint.y);
+      warm.update(info.time, info.tracking, info.floorMatrix !== null, info.camera);
+      const found = floor.update(info.time, info.floorMatrix !== null);
+      if (found && (!warmupOn || warm.ready())) machine.send('floor-steady');
     } else if (state === 'align-a' || state === 'align-b') {
+      if (info.floorPoint) floorY.push(info.floorPoint.y);
       sampler.push(info.time, info.floorPoint);
       // Gold once the ring has been still long enough for a tap to count
-      view?.setRing(info.floorMatrix, sampler.steadyPoint(info.time, steady) !== null);
+      view?.setRing(info.floorMatrix, tapPoint(info.time) !== null);
     } else if (IN_SESSION.has(state)) {
       view?.setRing(null, false);
       // Anchors follow ARCore's improving map, so the alignment is refreshed every frame
@@ -832,6 +864,9 @@ function bootstrap(): void {
     trackingDropped = false;
     dropCount = 0;
     floor.reset();
+    warm.reset();
+    floorY.reset();
+    settle.reset();
     resetAlignment();
     missedTaps = null;
     prevAlignment = null;
@@ -860,6 +895,9 @@ function bootstrap(): void {
       await pending;
       busy = false;
       floor.reset();
+      warm.reset();
+      floorY.reset();
+      settle.reset();
       machine.send('session-started');
     } catch (err) {
       busy = false;
