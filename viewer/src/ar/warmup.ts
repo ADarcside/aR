@@ -11,21 +11,26 @@ export const WARM_MIN_HITS = 20;
 export const WARM_MIN_SPREAD_M = 1;
 /** Tracking must have been unbroken this long to count as steady (ms) */
 export const WARM_TRACK_MS = 1000;
+/** Never wait longer than this with steady tracking, whatever the other needs say (ms) */
+export const WARM_MAX_MS = 10000;
 
 /**
  * "Sweep the floor" gate. Ready after tracking is steady, WARM_MIN_MS since the first frame, at
- * least WARM_MIN_HITS floor hits, and the phone has moved WARM_MIN_SPREAD_M (largest distance from
- * where it started). Call update() once per frame.
+ * least WARM_MIN_HITS floor hits, and WARM_MIN_SPREAD_M of sweep: the phone moved that far, or the
+ * ring swept that far across the floor (a person standing still and turning the phone). After
+ * WARM_MAX_MS with steady tracking it is ready anyway, so it can never hold the AR guide forever.
+ * Call update() once per frame.
  */
 export class WarmUp {
   private start = -1;
   private trackSince = -1;
   private hits = 0;
   private origin: P | null = null;
+  private readonly floorBox = [Infinity, -Infinity, Infinity, -Infinity];
   private spread = 0;
   private ok = false;
 
-  update(now: number, tracking: boolean, floorHit: boolean, camera: P | null): void {
+  update(now: number, tracking: boolean, floorHit: boolean, camera: P | null, floorPoint: P | null = null): void {
     if (this.start < 0) this.start = now;
     if (tracking) {
       if (this.trackSince < 0) this.trackSince = now;
@@ -35,22 +40,31 @@ export class WarmUp {
       if (!this.origin) this.origin = { x: camera.x, y: camera.y, z: camera.z };
       this.spread = Math.max(this.spread, Math.hypot(camera.x - this.origin.x, camera.y - this.origin.y, camera.z - this.origin.z));
     }
+    if (floorPoint) {
+      // Width of the patch of floor the ring has covered (box corner to corner)
+      const f = this.floorBox;
+      f[0] = Math.min(f[0], floorPoint.x);
+      f[1] = Math.max(f[1], floorPoint.x);
+      f[2] = Math.min(f[2], floorPoint.z);
+      f[3] = Math.max(f[3], floorPoint.z);
+      this.spread = Math.max(this.spread, Math.hypot(f[1] - f[0], f[3] - f[2]));
+    }
+    const steady = this.trackSince >= 0 && now - this.trackSince >= WARM_TRACK_MS;
     this.ok =
-      this.trackSince >= 0 &&
-      now - this.trackSince >= WARM_TRACK_MS &&
-      now - this.start >= WARM_MIN_MS &&
-      this.hits >= WARM_MIN_HITS &&
-      this.spread >= WARM_MIN_SPREAD_M;
+      steady &&
+      ((now - this.start >= WARM_MIN_MS && this.hits >= WARM_MIN_HITS && this.spread >= WARM_MIN_SPREAD_M) ||
+        now - this.start >= WARM_MAX_MS);
   }
 
   ready(): boolean {
     return this.ok;
   }
 
-  /** 0..1, the weakest of the needs (drives the progress bar) */
+  /** 0..1, the weakest of the needs, but always full by WARM_MAX_MS (drives the progress bar) */
   progress(now: number): number {
     if (this.start < 0) return 0;
-    return Math.min(1, (now - this.start) / WARM_MIN_MS, this.hits / WARM_MIN_HITS, this.spread / WARM_MIN_SPREAD_M);
+    const needs = Math.min(1, (now - this.start) / WARM_MIN_MS, this.hits / WARM_MIN_HITS, this.spread / WARM_MIN_SPREAD_M);
+    return Math.min(1, Math.max(needs, (now - this.start) / WARM_MAX_MS));
   }
 
   reset(): void {
@@ -58,6 +72,7 @@ export class WarmUp {
     this.trackSince = -1;
     this.hits = 0;
     this.origin = null;
+    this.floorBox.splice(0, 4, Infinity, -Infinity, Infinity, -Infinity);
     this.spread = 0;
     this.ok = false;
   }
@@ -78,11 +93,17 @@ export const NEAR_M = 0.04;
 const KEEP = 240;
 /** Hits needed before the median is trusted */
 export const MIN_FOR_MEDIAN = 15;
+/**
+ * A ring held still this long without the heights agreeing (two floor patches at different
+ * heights, or the map moved the floor) gets its own averaged height instead of waiting forever (ms)
+ */
+export const AGREE_GIVE_UP_MS = 2000;
 
 export class FloorHeight {
   private readonly ys = new Float64Array(KEEP);
   private head = 0;
   private count = 0;
+  private disagreeSince = -1;
 
   push(y: number): void {
     this.ys[this.head] = y;
@@ -113,9 +134,28 @@ export class FloorHeight {
     return hi - lo <= AGREE_M && Math.abs(last - med) <= NEAR_M;
   }
 
+  /**
+   * Height for a tap with the ring held still at averaged height `steadyY` (null: not still):
+   * the median once the heights agree; `steadyY` itself after AGREE_GIVE_UP_MS of holding still
+   * without agreement; else null (keep holding). Call once per frame.
+   */
+  tapY(now: number, steadyY: number | null): number | null {
+    if (steadyY === null) {
+      this.disagreeSince = -1;
+      return null;
+    }
+    if (this.agrees()) {
+      this.disagreeSince = -1;
+      return this.median();
+    }
+    if (this.disagreeSince < 0) this.disagreeSince = now;
+    return now - this.disagreeSince >= AGREE_GIVE_UP_MS ? steadyY : null;
+  }
+
   reset(): void {
     this.head = 0;
     this.count = 0;
+    this.disagreeSince = -1;
   }
 }
 

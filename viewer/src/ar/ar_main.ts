@@ -604,12 +604,15 @@ function bootstrap(): void {
     })();
   }
 
-  /** The averaged tap point once steady and the floor height agrees; y snapped to the median floor height */
+  /**
+   * The averaged tap point once steady and the floor height agrees, y snapped to the median floor
+   * height; after 2 s held still without agreement, the averaged point as it is (never stuck white)
+   */
   function tapPoint(now: number): Vec3 | null {
     const p = sampler.steadyPoint(now, steady);
-    if (!p || !floorY.agrees()) return null;
-    const med = floorY.median();
-    if (med !== null) p.y = med;
+    const y = floorY.tapY(now, p ? p.y : null);
+    if (!p || y === null) return null;
+    p.y = y;
     return p;
   }
 
@@ -748,6 +751,8 @@ function bootstrap(): void {
         }
       }
       resetAlignment();
+      // The floor height is learned again at the cross: the map may have moved it since, or this is another pair
+      floorY.reset();
       machine.send(state === 'confirm' ? 'redo' : 'realign');
     }
   }
@@ -782,12 +787,16 @@ function bootstrap(): void {
         currentPoint(tapB, pb);
         const moved = settle.push(info.time, [pa.x, pa.z, pb.x, pb.z]);
         if (moved !== null) settleCm = moved;
-      } else settle.reset();
+      } else {
+        settle.reset();
+        settleCm = null;
+      }
       if (settleCm !== null && tapA && tapB) parts.push(`map ${settleCm <= SETTLED_CM ? 'settled' : 'settling'} · ${settleCm.toFixed(1)} cm/2 s`);
       if (driftCm.length > 0) parts.push(`drift ${driftCm.join(', ')} cm`);
       const h = info.heightAboveFloorM;
       const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
-      parts.push(`track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}${h !== null ? ` · h ${h.toFixed(2)} m` : ''}`);
+      const flags = `${anchorFree ? ' · anchor free' : ''}${warmupOn ? '' : ' · no warm-up'}`;
+      parts.push(`track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}${h !== null ? ` · h ${h.toFixed(2)} m` : ''}${flags}`);
       // Each mark's anchor: none (not made), wait (made, not placed yet), lost, or how far ARCore
       // has moved it since the tap (cm), which is the drift the anchor corrects
       const anchorState = (r: TapRecord | null): string => {
@@ -826,7 +835,7 @@ function bootstrap(): void {
       // White ring on any surface while searching, so aiming shows something; only floor counts
       view?.setRing(info.floorMatrix ?? info.anyMatrix, false);
       if (info.floorPoint) floorY.push(info.floorPoint.y);
-      warm.update(info.time, info.tracking, info.floorMatrix !== null, info.camera);
+      warm.update(info.time, info.tracking, info.floorMatrix !== null, info.camera, info.floorPoint);
       const found = floor.update(info.time, info.floorMatrix !== null);
       if (found && (!warmupOn || warm.ready())) machine.send('floor-steady');
     } else if (state === 'align-a' || state === 'align-b') {
