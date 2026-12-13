@@ -38,6 +38,10 @@ def build_colmap_commands(
     sequential_overlap: int = 10,
     use_gpu: bool = False,
     gpu_option_prefixes: tuple = ("FeatureExtraction", "FeatureMatching"),
+    loop_detection: bool = False,
+    loop_detection_period: Optional[int] = None,
+    vocab_tree_num_images: int = 50,
+    vocab_tree_path: Optional[Union[str, Path]] = None,
 ) -> Dict[str, List[str]]:
     """
     Builds the complete set of COLMAP CLI commands.
@@ -74,6 +78,49 @@ def build_colmap_commands(
             db,
             "--SequentialMatching.overlap",
             str(sequential_overlap),
+            f"--{gpu_option_prefixes[1]}.use_gpu",
+            "1" if use_gpu else "0",
+        ]
+        # Loop detection re-matches frames that look alike far apart in the video (the walk coming back to a
+        # wall it saw earlier). It needs COLMAP's vocabulary tree file; without the file the matcher stays plain.
+        # COLMAP 3.12+ (FeatureExtraction.* options; the finale's 4.x) reads only FAISS vocab trees
+        # (vocab_tree_faiss_*.bin) and aborts on the old FLANN files; older builds are the other way round.
+        tree_ok = True
+        if loop_detection and vocab_tree_path:
+            new_colmap = gpu_option_prefixes[0] == "FeatureExtraction"
+            is_faiss = "faiss" in Path(vocab_tree_path).name.lower()
+            if new_colmap != is_faiss:
+                tree_ok = False
+                print(f"[s03_poses WARNING] vocab tree {Path(vocab_tree_path).name} does not match this COLMAP "
+                      f"({'FAISS' if new_colmap else 'FLANN'} format needed; scripts/finale.sh --setup fetches the "
+                      f"right one); sequential matching without loop detection")
+        if loop_detection and vocab_tree_path and tree_ok and Path(vocab_tree_path).is_file():
+            match_cmd += [
+                "--SequentialMatching.loop_detection", "1",
+                "--SequentialMatching.vocab_tree_path", str(Path(vocab_tree_path).resolve()),
+            ]
+            if loop_detection_period:   # COLMAP default 10: check every Nth frame; 5 found more loops on Room 3
+                match_cmd += ["--SequentialMatching.loop_detection_period", str(int(loop_detection_period))]
+        elif loop_detection and tree_ok:
+            print(f"[s03_poses WARNING] colmap.loop_detection is on but vocab tree file not found "
+                  f"({vocab_tree_path}); sequential matching without loop detection")
+    elif matcher == "vocab_tree":
+        # Retrieval matching: each frame is matched with its 50 most similar frames (found with the vocabulary tree)
+        # instead of every other frame. Room 3 (9-10 Dec): CPU SIFT, 1,000 frames, matching 46 min vs 3.6 h exhaustive,
+        # poses as good as SiftGPU exhaustive and the room size check passed. Needs the FAISS tree on COLMAP 4.x.
+        if not vocab_tree_path or not Path(vocab_tree_path).is_file():
+            raise FileNotFoundError(
+                f"colmap.matcher: vocab_tree needs the vocabulary tree file ({vocab_tree_path}); "
+                f"run scripts/finale.sh --setup once with internet")
+        match_cmd = [
+            "colmap",
+            "vocab_tree_matcher",
+            "--database_path",
+            db,
+            "--VocabTreeMatching.vocab_tree_path",
+            str(Path(vocab_tree_path).resolve()),
+            "--VocabTreeMatching.num_images",
+            str(int(vocab_tree_num_images)),
             f"--{gpu_option_prefixes[1]}.use_gpu",
             "1" if use_gpu else "0",
         ]
@@ -427,6 +474,12 @@ def run_s03_poses(
     camera_model = str(c_cfg.get("camera_model", "SIMPLE_RADIAL"))
     matcher = str(c_cfg.get("matcher", "exhaustive"))
     sequential_overlap = int(c_cfg.get("sequential_overlap", 10))
+    loop_detection = bool(c_cfg.get("loop_detection", False))
+    vocab_tree_path = c_cfg.get("vocab_tree_path")
+    vocab_tree_num_images = int(c_cfg.get("vocab_tree_num_images", 50))
+    loop_period = int(c_cfg["loop_detection_period"]) if c_cfg.get("loop_detection_period") else None
+    if vocab_tree_path:
+        vocab_tree_path = Path(str(vocab_tree_path)).expanduser()
     # Licence: COLMAP's GPU SIFT is SiftGPU (non-commercial licence). CPU SIFT (VLFeat, BSD) is the default.
     use_gpu = bool(c_cfg.get("use_gpu", False))
     # "global" = COLMAP 4.x global_mapper (GLOMAP), much faster than incremental on 400+ frames
@@ -455,6 +508,10 @@ def run_s03_poses(
             camera_model=camera_model,
             matcher=matcher,
             sequential_overlap=sequential_overlap,
+            loop_detection=loop_detection,
+            loop_detection_period=loop_period,
+            vocab_tree_num_images=vocab_tree_num_images,
+            vocab_tree_path=vocab_tree_path,
             use_global_mapper=use_global_mapper,
             use_gpu=use_gpu,
             gpu_option_prefixes=colmap_gpu_option_prefixes(),

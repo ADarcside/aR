@@ -113,6 +113,9 @@ def run_s06_normalize(
     if frame_err > 0.02 or frame_err > 0.5 * other_err:
         fail(frame_errs, "best <= 0.02 and clearly better than the alternative",
              "COLMAP points do not line up with the splat; cannot map poses into the splat frame")
+    # 4x4 splat_from_colmap for the chosen frame (splat = s * (T @ [p;1])); transform.json keeps world_from_colmap
+    splat_from_colmap = np.eye(4)
+    splat_from_colmap[:3, :] = s_dp * np.asarray(t_dp, dtype=np.float64)
     centers_c, ups_c, _ = nz.camera_centers_and_ups(images)
     centers = nz.colmap_to_splat_points(centers_c, t_dp, s_dp)
     up = nz.colmap_to_splat_dirs(ups_c, t_dp).mean(axis=0)
@@ -261,6 +264,36 @@ def run_s06_normalize(
                     walls_xz = None
     world_cams = nz.apply(m, centers)
 
+    # Pinned transform (finale: preview then full training on the same poses). The splat frame comes from the
+    # COLMAP poses, which both trainings share, so the preview's world_from_splat places the full scene in the
+    # same frame and every tag made on the preview stays valid. Sanity check: the cameras must still land at
+    # a sensible height above the floor.
+    pinned_bounds: Optional[Dict[str, float]] = None
+    pin_cfg = n_cfg.get("pin_transform")
+    if pin_cfg:
+        pin_file = Path(str(pin_cfg)).expanduser()
+        if not pin_file.is_file():
+            fail(str(pin_file), "normalize.pin_transform points to a transform.json", f"Pinned transform not found: {pin_file}")
+        pin = json.loads(pin_file.read_text())
+        if pin.get("world_from_colmap"):
+            # Pin through the COLMAP frame both trainings share: correct even if this training's splat frame
+            # (Nerfstudio dataparser transform, or the frame the exporter wrote) differs from the preview's
+            m = nz.from_column_major(pin["world_from_colmap"]) @ np.linalg.inv(splat_from_colmap)
+        else:
+            m = nz.from_column_major(pin["world_from_splat"])
+        scale = float(np.cbrt(abs(np.linalg.det(m[:3, :3]))))
+        scale_method = f"pinned:{pin.get('scale_method', 'unknown')}"
+        origin_source = f"pinned from {pin_file}"
+        world_cams = nz.apply(m, centers)
+        walls_xz = None
+        room_box = None
+        pinned_bounds = pin.get("bounds")
+        cam_y_pinned = float(np.median(world_cams[:, 1]))
+        if not 0.8 <= cam_y_pinned <= 2.5:
+            fail(cam_y_pinned, "median camera height 0.8-2.5 m with the pinned transform",
+                 "The pinned transform does not fit these poses (different COLMAP run?); remove normalize.pin_transform")
+        room_metrics["pinned_transform"] = str(pin_file)
+
     # Shape checks. A smooth stretch along one axis in the COLMAP poses keeps reprojection low,
     # so S03 cannot see it (room 2, 17 Nov: 1.8x along the length, width and height correct).
     # Both checks need the taped room size; "warn" lets a venue continue on purpose.
@@ -317,7 +350,9 @@ def run_s06_normalize(
     clean_path = r_dir / CLEAN_PLY_NAME
 
     kept_world = world_xyz[keep]
-    if walls_xz:
+    if pinned_bounds:
+        bounds_xz = dict(pinned_bounds)
+    elif walls_xz:
         inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
         bounds_xz = {
             "minX": round(walls_xz[0][0] + inset, 3), "maxX": round(walls_xz[0][1] - inset, 3),
@@ -459,6 +494,7 @@ def run_s06_normalize(
     transform = {
         "schema_version": 1,
         "world_from_splat": nz.to_column_major(m),
+        "world_from_colmap": nz.to_column_major(m @ splat_from_colmap),
         "scale": scale,
         "method": "floor_ransac+tape_pair",
         "scale_method": scale_method,
