@@ -33,6 +33,7 @@ DEFAULTS: Dict[str, Any] = {
     "junk_max_surface": 1,      # ... and at most this many say surface
     "plane_tol_m": 0.12,        # an occupied cell this close to a fitted plane is wall/floor/ceiling
     "smear_scale_cells": 3.0,   # occupied cell whose median splat is wider than this many cells
+    "max_cells": 6_000_000,     # refuse a box bigger than this (memory: ~25 bytes per cell plus centres)
 }
 
 
@@ -56,8 +57,10 @@ class Cells:
     labels: np.ndarray = field(default=None)
 
     def centres(self) -> np.ndarray:
-        idx = np.indices(self.shape).reshape(3, -1).T
-        return self.lo + (idx + 0.5) * self.cell
+        if getattr(self, "_centres", None) is None:      # cached: carve() asks once per photo
+            idx = np.indices(self.shape).reshape(3, -1).T
+            self._centres = self.lo + (idx + 0.5) * self.cell
+        return self._centres
 
     def index_of(self, xyz: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         ij = np.floor((xyz - self.lo) / self.cell).astype(np.int64)

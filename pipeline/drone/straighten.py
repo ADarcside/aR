@@ -57,11 +57,27 @@ def check_model(model_dir: Path, dims: Dict[str, Any], cfg: Dict[str, Any]) -> D
     return {"grid": grid, "check": rg.stretch_check(grid, cfg)}
 
 
+def _axes_ambiguous(grid: Dict[str, Any], cfg: Dict[str, Any]) -> bool:
+    """The grid calls the model's longer horizontal span 'length'. If the model is stretched along the width enough,
+    that guess is wrong. Ambiguous when the swapped reading is also a correction the ladder would accept."""
+    sp, tp = grid["spans_model"], grid["taped_m"]
+    if not (sp.get("length") and sp.get("width") and sp.get("height")):
+        return False
+    alt = [tp["length"] / sp["width"], tp["width"] / sp["length"], tp["height"] / sp["height"]]
+    k = float(np.median(alt))
+    r = [a / k for a in alt]
+    lim = cfg["max_axis_ratio"]
+    return max(r) <= lim and min(r) >= 1 / lim and max(r) / min(r) <= cfg["max_spread_ratio"]
+
+
 def rescale_plan(grid: Dict[str, Any], check: Dict[str, Any], cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Model -> metric affine (3x3 M and offset) or a refusal. Needs all 3 directions trusted."""
     s = grid["scale_m_per_unit"]
     if not all(s.get(k) for k in rg.DIRECTIONS):
         return {"ok": False, "why": "needs length, width and height all taped and trusted (an open side leaves one unknown)"}
+    if _axes_ambiguous(grid, cfg):
+        return {"ok": False, "why": "length and width could be swapped (the model's long side may be the taped width): "
+                                    "a per-direction rescale could stretch the wrong way; refilm or check by eye"}
     if not check.get("even", False):
         return {"ok": False, "why": "stretch is uneven (a wall's position moves along the room): a straight rescale cannot fix it; needs B3"}
     k = check["median_scale"]
@@ -242,7 +258,8 @@ def apply_rescale(src: Path, dst: Path, plan: Dict[str, Any], cfg: Dict[str, Any
 
 
 def run_ladder(model_dir: Path, dims: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None,
-               rerun: Optional[Callable[[], Path]] = None, log=print) -> Dict[str, Any]:
+               rerun: Optional[Callable[[], Path]] = None, log=print,
+               restore: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
     """Returns the report; its 'model_dir' is the model to use and 'final' is pass | fail | unknown."""
     cfg = merged(cfg)
     steps: List[Dict[str, Any]] = []
@@ -251,10 +268,26 @@ def run_ladder(model_dir: Path, dims: Dict[str, Any], cfg: Optional[Dict[str, An
     steps.append({"step": "check", **res["check"]})
     log(f"[grid] stretch check: {res['check']['verdict']} {res['check'].get('error_pct', '')}")
     if res["check"]["verdict"] == "fail" and cfg["retry"] and rerun is not None:
-        cur = Path(rerun())
-        res = check_model(cur, dims, cfg)
-        steps.append({"step": "B1 retry exhaustive", **res["check"]})
-        log(f"[grid] after exhaustive retry: {res['check']['verdict']} {res['check'].get('error_pct', '')}")
+        first = res
+        try:
+            new_dir = Path(rerun())
+            res2 = check_model(new_dir, dims, cfg)
+        except (RuntimeError, ValueError, IndexError, OSError) as e:
+            res2, new_dir = None, None
+            steps.append({"step": "B1 retry exhaustive", "applied": False, "why": f"retry failed: {e}"})
+            log(f"[grid] exhaustive retry failed ({e}); keeping the first model")
+        if res2 is not None:
+            worse = max(res2["check"].get("error_pct", {}).values(), default=1e9) > \
+                max(first["check"].get("error_pct", {}).values(), default=1e9)
+            steps.append({"step": "B1 retry exhaustive", "kept": "first" if worse else "retry", **res2["check"]})
+            log(f"[grid] after exhaustive retry: {res2['check']['verdict']} {res2['check'].get('error_pct', '')}")
+            if worse:
+                if restore is not None:
+                    restore()
+            else:
+                cur, res = new_dir, res2
+        elif restore is not None:
+            restore()
     if res["check"]["verdict"] == "fail" and cfg["rescale"]:
         plan = rescale_plan(res["grid"], res["check"], cfg)
         if plan["ok"] and cfg["rescale_mode"] == "splats":
@@ -262,8 +295,10 @@ def run_ladder(model_dir: Path, dims: Dict[str, Any], cfg: Optional[Dict[str, An
             path.write_text(json.dumps({k: plan[k] for k in ("stretch_matrix", "stretch_offset", "ratios", "units")}, indent=1))
             steps.append({"step": "B2 per-direction rescale", "applied": "after training (splats)", "file": str(path),
                           "ratios": plan["ratios"], "predicted_error_pct": 0.0})
-            res["check"] = {**res["check"], "verdict": "pass", "rescale_pending": True}
-            log("[grid] rescale planned for the trained splats: " + str(plan["ratios"]))
+            # Nothing applies grid_rescale.json to the trained splats yet (S06 consumer not built), so this is
+            # NOT a pass: the gate still sees it (grid.gate: warn lets the run continue).
+            res["check"] = {**res["check"], "verdict": "rescale_pending", "rescale_pending": True}
+            log("[grid] rescale planned for the trained splats (not applied yet: no S06 step reads it): " + str(plan["ratios"]))
         elif plan["ok"]:
             backup = cur.parent / (cur.name + "_before_rescale")
             if backup.exists():

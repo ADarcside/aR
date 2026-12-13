@@ -519,11 +519,17 @@ def run_s03_poses(
         )
         ok = execute_colmap(cmds, log_dir=logs, timeout_s=colmap_timeout_s)
 
+        first_dir = s_dir.parent / (s_dir.name + "_first_try")
+        first_db = db_path.with_name(db_path.stem + "_first_try.db")
+
         def _rerun_exhaustive() -> Path:
-            # drone ladder B1: fresh database, same frames, the slow but stronger matcher
-            for child in s_dir.iterdir():
-                shutil.rmtree(child, ignore_errors=True) if child.is_dir() else child.unlink()
-            db_path.unlink(missing_ok=True)
+            # drone ladder B1: fresh database, same frames, the slow but stronger matcher. The first model is
+            # moved aside (not deleted) so the ladder can keep it if the retry fails or is worse.
+            shutil.rmtree(first_dir, ignore_errors=True)
+            s_dir.rename(first_dir)
+            if db_path.exists():
+                db_path.replace(first_db)
+            s_dir.mkdir(parents=True, exist_ok=True)
             cmds2 = build_colmap_commands(
                 database_path=db_path, image_path=image_dir, output_path=s_dir, camera_model=camera_model,
                 matcher="exhaustive", use_global_mapper=use_global_mapper, use_gpu=use_gpu,
@@ -531,7 +537,20 @@ def run_s03_poses(
             )
             if not execute_colmap(cmds2, log_dir=logs, timeout_s=colmap_timeout_s):
                 raise RuntimeError("exhaustive retry failed")
-            return discover_and_parse_components(s_dir)[0]["dir"]
+            comps = discover_and_parse_components(s_dir)
+            if not comps:
+                raise RuntimeError("exhaustive retry produced no model")
+            return Path(comps[0]["dir"])
+
+        def _restore_first() -> None:
+            if first_dir.is_dir():
+                shutil.rmtree(s_dir, ignore_errors=True)
+                first_dir.rename(s_dir)
+                if first_db.exists():
+                    first_db.replace(db_path)
+
+        if matcher == "exhaustive":      # already the strong matcher: a retry would only repeat it
+            _rerun_exhaustive = None  # noqa: F811
         if not ok:
             fail_gate(
                 gate="G3",
@@ -562,7 +581,8 @@ def run_s03_poses(
     grid_cfg = config.get("grid", {})
     grid_report = None
     if grid_cfg.get("enabled") and capture_path and largest.get("dir"):
-        grid_report = _run_grid_ladder(largest["dir"], capture_path, grid_cfg, locals().get("_rerun_exhaustive"), report_path, start_time)
+        grid_report = _run_grid_ladder(largest["dir"], capture_path, grid_cfg, locals().get("_rerun_exhaustive"),
+                                       report_path, start_time, restore=locals().get("_restore_first"))
         components = discover_and_parse_components(s_dir)
         largest = components[0]
         num_components = len(components)
@@ -676,7 +696,7 @@ def run_s03_poses(
     return poses_data
 
 
-def _run_grid_ladder(model_dir, capture_path, grid_cfg, rerun, report_path, start_time):
+def _run_grid_ladder(model_dir, capture_path, grid_cfg, rerun, report_path, start_time, restore=None):
     """Plan v2 A2 + B1/B2: stretch check against the taped room, retry, rescale, gate (grid.gate: fail|warn)."""
     from pipeline.drone import straighten
 
@@ -688,7 +708,7 @@ def _run_grid_ladder(model_dir, capture_path, grid_cfg, rerun, report_path, star
     cfg = dict(grid_cfg)
     cfg.setdefault("open_sides", capture.get("open_sides", []))
     try:
-        rep = straighten.run_ladder(Path(model_dir), dims, cfg, rerun=rerun)
+        rep = straighten.run_ladder(Path(model_dir), dims, cfg, rerun=rerun, restore=restore)
     except ValueError as e:
         print(f"[s03_poses WARNING] grid could not be built: {e}")
         return {"final": "unknown", "why": str(e)}
@@ -697,9 +717,11 @@ def _run_grid_ladder(model_dir, capture_path, grid_cfg, rerun, report_path, star
     grid_path = Path(report_path).parent / "room_grid.json"
     grid_path.write_text(json.dumps(rep["grid"], indent=1))
     out["grid_file"] = str(grid_path)
-    if rep["final"] == "fail":
+    if rep["final"] in ("fail", "rescale_pending"):
         msg = (f"model still disagrees with the taped room after the ladder: {rep['check'].get('error_pct')} "
                f"(worst direction: {rep['check'].get('worst_direction')}); film more passes along that direction")
+        if rep["final"] == "rescale_pending":
+            msg += "; a per-direction rescale is planned in grid_rescale.json but no later stage applies it yet"
         if str(grid_cfg.get("gate", "fail")).lower() == "warn":
             print(f"[s03_poses WARNING] {msg}; grid.gate is 'warn', continuing")
         else:

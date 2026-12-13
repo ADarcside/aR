@@ -260,6 +260,9 @@ def run_s06_normalize(
                 if dims_mode == "walls":
                     room_box = {"min": [walls_xz[0][0], 0.0, walls_xz[2][0]],
                                 "max": [walls_xz[0][1], max(height_m, (ceiling or 0) * k), walls_xz[2][1]]}
+                    # unpadded wall box for later readers (drone); room_box_min/max in the metrics are padded
+                    room_metrics["room_box_walls_min"] = [round(float(v), 3) for v in room_box["min"]]
+                    room_metrics["room_box_walls_max"] = [round(float(v), 3) for v in room_box["max"]]
                 else:
                     walls_xz = None
     world_cams = nz.apply(m, centers)

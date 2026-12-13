@@ -202,7 +202,7 @@ def test_grid_flags_stretch_and_names_direction(tmp_path):
 def test_ladder_splat_rescale_writes_plan(tmp_path):
     d = make_model(tmp_path, stretch=(1.0, 1.0, 1.3))
     rep = st.run_ladder(d, DIMS, {"retry": False}, log=lambda *_: None)
-    assert rep["final"] == "pass" and rep["check"]["rescale_pending"]
+    assert rep["final"] == "rescale_pending" and rep["check"]["rescale_pending"]   # planned, not applied: not a pass
     plan = json.loads((tmp_path / "grid_rescale.json").read_text())
     L = np.array(plan["stretch_matrix"])
     assert np.allclose(L, L.T) and np.linalg.det(L) > 0          # a pure stretch, no rotation
@@ -240,7 +240,7 @@ def test_ladder_retry_is_called_once_then_rescale(tmp_path):
     d = make_model(tmp_path, stretch=(1.3, 1.0, 1.0))
     calls = []
     rep = st.run_ladder(d, DIMS, {}, rerun=lambda: calls.append(1) or d, log=lambda *_: None)
-    assert len(calls) == 1 and rep["final"] == "pass"
+    assert len(calls) == 1 and rep["final"] == "rescale_pending"
 
 
 def test_open_side_leaves_direction_unknown_and_refuses_rescale(tmp_path):
@@ -260,9 +260,9 @@ def test_crazy_stretch_is_refused(tmp_path):
 
 def test_grid_planes_and_box_skip_open_sides():
     pl = rg.planes_from_grid([0, 0, 0], [6, 2.6, 3.4], ["width_max", "ceiling"], 0)
-    assert len(pl) == 4   # 2 length walls + width_min + floor
+    assert len(pl) == 3   # 2 length walls + floor: one open width side makes both width sides untrusted
     lo, hi = rg.box_bounds([0, 0, 0], [6, 2.6, 3.4], ["width_max", "ceiling"], 0)
-    assert np.isinf(hi[2]) and np.isinf(hi[1]) and np.isfinite(hi[0])
+    assert np.isinf(hi[2]) and np.isinf(lo[2]) and np.isinf(hi[1]) and np.isfinite(hi[0])
 
 
 def test_drone_uses_grid_box_for_outside_label():
@@ -287,8 +287,11 @@ def test_s03_runs_the_ladder_and_gates(tmp_path):
     with pytest.raises(GateFailure):
         run_s03_poses(sparse, 48, tmp_path / "run2", config_path=cfg, capture_path=cap)
     cfg.write_text(cfg.read_text().replace("rescale: false", "rescale: true"))
-    out = run_s03_poses(sparse, 48, tmp_path / "run3", config_path=cfg, capture_path=cap)
-    assert out["room_grid"]["final"] == "pass" and out["room_grid"]["check"]["rescale_pending"]
+    with pytest.raises(GateFailure):          # a planned rescale that nothing applies yet still gates
+        run_s03_poses(sparse, 48, tmp_path / "run3", config_path=cfg, capture_path=cap)
+    cfg.write_text(cfg.read_text().replace("gate: fail", "gate: warn"))
+    out = run_s03_poses(sparse, 48, tmp_path / "run4", config_path=cfg, capture_path=cap)
+    assert out["room_grid"]["final"] == "rescale_pending" and out["room_grid"]["check"]["rescale_pending"]
 
 
 def test_grid_off_by_default_leaves_s03_alone(tmp_path):
@@ -301,3 +304,43 @@ def test_grid_off_by_default_leaves_s03_alone(tmp_path):
     cfg.write_text("colmap:\n  min_registered_ratio: 0.0\n  max_reproj_px: 5.0\n  drop_far_cameras: false\n")
     out = run_s03_poses(sparse, 48, tmp_path / "run", config_path=cfg, capture_path=cap)
     assert out["room_grid"] is None
+
+
+def test_width_stretched_past_length_is_ambiguous_and_refused(tmp_path):
+    # width 3.4 x 1.9 = 6.46 > length 6.0: the grid's 'length' is really the width; never rescale the wrong way
+    d = make_model(tmp_path, stretch=(1.0, 1.0, 1.9))
+    rep = st.run_ladder(d, DIMS, {"retry": False, "max_axis_ratio": 2.0, "max_spread_ratio": 3.0}, log=lambda *_: None)
+    b2 = [s for s in rep["steps"] if s["step"].startswith("B2")][0]
+    assert b2["applied"] is False and "swapped" in b2["why"]
+
+
+def test_taped_width_longer_than_length_is_sorted(tmp_path):
+    d = make_model(tmp_path)
+    res = st.check_model(d, {"length": 3.4, "width": 6.0, "height": 2.6}, st.merged({}))
+    assert res["check"]["verdict"] == "pass"
+
+
+def test_retry_failure_keeps_first_model(tmp_path):
+    d = make_model(tmp_path, stretch=(1.3, 1.0, 1.0))
+    restored = []
+    def boom():
+        raise RuntimeError("colmap died")
+    rep = st.run_ladder(d, DIMS, {"rescale": False}, rerun=boom, restore=lambda: restored.append(1), log=lambda *_: None)
+    assert restored == [1] and rep["final"] == "fail" and rep["model_dir"] == str(d)
+
+
+def test_worse_retry_is_dropped(tmp_path):
+    good = make_model(tmp_path / "a", stretch=(1.2, 1.0, 1.0))
+    worse = make_model(tmp_path / "b", stretch=(1.4, 1.0, 1.0))
+    restored = []
+    rep = st.run_ladder(good, DIMS, {"rescale": False}, rerun=lambda: worse, restore=lambda: restored.append(1),
+                        log=lambda *_: None)
+    assert restored == [1] and rep["model_dir"] == str(good)
+
+
+def test_zbuffer_drops_hidden_points():
+    cam = {"c": np.zeros(3), "R": np.eye(3)}
+    intr = {"fx": 100.0, "fy": 100.0, "cx": 50.0, "cy": 50.0}
+    pts = np.array([[0.0, 0.0, 2.0], [0.001, 0.0, 5.0], [0.4, 0.0, 2.0]])   # 2nd hides behind the 1st
+    uv, z = zbuffer_points(cam, intr, pts, (100, 100))
+    assert sorted(z.tolist()) == [2.0, 2.0]

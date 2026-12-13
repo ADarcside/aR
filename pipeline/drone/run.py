@@ -23,15 +23,26 @@ from pipeline.drone import roomgrid as rg
 from pipeline.drone import stretch as ds
 
 
-def zbuffer_points(cam: Dict[str, Any], intr: Dict[str, float], pts: np.ndarray, size) -> tuple:
-    """Pixels (u,v) and depths z of world points seen by a camera (R = cam_from_world, c = centre)."""
+def zbuffer_points(cam: Dict[str, Any], intr: Dict[str, float], pts: np.ndarray, size, block: int = 8,
+                   keep_within: float = 1.1) -> tuple:
+    """Pixels (u,v) and depths z of world points seen by a camera (R = cam_from_world, c = centre).
+    Coarse z-buffer: in each block x block pixel tile only points within keep_within x the nearest depth are kept,
+    so points hidden behind a nearer surface don't pull the depth fit."""
     pc = (pts - cam["c"]) @ cam["R"].T
     z = pc[:, 2]
     ok = z > 0.2
     u = intr["fx"] * pc[ok, 0] / z[ok] + intr["cx"]
     v = intr["fy"] * pc[ok, 1] / z[ok] + intr["cy"]
     inside = (u >= 0) & (u < size[0]) & (v >= 0) & (v < size[1])
-    return np.stack([u[inside], v[inside]], 1), z[ok][inside]
+    u, v, z = u[inside], v[inside], z[ok][inside]
+    if len(z):
+        nbx = int(size[0]) // block + 1
+        tile = (v.astype(int) // block) * nbx + (u.astype(int) // block)
+        near = np.full(int(tile.max()) + 1, np.inf)
+        np.minimum.at(near, tile, z)
+        vis = z <= keep_within * near[tile]
+        u, v, z = u[vis], v[vis], z[vis]
+    return np.stack([u, v], 1), z
 
 
 def run_drone(scene, cams: Dict[str, Any], depth_fn: Callable[[str], Optional[np.ndarray]], box_lo: Sequence[float],
@@ -44,6 +55,10 @@ def run_drone(scene, cams: Dict[str, Any], depth_fn: Callable[[str], Optional[np
     resolution given by `size` (w, h) or None to skip that photo. Returns report dict with cells, junk mask.
     """
     c = dc.merged(cfg)
+    n_cells = int(np.prod(np.ceil((np.asarray(box_hi, float) - np.asarray(box_lo, float)) / c["cell_m"])))
+    if n_cells > c.get("max_cells", 6_000_000):
+        raise ValueError(f"drone box needs {n_cells} cells (limit {c.get('max_cells', 6_000_000)}): box too big, "
+                         "pass the room's wall box or a tighter one")
     cells = dc.make_cells(box_lo, box_hi, c["cell_m"])
     scale_max = 2.0 * scene.sc.max(1)
     dc.add_splats(cells, scene.w, scene.op, scale_max, c["min_opacity"])
@@ -84,7 +99,8 @@ def save(out: Path, res: Dict[str, Any]) -> None:
     cl = res["cells"]
     np.savez_compressed(out / "cells.npz", labels=cl.labels, free=cl.free, surf=cl.surf, seen=cl.seen, mass=cl.mass,
                         lo=cl.lo, cell=cl.cell)
-    np.save(out / "junk_candidates.npy", np.flatnonzero(res["junk"] | res["outside"]))
+    np.save(out / "junk_candidates.npy", np.flatnonzero(res["junk"]))           # free-space evidence
+    np.save(out / "outside_suspects.npy", np.flatnonzero(res["outside"]))       # position only: weaker, kept apart
     (out / "report.json").write_text(json.dumps(res["report"], indent=1))
 
 
@@ -123,13 +139,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:  # pragma: no cover (need
         uv, z = zbuffer_points(cams["cams"][name], intr, pts, size)
         return dd.metric_depth(model(rgb), uv, z)
 
-    box = (scene.w.min(0), scene.w.max(0))
+    # cell box: the bulk of the opaque splats (a far floater would otherwise blow the cell count up)
+    opq = scene.w[scene.op > 0.5]
+    box = (np.percentile(opq, 0.5, axis=0) - 0.3, np.percentile(opq, 99.5, axis=0) + 0.3)
     gbox, osides, laxis = None, (), 0
     m = tr.get("metrics", {})
-    if a.capture and m.get("room_box_min") and m.get("room_box_max"):
+    # only S06's measured wall box counts as the grid (room_box_min/max is padded, and is a splat-percentile
+    # box when the run was pinned or had no tape dims)
+    if a.capture and m.get("room_box_walls_min") and m.get("room_box_walls_max"):
         osides = tuple(json.loads(a.capture.read_text()).get("open_sides", []))
-        gbox = (m["room_box_min"], m["room_box_max"])
+        gbox = (m["room_box_walls_min"], m["room_box_walls_max"])
         laxis = 0 if m.get("length_axis", "x") == "x" else 2
+    elif a.capture:
+        print("[drone] transform.json has no measured wall box (pinned run or no tape dims): grid not used")
     res = run_drone(scene, cams, depth_fn, box[0], box[1], max_cams=a.max_cams, grid_box=gbox, open_sides=osides,
                     length_axis=laxis)
     save(a.out, res)

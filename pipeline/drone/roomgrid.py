@@ -55,6 +55,9 @@ def build_room_grid(images: Dict[int, Dict[str, Any]], points: np.ndarray, dims:
                     open_sides: Sequence[str] = (), cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """images: parsed images.txt; points: (N,3) COLMAP points (model units); dims: {length,width,height} metres."""
     c = _cfg(cfg)
+    dims = dict(dims)
+    if float(dims["width"]) > float(dims["length"]):     # the grid calls the longer horizontal side 'length'
+        dims["length"], dims["width"] = dims["width"], dims["length"]
     bad = [s for s in open_sides if s not in SIDES]
     if bad:
         raise ValueError(f"unknown open side {bad}; use {SIDES}")
@@ -151,11 +154,23 @@ def stretch_check(grid: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None) ->
             "stretch_ratio": {key: round(v / k, 3) for key, v in est.items()}}
 
 
+def _open_dirs(open_sides: Sequence[str]) -> set:
+    """Open sides per direction. Which end is 'min' depends on the model's frame, which the operator can't know,
+    so one open side of a direction makes both of its sides untrusted (fewer suspects, never more)."""
+    s = set(open_sides)
+    out = set()
+    for d in ("length", "width"):
+        if {f"{d}_min", f"{d}_max"} & s:
+            out |= {f"{d}_min", f"{d}_max"}
+    return out | ({"ceiling"} & s)
+
+
 def planes_from_grid(box_lo: Sequence[float], box_hi: Sequence[float], open_sides: Sequence[str] = (),
                      length_axis: int = 0) -> List[Dict[str, Any]]:
     """Walls, floor and ceiling of the taped box in the S06 world frame (y up, metres) for the drone.
     box_lo/hi: world box (e.g. S06 room_box). Open sides are skipped (the drone then ignores them)."""
     lo, hi = np.asarray(box_lo, float), np.asarray(box_hi, float)
+    open_sides = _open_dirs(open_sides)
     names = {("length", 0): "length_min", ("length", 1): "length_max", ("width", 0): "width_min", ("width", 1): "width_max"}
     width_axis = 2 - length_axis
     planes = []
@@ -176,6 +191,7 @@ def box_bounds(box_lo: Sequence[float], box_hi: Sequence[float], open_sides: Seq
                length_axis: int = 0) -> tuple:
     """(lo, hi) of the taped box with -inf/+inf on open sides, so open sides are never used as walls."""
     lo, hi = np.asarray(box_lo, float).copy(), np.asarray(box_hi, float).copy()
+    open_sides = _open_dirs(open_sides)
     width_axis = 2 - length_axis
     for ax, a, b in ((length_axis, "length_min", "length_max"), (width_axis, "width_min", "width_max")):
         if a in open_sides:
