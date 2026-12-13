@@ -102,7 +102,9 @@ function bootstrap(): void {
   /** ?fitscale=1: a 3-10% gap between tapped and tagged mark distance fixes the scale instead of failing */
   const fitScale = params.get('fitscale') === '1';
   /** ?nowarmup=1: skip the sweep-the-floor gate before the first tap */
-  const warmupOn = params.get('nowarmup') !== '1';
+  /** ?classic=1: the PR 58 tap behaviour exactly (no warm-up, no height gate or snap, 0.3 s average), to compare */
+  const classic = params.get('classic') === '1';
+  const warmupOn = params.get('nowarmup') !== '1' && !classic;
   /** ?anchor=free: pin taps with a free anchor at the tap point, not on the floor plane under the ring */
   const anchorFree = params.get('anchor') === 'free';
   /** ?qr=1: a printable sheet of QR codes for this room instead of the AR guide */
@@ -118,7 +120,7 @@ function bootstrap(): void {
   let view: ArScene | null = null;
   let session: ArSession | null = null;
   const floor = new FloorWatch();
-  const sampler = new TapSampler();
+  const sampler = new TapSampler(classic ? 300 : undefined);
   const warm = new WarmUp();
   const floorY = new FloorHeight();
   const settle = new SettleMeter();
@@ -610,6 +612,7 @@ function bootstrap(): void {
    */
   function tapPoint(now: number): Vec3 | null {
     const p = sampler.steadyPoint(now, steady);
+    if (classic) return p;
     const y = floorY.tapY(now, p ? p.y : null);
     if (!p || y === null) return null;
     p.y = y;
@@ -795,7 +798,7 @@ function bootstrap(): void {
       if (driftCm.length > 0) parts.push(`drift ${driftCm.join(', ')} cm`);
       const h = info.heightAboveFloorM;
       const tilt = info.firstTiltDeg === null ? '-' : `${Math.round(info.firstTiltDeg)}°`;
-      const flags = `${anchorFree ? ' · anchor free' : ''}${warmupOn ? '' : ' · no warm-up'}`;
+      const flags = `${anchorFree ? ' · anchor free' : ''}${classic ? ' · classic' : warmupOn ? '' : ' · no warm-up'}`;
       parts.push(`track ${info.tracking ? 'yes' : 'no'} · hits ${info.hitCount} · tilt ${tilt}${h !== null ? ` · h ${h.toFixed(2)} m` : ''}${flags}`);
       // Each mark's anchor: none (not made), wait (made, not placed yet), lost, or how far ARCore
       // has moved it since the tap (cm), which is the drift the anchor corrects

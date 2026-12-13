@@ -111,3 +111,12 @@ describe('SettleMeter', () => {
     expect(r).toBe(0);
   });
 });
+
+describe('FloorHeight median window', () => {
+  it('follows the floor when the map moves it', () => {
+    const f = new FloorHeight();
+    for (let i = 0; i < 200; i++) f.push(-1.3);
+    for (let i = 0; i < 70; i++) f.push(-1.34);
+    expect(f.median()).toBeCloseTo(-1.34, 5);
+  });
+});
