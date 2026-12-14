@@ -266,8 +266,12 @@ def run_s06_normalize(
                 m = nz.build_world_from_splat(r, scale, origin)
                 walls_xz = {ax: [v * k for v in walls_xz[ax]] for ax in (0, 2)}
                 # open direction: crop to the walked span plus the usual pad, never past the detected walls
+                # a wall estimate far off the scale used found walls beyond the room (e.g. corridor sides seen
+                # through openings): crop that direction to the walk too
+                warn_pct = float(n_cfg.get("room_dims_warn_pct", 5.0))
+                crop_dirs = set(open_dirs) | {key for key, v in estimates.items() if abs(v / k - 1) * 100 > warn_pct}
                 for name, ax in (("length", length_axis), ("width", 2 - length_axis)):
-                    if name in open_dirs:
+                    if name in crop_dirs:
                         pad = float(n_cfg.get("open_side_pad_m", 0.5))
                         lo, hi = walked[ax][0] * k - pad, walked[ax][1] * k + pad
                         walls_xz[ax] = [max(walls_xz[ax][0], lo), min(walls_xz[ax][1], hi)]
