@@ -239,12 +239,23 @@ def run_s06_normalize(
             }
             if ceiling:
                 estimates["ceiling"] = float(dims["height"]) / ceiling
-            k = float(np.median(list(estimates.values())))
+            # Open sides (temporary scale-fix branch): a direction with an open side sees past the taped room
+            # (corridor end), so its wall estimate is left out of the scale and its crop follows the walk instead.
+            open_dirs = {str(v).split("_")[0] for v in (n_cfg.get("open_sides") or capture.get("open_sides") or [])}
+            trusted = {key: v for key, v in estimates.items() if key not in open_dirs}
+            scale_from = str(n_cfg.get("room_scale_from", "median")).lower()
+            if scale_from == "ceiling" and "ceiling" in estimates:
+                trusted = {"ceiling": estimates["ceiling"]}
+            if not trusted:
+                trusted = estimates
+            k = float(np.median(list(trusted.values())))
+            room_metrics["room_scale_used"] = sorted(trusted)
             room_metrics.update({
                 "wall_yaw_deg": round(float(np.degrees(yaw)), 2),
                 "length_axis": "x" if length_axis == 0 else "z",
                 "room_scale_estimates": {key: round(v, 4) for key, v in estimates.items()},
-                "room_dims_check_pct": {key: round(abs(v / k - 1) * 100, 2) for key, v in estimates.items()},
+                "room_dims_check_pct": {key: round(abs(v / k - 1) * 100, 2) for key, v in estimates.items()
+                                        if key not in open_dirs},
             })
             if not 0.5 <= k <= 2.0:
                 room_metrics["room_dims_rejected"] = f"scale correction {k:.3f} outside 0.5-2.0"
@@ -254,6 +265,13 @@ def run_s06_normalize(
                 scale_method = "room_dims_median"
                 m = nz.build_world_from_splat(r, scale, origin)
                 walls_xz = {ax: [v * k for v in walls_xz[ax]] for ax in (0, 2)}
+                # open direction: crop to the walked span plus the usual pad, never past the detected walls
+                for name, ax in (("length", length_axis), ("width", 2 - length_axis)):
+                    if name in open_dirs:
+                        pad = float(n_cfg.get("open_side_pad_m", 0.5))
+                        lo, hi = walked[ax][0] * k - pad, walked[ax][1] * k + pad
+                        walls_xz[ax] = [max(walls_xz[ax][0], lo), min(walls_xz[ax][1], hi)]
+                        room_metrics.setdefault("open_side_crop", {})[name] = [round(v, 3) for v in walls_xz[ax]]
                 height_m = float(dims["height"])
                 if any(v > float(n_cfg.get("room_dims_warn_pct", 5.0)) for v in room_metrics["room_dims_check_pct"].values()):
                     room_metrics["room_dims_warning"] = "ceiling/length/width disagree beyond room_dims_warn_pct; scale is their median"
