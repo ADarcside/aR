@@ -17,7 +17,8 @@ Per block you give:
                land right: every seat is placed by interpolating between the corners (rows need
                not be at right angles to the seats). "last" is then optional; if given it is the
                4th corner, otherwise the block is a parallelogram. Back-row last also still works
-               on its own (first + front_last + last, or first + last).
+               on its own (first + front_last + last, or first + last). fit_to_tags is ignored
+               here: the corners always win, the tape only checks them.
   rows, seats_per_row
   seat_pitch   seat centre to centre along a row, metres (tape, M8)
   row_pitch    row to row, metres, horizontal as seen from above (tape, M8)
@@ -197,7 +198,7 @@ def block_frame(b: Dict[str, Any], warnings: List[str], stage: Optional[Dict[str
     return u, v, sp_use, rp_use
 
 
-def quad_corners(b: Dict[str, Any], warnings: List[str]) -> Optional[Tuple[Vec, Vec, Vec, Vec, float, float]]:
+def quad_corners(b: Dict[str, Any], warnings: List[str], stage: Optional[Dict[str, float]] = None) -> Optional[Tuple[Vec, Vec, Vec, Vec, float, float]]:
     """For a block with back_first: corners (first, front_last, back_first, back_last) on the floor
     plan plus the seat and row pitch the corners imply (checked against the tape)."""
     bf = b.get("back_first")
@@ -218,6 +219,18 @@ def quad_corners(b: Dict[str, Any], warnings: List[str]) -> Optional[Tuple[Vec, 
         B = (D[0] + A[0] - C[0], D[1] + A[1] - C[1])
     if n > 1 and math.hypot(B[0] - A[0], B[1] - A[1]) < 1e-6 or r > 1 and math.hypot(C[0] - A[0], C[1] - A[1]) < 1e-6:
         raise ValueError(f"block '{name}': two corner tags are on top of each other")
+    if n > 1 and r > 1:
+        # A-B-D-C must go round the block one way; a sign change means two tags are swapped
+        ring = (A, B, D, C)
+        cr = [(ring[(k + 1) % 4][0] - ring[k][0]) * (ring[(k + 2) % 4][1] - ring[(k + 1) % 4][1])
+              - (ring[(k + 1) % 4][1] - ring[k][1]) * (ring[(k + 2) % 4][0] - ring[(k + 1) % 4][0]) for k in range(4)]
+        if not (all(x > 0 for x in cr) or all(x < 0 for x in cr)):
+            raise ValueError(f"block '{name}': corner tags cross over (block is twisted); check which tag is "
+                             "front_last, back_first and last")
+    if stage is not None and r > 1:
+        dist = lambda p: math.hypot(p[0] - stage["x"], p[1] - stage["z"])
+        if dist(C) < dist(A):
+            warnings.append(f"block '{name}': back_first is nearer the stage than the first seat; front and back swapped?")
     u = _unit(B[0] - A[0], B[1] - A[1]) if n > 1 else (1.0, 0.0)
     w = (C[0] - A[0], C[1] - A[1])
     sp_use = math.hypot(B[0] - A[0], B[1] - A[1]) / max(n - 1, 1)
@@ -247,7 +260,7 @@ def block_pois(scene_id: str, b: Dict[str, Any], warnings: List[str],
     bname = b.get("name", "?")
     n, r = int(b["seats_per_row"]), int(b["rows"])
     f, l = b["first"], b.get("last")
-    quad = quad_corners(b, warnings) if b.get("back_first") is not None else None
+    quad = quad_corners(b, warnings, stage) if b.get("back_first") is not None else None
     if quad is not None:
         A, B, C, D = quad[:4]
         bfv = b["back_first"]

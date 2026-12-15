@@ -194,3 +194,13 @@ def test_back_first_pitch_warning_and_missing_corner():
     c = fan_cfg(); del c["blocks"][0]["last"]; del c["blocks"][0]["front_last"]
     with pytest.raises(ValueError):
         build(c)
+
+
+def test_back_first_swapped_tags_and_stage_check():
+    c = fan_cfg(); b = c["blocks"][0]
+    b["last"], b["back_first"] = b["back_first"], b["last"]
+    with pytest.raises(ValueError, match="cross"):
+        build(c)
+    c = fan_cfg(away_from={"x": 2, "z": 8})  # stage behind the "back" row
+    c["away_from"] = c["blocks"][0].pop("away_from")
+    assert any("nearer the stage" in x for x in build(c)[1])
