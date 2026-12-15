@@ -117,8 +117,29 @@ def build_free_mask(
         rr, cc = np.nonzero(free)
         i = int(np.argmin((rr - sr) ** 2 + (cc - sc) ** 2))
         sr, sc = int(rr[i]), int(cc[i])
+    start_moved = False
+    start_in = (round(float(start_xz[0]), 3), round(float(start_xz[1]), 3))
     if free.any():
         _, comp = cv2.connectedComponents(free.astype(np.uint8), connectivity=4)
+        # Start in a small pocket (e.g. between two seat rows) while the camera walked a bigger area: move the
+        # start to the component the camera path crossed most. grid.start_switch_ratio 0 = old behaviour.
+        ratio = float(cfg.get("start_switch_ratio", 0.5))
+        if ratio > 0 and path_xz is not None and len(path_xz):
+            pr = np.floor((path_xz[:, 1] - origin[1]) / cell).astype(np.int64)
+            pc = np.floor((path_xz[:, 0] - origin[0]) / cell).astype(np.int64)
+            okp = (pr >= 0) & (pr < height) & (pc >= 0) & (pc < width)
+            labels = comp[pr[okp], pc[okp]]
+            labels = labels[labels > 0]
+            if len(labels):
+                counts = np.bincount(labels, minlength=int(comp.max()) + 1)
+                best = int(np.argmax(counts))
+                cur = int(comp[sr, sc])
+                if best != cur and counts[cur] < ratio * counts[best] and \
+                        int((comp == best).sum()) > int((comp == cur).sum()):
+                    rr, cc = np.nonzero(comp == best)
+                    i = int(np.argmin((rr - sr) ** 2 + (cc - sc) ** 2))
+                    sr, sc = int(rr[i]), int(cc[i])
+                    start_moved = True
         free = comp == comp[sr, sc]
 
     meta: Dict[str, Any] = {
@@ -130,6 +151,8 @@ def build_free_mask(
         "grid_free_m2": round(float(free.sum()) * cell * cell, 2),
         "grid_obstacle_m2": round(float(occ.sum()) * cell * cell, 2),
         "grid_start_free": start_free,
+        "grid_start_moved": start_moved,
+        "grid_start_xz_in": list(start_in),
         "grid_start_xz": [round(origin[0] + (sc + 0.5) * cell, 3), round(origin[1] + (sr + 0.5) * cell, 3)],
     }
     if path_xz is not None and len(path_xz):
