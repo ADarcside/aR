@@ -150,6 +150,7 @@ export class RouteView {
   private _arrivalT = 0;
   private _floorPin: THREE.Group | null = null;
   private _floorPinPoi: POI | null = null;
+  private _floorAt: ((x: number, z: number) => number) | null = null;
   private readonly _reduceMotion: MediaQueryList | null;
 
   constructor(scene: THREE.Scene, container?: HTMLElement) {
@@ -281,13 +282,20 @@ export class RouteView {
     return group;
   }
 
+  /** Tiered halls (?tiers=1): floor height under (x, z) for the tag floor pin; null = floor at y = 0 */
+  setFloorHeight(fn: ((x: number, z: number) => number) | null): void {
+    this._floorAt = fn;
+  }
+
   private _syncFloorPin(): void {
     const pin = this._floorPin;
     const poi = this._floorPinPoi;
     if (!pin || !poi || !pin.visible) return;
     pin.position.x = poi.position.x;
     pin.position.z = poi.position.z;
-    const top = Math.max(0.05, (poi.position.y ?? 1.2) - 0.01);
+    const base = this._floorAt ? this._floorAt(poi.position.x, poi.position.z) : 0;
+    if (this._floorAt) pin.position.y = 0.01 + base;
+    const top = Math.max(0.05, (poi.position.y ?? 1.2) - 0.01 - base);
     const stem = pin.getObjectByName('stem');
     if (stem) {
       stem.scale.y = top;

@@ -9,6 +9,8 @@ back rows would read as walls. Here every 5 cm cell gets its own floor height h:
   2. A cell whose h sits far above its neighbours' low percentile is a seat top, not floor: its h is dropped.
      Cells without h (floor hidden under seats) take the median of known neighbours within fill_radius_m,
      repeated fill_passes times; still none = blocked.
+  2b. Never worse than the flat map: cells the flat map walks keep y = 0 where no plausible low floor was found
+     (a plain floor drawn by a few big Gaussians has no layer of its own) and stay walkable.
   3. Obstacles are measured relative to the local floor (same band, thresholds, blob filter, dilation
      and bounds as the flat map): every Gaussian is moved down by the h of its own cell and the flat code runs.
   4. Two neighbouring cells connect only when their heights differ by at most max_step_m. The walkable area is the
@@ -203,14 +205,23 @@ def build_tiered_free_mask(world_xyz: np.ndarray, opacity: np.ndarray, bounds: D
     height = int(np.ceil((bounds["maxZ"] - bounds["minZ"] + 2 * radius) / cell))
 
     h, hstats = floor_heights(world_xyz, opacity, origin, width, height, cell, s, min_op)
+    flat_cfg = {**cfg, "tiers": {**s, "enabled": False}}
+    # Never worse than the flat map: a cell the flat map walks has nothing in the body band above y = 0, so its
+    # floor is within band[0] of y = 0. Where the layer search found no floor there or an implausible one (a
+    # plain floor drawn by a few big Gaussians gives no layer, so the lowest layer was a mattress or the
+    # ceiling), the cell keeps the fitted floor y = 0 and stays walkable.
+    flat_free, _ = navgrid.build_free_mask(world_xyz, opacity, bounds, start_xz, flat_cfg, None)
+    band0 = float(cfg.get("height_band_m", [0.2, 1.7])[0])
+    low_ok = np.isfinite(h) & (np.abs(h) <= band0)
+    flat_kept = flat_free & ~low_ok
+    h[flat_kept] = 0.0
     row, col, ok = _cell_index(world_xyz, origin, width, height, cell)
     hz = np.where(np.isfinite(h), h, 0.0)
     shifted = world_xyz.copy()
     shifted[ok, 1] -= hz[row[ok], col[ok]]
-    flat_cfg = {**cfg, "tiers": {**s, "enabled": False}}
     free, meta = navgrid.build_free_mask(shifted, opacity, bounds, start_xz, flat_cfg, None)
 
-    free &= np.isfinite(h)
+    free = (free & np.isfinite(h)) | flat_free
     sr, sc = navgrid.to_cell(*meta["grid_start_xz"], origin, cell)
     if not (0 <= sr < height and 0 <= sc < width and free[sr, sc]) and free.any():
         rr, cc = np.nonzero(free)
@@ -227,6 +238,7 @@ def build_tiered_free_mask(world_xyz: np.ndarray, opacity: np.ndarray, bounds: D
     meta["max_step_m"] = float(s["max_step_m"])
     meta["floor_heights_m"] = h
     meta.update(hstats)
+    meta["tiers_flat_floor_cells"] = int(flat_kept.sum())
     meta["grid_tiers"] = True
     if path_xz is not None and len(path_xz):
         pr = np.floor((path_xz[:, 1] - origin[1]) / cell).astype(np.int64)

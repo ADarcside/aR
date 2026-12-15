@@ -129,7 +129,10 @@ grid:
   tiers:                      # stair-aware walkable map for tiered halls (pipeline/tiers.py); view with ?tiers=1
     enabled: true             # finale.yaml with only this switched on (finale.yaml itself is unchanged)
     max_rise_m: 6.0           # highest floor searched for
-    max_step_m: 0.45          # largest riser a walker climbs; steeper edges (stage front, row fronts) block
+    max_step_m: 0.30          # largest AISLE step a walker climbs; steeper edges (stage front, row fronts, seats) block.
+                              # Aisle steps are 1-2 per row and rarely over 0.25 m. Only if the M7 riser list shows single
+                              # aisle steps over 0.28 m: 0.45 here and outlier_m 0.42 (then seat cushions lower than
+                              # about 0.42 m read as floor and routes can cross seat rows; review 15 Dec)
     layer_opacity_sum: 3.0    # a floor layer: Gaussians in 3 neighbouring 2 cm bins add up to this per cell
-    outlier_m: 0.42           # a cell this far above its neighbours is a seat top, its height is refilled
+    outlier_m: 0.30           # a cell this far above its neighbours is a seat top, its height is refilled (keep <= max_step_m)
     fill_radius_m: 0.3        # floor hidden under seats takes the median of known cells this close

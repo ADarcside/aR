@@ -319,9 +319,21 @@ def grid_arrays(grid: Dict[str, Any]) -> Tuple[np.ndarray, Optional[np.ndarray]]
     return free, occ
 
 
+def floor_heights(grid: Dict[str, Any]) -> Optional[np.ndarray]:
+    """Per-cell floor height (metres, unknown = 0) of a tiered-hall grid (pipeline/tiers.py), None on a flat grid."""
+    if not grid.get("floor_heights"):
+        return None
+    from pipeline import tiers
+    h = tiers.decode_heights(grid["floor_heights"], int(grid["width"]), int(grid["height"]))
+    return np.where(np.isfinite(h), h, 0.0)
+
+
 def viewpoints(grid: Dict[str, Any], step_m: float = 0.6, heights: Sequence[float] = (0.6, 1.5, 2.3)) -> List[Tuple[tuple, tuple]]:
-    """One eye per step_m block of walkable cells (the middle free cell of the block), each height, six faces."""
+    """One eye per step_m block of walkable cells (the middle free cell of the block), each height, six faces.
+    A tiered-hall grid (floor_heights) lifts each eye by its cell's floor height, never above the highest
+    configured height (a hall gets one near its ceiling, room_heights), so no eye ends up under a tier."""
     free, _ = grid_arrays(grid)
+    fh = floor_heights(grid)
     c = float(grid["cell_m"]); ox, oz = grid["origin"]
     k = max(1, int(round(step_m / c)))
     pts = []
@@ -330,8 +342,17 @@ def viewpoints(grid: Dict[str, Any], step_m: float = 0.6, heights: Sequence[floa
             blk = np.argwhere(free[r:r + k, q:q + k])
             if len(blk):
                 rr, qq = blk[len(blk) // 2]
-                pts.append((ox + (q + qq + 0.5) * c, oz + (r + rr + 0.5) * c))
-    return [((x, hh, z), (x + f[0], hh + f[1], z + f[2])) for x, z in pts for hh in heights for f in FACES]
+                lift = float(fh[r + rr, q + qq]) if fh is not None else 0.0
+                pts.append((ox + (q + qq + 0.5) * c, oz + (r + rr + 0.5) * c, lift))
+    if fh is None:
+        return [((x, hh, z), (x + f[0], hh + f[1], z + f[2])) for x, z, _ in pts for hh in heights for f in FACES]
+    top = max(heights)
+    out = []
+    for x, z, lift in pts:
+        for hh in heights:
+            y = max(hh, min(hh + lift, top))
+            out.extend(((x, y, z), (x + f[0], y + f[1], z + f[2])) for f in FACES)
+    return out
 
 
 def room_heights(heights: Sequence[float], room_height_m: Optional[float], ceiling_gap_m: float = 0.2,
@@ -389,7 +410,14 @@ def rule_masks(scene: Scene, grid: Dict[str, Any], room_height_m: float, cfg: Di
     infree[inxz] = free[row[inxz], col[inxz]]
     y = w[:, 1]
     fy0, fy1 = (float(v) for v in cfg["walk_fog_y_m"])
-    rules["walk_fog"] = infree & (y > fy0) & (y < fy1)
+    fh = floor_heights(grid)
+    if fh is None:
+        rules["walk_fog"] = infree & (y > fy0) & (y < fy1)
+    else:
+        # Tiered hall: the band is above each cell's own floor, else the tier floors themselves would be fog
+        yr = y.copy()
+        yr[inxz] -= fh[row[inxz], col[inxz]]
+        rules["walk_fog"] = infree & (yr > fy0) & (yr < fy1)
 
     if occ is not None:
         lay = grid["layers"]

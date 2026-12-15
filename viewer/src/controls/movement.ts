@@ -72,9 +72,9 @@ export const TAC_FOV_ADD = 14;
 export const CROUCH_EYE_M = 1.0;
 export const CROUCH_SPEED = 0.8;
 /** Eye height eases between standing, crouch and slide with this time constant */
-export /** Seconds for the eye to follow a floor height change (climbing a step) */
-const FLOOR_EASE_S = 0.12;
-const EYE_EASE_S = 0.1;
+export const EYE_EASE_S = 0.1;
+/** Tiered halls: seconds for the eye to follow a floor height change (climbing a step) */
+export const FLOOR_EASE_S = 0.12;
 /** Slide (C while sprinting): eye height, length, speed boost at the start, top speed, tilt */
 export const SLIDE_EYE_M = 0.85;
 export const SLIDE_DURATION_S = 0.7;
@@ -899,12 +899,13 @@ export class FirstPersonMovementController implements MovementController {
   }
 
   /**
-   * Tiered halls (?tiers=1): floor height under (x, z). Walking then adds the smoothed local floor
-   * height to the eye height, so the walker climbs the aisle steps. null (default) = floor at y = 0.
+   * Tiered halls (?tiers=1): floor height under (x, z). Walk and free roam then add the smoothed local floor
+   * height to the eye height, so the camera climbs the aisle steps; Q/E stays relative to that floor.
+   * null (default) = floor at y = 0.
    */
   setFloorHeight(fn: ((x: number, z: number) => number) | null): void {
     this._floorFn = fn;
-    this._floorNow = fn && this._mode === 'walk' ? fn(this._pose.x, this._pose.z) : 0;
+    this._floorNow = fn && !this._flying ? fn(this._pose.x, this._pose.z) : 0;
   }
 
   update(dt: number): void {
@@ -914,7 +915,8 @@ export class FirstPersonMovementController implements MovementController {
     this._updateCore(dt);
     const fn = this._floorFn;
     if (!fn) return;
-    if (this._mode !== 'walk' || this._flying) {
+    // Walk and free roam both stand on the local floor (free roam's Q/E height is relative to it on tiers)
+    if (this._flying) {
       this._floorNow = 0;
       return;
     }
@@ -1126,7 +1128,11 @@ export class FirstPersonMovementController implements MovementController {
         Math.min(MAX_EYE_M - this._eyeHeight, this._heightOffset + vertical * VERTICAL_SPEED * effectiveDt));
       const col = this._collision;
       const y = this._eyeHeight + next;
-      if (!col.clearanceAt || col.clearanceAt(this._pose.x, this._pose.z, y) > 0) {
+      if (this._floorFn) {
+        // Tiered hall: the height slices are absolute, so Q/E only raises or lowers the eye above the local
+        // floor and the walkable map keeps holding you (no flying over seat rows)
+        this._heightOffset = next;
+      } else if (!col.clearanceAt || col.clearanceAt(this._pose.x, this._pose.z, y) > 0) {
         this._heightOffset = next;
         this._flying = true;
       }
@@ -1379,7 +1385,8 @@ export class FirstPersonMovementController implements MovementController {
   /** Space facing something knee-to-waist high with room on top: climb onto it instead of jumping */
   private _tryMantle(): boolean {
     const col = this._collision;
-    if (!col.topAt || !col.clearanceAt || this._crouchHeld) return false;
+    // Tiered hall: the height slices are absolute, so under a raised row they read as hollow; no climbing there
+    if (!col.topAt || !col.clearanceAt || this._crouchHeld || this._floorFn) return false;
     const fx = -Math.sin(this._pose.yaw), fz = -Math.cos(this._pose.yaw);
     const b = col.bounds();
     const inside = (x: number, z: number) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;

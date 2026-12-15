@@ -538,6 +538,7 @@ async function bootstrap() {
             gridProvider = new GridCollisionProvider(g);
             planner = new NavPlanner(g);
             movementController?.setFloorHeight(planner.tiered ? (x, z) => planner!.heightAt(x, z) : null);
+            routeView.setFloorHeight(planner.tiered ? (x, z) => planner!.heightAt(x, z) : null);
             if (activeMode === 'Grid') movementController?.setCollision(gridProvider);
             if (targetPoi) planRoute(targetPoi, false);
           },
@@ -631,6 +632,7 @@ async function bootstrap() {
           gridProvider = new GridCollisionProvider(gridData);
           planner = new NavPlanner(gridData);
           movementController?.setFloorHeight(planner.tiered ? (x, z) => planner!.heightAt(x, z) : null);
+          routeView.setFloorHeight(planner.tiered ? (x, z) => planner!.heightAt(x, z) : null);
           loadedGrid = gridData;
           minimap?.setGrid(gridData);
           if (targetPoi) {
@@ -713,6 +715,7 @@ async function bootstrap() {
         getPose: () => movementController!.pose,
         isWalkable: (x, z) => (planner ? planner.isWalkable(x, z) : true),
         isInsideRoom: isValidTagSpot,
+        floorAt: (x, z) => (planner?.tiered ? planner.heightAt(x, z) : 0),
         onPoisChange: pois => {
           activePois = pois;
           navUI.setPois(activePois);

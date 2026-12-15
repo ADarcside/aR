@@ -99,6 +99,28 @@ describe('tiered NavPlanner', () => {
     expect(noY).toBe(0); // tie goes to the first cell found
     expect(hi).toBe(2);
   });
+
+  it('a seat tag routes to the aisle end of its own row, not to nearer floor of a lower row', () => {
+    // Front floor (0) right in front of the seat block, the row's aisle (digit 3 = 0.6 m) further away
+    const rows = [
+      '3##########',
+      '3##########',
+      '00000000000',
+    ];
+    const p = new NavPlanner(tieredGrid(rows), { tiers: true });
+    const t = p.nearestFreeCell(0.85, 0.15, 6, -1, 0.6 + 1.2); // seat on the 0.6 m row, label 1.2 m above it
+    expect(t % 11).toBe(0);
+    expect(Math.floor(t / 11)).toBeLessThan(2);
+  });
+
+  it('a tag standing on walkable floor routes to that floor, whatever its label height', () => {
+    // Tag made without ?tiers=1 on the 1.0 m tier: label at 1.2 m (as if over y = 0)
+    const p = new NavPlanner(tieredGrid(['0#5', '###']), { tiers: true });
+    expect(p.nearestFreeCell(0.25, 0.05, 1, -1, 1.2)).toBe(2);
+    const path = p.findPath({ x: 0.25, z: 0.05 }, { x: 0.25, z: 0.05 }, undefined, 1.2);
+    expect(path).not.toBeNull();
+    expect(path!.points[path!.points.length - 1].y).toBeCloseTo(1.0, 2);
+  });
 });
 
 import { FirstPersonMovementController } from '../../viewer/src/controls/movement.js';
@@ -135,5 +157,18 @@ describe('walk eye height on tiers', () => {
     c.setFloorHeight(null);
     c.update(1 / 60);
     expect(c.pose.y).toBeCloseTo(1.6, 5);
+  });
+
+  it('free roam (the default mode) also stands on the row, and Q/E height stays relative to it', () => {
+    const c = new FirstPersonMovementController({
+      startPose: { x: 0, z: 0, yaw_deg: 0 },
+      eyeHeightM: 1.6,
+      collision: new GhostCollisionProvider({ minX: -10, maxX: 10, minZ: -10, maxZ: 10 }),
+      mode: 'free',
+    });
+    c.setFloorHeight(() => 3.0);
+    for (let i = 0; i < 60; i++) c.update(1 / 60);
+    expect(c.pose.y).toBeCloseTo(4.6, 2);
+    expect(c.flying).toBe(false);
   });
 });

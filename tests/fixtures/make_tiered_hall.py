@@ -23,7 +23,7 @@ def riser(k: int) -> float:
 
 
 def row_height(k: int) -> float:
-    """Floor height of tread k (0-based)."""
+    """Floor height of tread k (0-based); -1 = the front floor."""
     return float(sum(riser(i) for i in range(k + 1)))
 
 
@@ -40,30 +40,56 @@ def floor_height_at(x: float, z: float) -> float:
     return row_height(k)
 
 
-def make_hall(seed: int = 0):
+def aisle_step_height(z: float, k: int) -> float:
+    """Realistic aisle (aisle_steps=2): two steps per row, the first half of tread k is half a riser lower."""
+    if k >= 0 and (z - Z0) % PITCH < 0.5 * PITCH:
+        return row_height(k) - riser(k) / 2
+    return row_height(k)
+
+
+def make_hall(seed: int = 0, cushion: float = 0.45, aisle_steps: int = 1, riser_faces: bool = False):
+    """cushion: seat cushion height above its row; aisle_steps: 1 (one step per row, riser up to 0.40 m) or 2
+    (two half steps per row, as most halls); riser_faces: vertical faces on the aisle steps."""
     rng = np.random.default_rng(seed)
     pts, ops = [], []
     xs = np.arange(CELL / 2, X_MAX, CELL)
     zs = np.arange(CELL / 2, Z_MAX, CELL)
+    aisle = lambda x: x < 3.0 or x > 17.0  # noqa: E731
     for z in zs:
         for x in xs:
             if z >= Z0 + ROWS * PITCH:
                 continue
             h = floor_height_at(x, z)
             k = int((z - Z0) // PITCH) if z >= Z0 else -1
+            if aisle_steps == 2 and k >= 0 and aisle(x):
+                h = aisle_step_height(z, k)
             under_seat = k >= 0 and 3.0 <= x <= 17.0 and (z - Z0) % PITCH >= 0.4 and (z - Z0) % PITCH < 0.9
             if not under_seat:
                 for j in range(8):  # dense floor so the flat map sees it as solid above 0.2 m
                     pts.append((x, h + 0.002 * j, z))
                     ops.append(1.0)
             else:
-                # seat: hollow below the cushion, cushion at +0.45, back to +1.0 on the rear 0.1 m
-                for y in np.arange(h + 0.45, h + 0.55, 0.0125):
+                # seat: hollow below the cushion, cushion at +cushion, back to +1.0 on the rear 0.1 m
+                for y in np.arange(h + cushion, h + cushion + 0.1, 0.0125):
                     pts.append((x, y, z))
                     ops.append(1.0)
                 if (z - Z0) % PITCH >= 0.8:
-                    for y in np.arange(h + 0.55, h + 1.0, 0.05):
+                    for y in np.arange(h + cushion + 0.1, h + 1.0, 0.05):
                         pts.append((x, y, z))
+                        ops.append(1.0)
+    if riser_faces:
+        edges = []
+        for k in range(ROWS):
+            lo = row_height(k - 1) if k > 0 else 0.0
+            if aisle_steps == 2:
+                edges += [(Z0 + k * PITCH, lo, row_height(k) - riser(k) / 2), (Z0 + (k + 0.5) * PITCH, row_height(k) - riser(k) / 2, row_height(k))]
+            else:
+                edges.append((Z0 + k * PITCH, lo, row_height(k)))
+        for ze, a, b in edges:
+            for x in xs:
+                if aisle(x):
+                    for y in np.arange(a, b, 0.0125):
+                        pts.append((x, y, ze - 0.01))
                         ops.append(1.0)
     # walls (floor-relative height 3.5 m)
     for z in zs:

@@ -22,6 +22,7 @@ import {
   samePois,
   clonePoi,
   rescueStranded,
+  LABEL_HEIGHT_M,
 } from '../nav/pois.js';
 import { savePoisLive, tokenStore, SaveError, type SaveConfig } from '../nav/publish.js';
 import { ensureTokens, icon, trapTab } from './tokens.js';
@@ -41,6 +42,8 @@ export interface TagUIOptions {
   onAdjustChange?: (on: boolean) => void;
   /** Where Save to live commits the places; no Save button when absent */
   saveConfig?: SaveConfig | null;
+  /** Tiered halls (?tiers=1): floor height under (x, z); a new tag floats LABEL_HEIGHT_M above it. Absent = y = 0 */
+  floorAt?: (x: number, z: number) => number;
 }
 
 export interface ConfirmOptions {
@@ -56,6 +59,7 @@ export class TagUI {
   private readonly _sceneId: Id;
   private readonly _root: HTMLElement;
   private readonly _getPose: () => Pose3D;
+  private readonly _floorAt: ((x: number, z: number) => number) | null;
   private readonly _isWalkable?: (x: number, z: number) => boolean;
   private readonly _isInsideRoom?: (x: number, z: number) => boolean;
   private readonly _onPoisChange: (pois: POI[]) => void;
@@ -114,6 +118,7 @@ export class TagUI {
   constructor(options: TagUIOptions) {
     this._sceneId = options.sceneId;
     this._getPose = options.getPose;
+    this._floorAt = options.floorAt ?? null;
     this._isWalkable = options.isWalkable;
     this._isInsideRoom = options.isInsideRoom;
     this._onPoisChange = options.onPoisChange;
@@ -936,10 +941,13 @@ export class TagUI {
       // Adding new POI at current pose
       const pose = this._getPose();
       const yawDeg = Math.round((pose.yaw * 180) / Math.PI);
+      const floorY = this._floorAt ? this._floorAt(pose.x, pose.z) : 0;
       const newPoi = makePoi(this._sceneId, name, pose.x, pose.z, {
         category,
         aliases: aliases.length ? aliases : undefined,
         yaw_deg: yawDeg,
+        // Tiered hall: the label floats above the row you stand on, not at 1.2 m above the stage floor
+        ...(floorY !== 0 ? { position: { x: pose.x, y: Math.round((floorY + LABEL_HEIGHT_M) * 1000) / 1000, z: pose.z } } : {}),
       });
 
       this._pois.push(newPoi);

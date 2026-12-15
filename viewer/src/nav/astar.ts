@@ -35,9 +35,13 @@ export const GOAL_SNAP_M = 6.0;
 /** Tiered halls: extra cost per metre climbed, in metres of walking (so routes prefer the flat way round) */
 export const CLIMB_COST_PER_M = 1.5;
 /** Tiered halls: a seat tag snaps to floor in its own tier (vertical slack in metres before the cost grows) */
-export const TIER_BAND_M = 0.6;
-/** Tiered halls: how far above its own floor a tag usually floats (seat tags sit on the chair) */
-export const TAG_ABOVE_FLOOR_M = 1.0;
+export const TIER_BAND_M = 0.2;
+/** Tiered halls: how far above its own floor a tag floats (tag mode and the seat-grid script use 1.2 m) */
+export const TAG_ABOVE_FLOOR_M = 1.2;
+/** Tiered halls: weight (on squared cells) of floor outside the tag's band, so a cell of the tag's own row wins */
+export const TIER_OFF_WEIGHT = 1000;
+/** Tiered halls: a seat tag in the middle of a wide row may be this far from the aisle end of its row */
+export const TIER_SNAP_M = 10.0;
 
 const SQRT2 = Math.SQRT2;
 const NEIGHBOURS: [number, number, number][] = [
@@ -216,6 +220,15 @@ export class NavPlanner {
    */
   nearestFreeCell(x: number, z: number, maxM = MAX_SNAP_M, area = -1, goalY?: number): number {
     const g = this.grid;
+    // Tiered hall: a tag that stands on walkable floor routes to that floor, whatever its label height
+    // (a tag made without ?tiers=1 floats 1.2 m above y = 0, not above its row)
+    if (this._floor && goalY !== undefined) {
+      const own = this.cellAt(x, z);
+      if (own) {
+        const i = own[1] * g.width + own[0];
+        if (this._free[i] && (area < 0 || this._area[i] === area)) return i;
+      }
+    }
     const fc = (x - g.origin[0]) / g.cell_m - 0.5;
     const fr = (z - g.origin[1]) / g.cell_m - 0.5;
     const rad = Math.ceil(maxM / g.cell_m);
@@ -228,10 +241,11 @@ export class NavPlanner {
         if (area >= 0 && this._area[i] !== area) continue;
         let d = (c - fc) * (c - fc) + (r - fr) * (r - fr);
         const dPlan = d;
-        // Tiered hall, tag at height goalY (a seat tag sits about 1 m above its tier): prefer floor of the tier it hangs over
+        // Tiered hall, tag at height goalY (1.2 m above its row): floor of the tag's own row first (the aisle end
+        // of that row), a lower row or the front floor only when no floor of its row is in reach
         if (this._floor && goalY !== undefined && Number.isFinite(this._floor[i])) {
           const off = Math.max(0, Math.abs(this._floor[i] - (goalY - TAG_ABOVE_FLOOR_M)) - TIER_BAND_M) / g.cell_m;
-          d += off * off;
+          d += TIER_OFF_WEIGHT * off * off;
         }
         if (d < bestD && Math.sqrt(dPlan) * g.cell_m <= maxM) {
           bestD = d;
@@ -258,11 +272,12 @@ export class NavPlanner {
   findPath(from: Point2, to: Point2, goalSnapM = GOAL_SNAP_M, goalY?: number): NavPath | null {
     const s = this.nearestFreeCell(from.x, from.z);
     if (s < 0) return null;
-    let t = this.nearestFreeCell(to.x, to.z, goalSnapM, -1, goalY);
+    const snapM = this._floor && goalY !== undefined ? Math.max(goalSnapM, TIER_SNAP_M) : goalSnapM;
+    let t = this.nearestFreeCell(to.x, to.z, snapM, -1, goalY);
     if (t < 0) return null;
     if (this._area[t] !== this._area[s]) {
       if (this.isWalkable(to.x, to.z)) return null;
-      t = this.nearestFreeCell(to.x, to.z, goalSnapM, this._area[s], goalY);
+      t = this.nearestFreeCell(to.x, to.z, snapM, this._area[s], goalY);
       if (t < 0) return null;
     }
     const cells = this._route(s, t);
