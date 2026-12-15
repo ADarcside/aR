@@ -119,6 +119,37 @@ def test_floor_from_two_marks_levels_a_sloped_scene():
     assert abs(floor["normal"][1]) > 0.999
 
 
+def _croc_scene(n_floor=6000):
+    rng = np.random.default_rng(1)
+    flat = np.c_[rng.uniform(0, 4, n_floor), rng.normal(0, 0.002, n_floor), rng.uniform(0, 2, n_floor)]
+    xs = rng.uniform(4, 12, 8000)
+    slope = np.c_[xs, (xs - 4) * np.tan(np.radians(15)) + rng.normal(0, 0.002, 8000), rng.uniform(0, 8, 8000)]
+    return np.vstack([flat, slope])
+
+
+def test_croc_marks_above_the_floor_do_not_lift_it():
+    """Croc centres clicked on the shoe top, 7 cm up: the strip plane is kept and the floor stays at y = 0."""
+    marks = np.array([[0.5, 0.07, 1.0], [3.5, 0.07, 1.0]])
+    floor, met = nz.floor_from_marks(_croc_scene(), np.array([0.0, 1.0, 0.0]), marks, metres_per_unit=1.0)
+    assert met["floor_method"] == "marks_strip"
+    assert abs(floor["d"]) < 0.005 and all(0.06 < v < 0.08 for v in met["floor_mark_dist_m"])   # signed, above
+
+
+def test_marks_line_fallback_takes_the_layer_under_the_marks():
+    """Strip plane rejected (min_inliers too high): the height still comes from the Gaussians under the marks."""
+    marks = np.array([[0.5, 0.07, 1.0], [3.5, 0.07, 1.0]])
+    floor, met = nz.floor_from_marks(_croc_scene(), np.array([0.0, 1.0, 0.0]), marks, metres_per_unit=1.0,
+                                     min_inliers=10**9)
+    assert met["floor_method"] == "marks_line" and met["floor_height_source"] == "layer_under_marks"
+    assert abs(floor["d"]) < 0.01
+
+
+def test_marks_below_the_floor_reject_the_strip_plane():
+    marks = np.array([[0.5, -0.10, 1.0], [3.5, -0.10, 1.0]])
+    _, met = nz.floor_from_marks(_croc_scene(), np.array([0.0, 1.0, 0.0]), marks, metres_per_unit=1.0)
+    assert met["floor_method"] == "marks_line"
+
+
 # ------------------------------------------------------------------ nothing changes with the shipped configs
 
 SHIPPED = sorted(p for p in CONFIG_DIR.glob("*.yaml") if p.name != "finale_hall.yaml")
@@ -131,6 +162,7 @@ def test_new_features_are_off_in_every_shipped_config():
         n = data.get("normalize", {})
         assert n.get("floor_mode", "band") != "marks_or_lowest", cfg.name
         assert not n.get("dims_with_marks", False) and not n.get("clip_bounds_to_dims", False), cfg.name
+        assert not n.get("marks_from_base_run", False), cfg.name
         assert not data.get("floaters", {}).get("max_views", 0) and not data.get("autofix", {}).get("max_views", 0), cfg.name
         c = data.get("colmap", {})
         assert not c.get("far_match_enabled", False) and not c.get("reuse_matches", False), cfg.name

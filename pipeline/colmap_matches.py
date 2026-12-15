@@ -47,15 +47,17 @@ def prefilter_path(db: Path) -> Path:
 
 
 def filter_far_pairs(db_path: Path, times: Dict[str, float], near_window_s: float = 20.0, min_far_inliers: int = 120,
-                     dry_run: bool = False) -> Dict[str, Any]:
+                     dry_run: bool = False, fresh_matches: bool = False) -> Dict[str, Any]:
     """
     Returns pairs, far pairs, far pairs kept / removed, a histogram of far-pair inliers, and the frames left with no far
     link or no link at all. dry_run changes nothing (reads the .prefilter copy when there is one).
+    fresh_matches: the matcher just ran on this db (not a reuse_matches re-map), so the .prefilter copy is refreshed
+    from it instead of restored over it.
     """
     db = Path(db_path)
     pre = prefilter_path(db)
     if not dry_run:
-        if pre.is_file():
+        if pre.is_file() and not fresh_matches:
             shutil.copy2(pre, db)          # always start from the unfiltered matches
         else:
             shutil.copy2(db, pre)

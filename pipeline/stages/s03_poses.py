@@ -533,11 +533,18 @@ def run_s03_poses(
         skip_stages: Tuple[str, ...] = ()
         if reuse_matches and db_path.is_file():
             skip_stages = ("feature_extractor", "matcher")
+            stamp = time.strftime('%Y%m%d_%H%M%S')
             if any(s_dir.iterdir()):
-                moved = s_dir.parent / f"{s_dir.name}_prev_{time.strftime('%Y%m%d_%H%M%S')}"
+                moved = s_dir.parent / f"{s_dir.name}_prev_{stamp}"
                 shutil.move(str(s_dir), str(moved))
                 s_dir.mkdir(parents=True, exist_ok=True)
                 print(f"[s03_poses] colmap.reuse_matches: previous model moved to {moved}; mapping again on the stored matches")
+            unpruned = s_dir.parent / f"{s_dir.name}_unpruned"
+            if unpruned.is_dir():
+                # colmap_prune only writes it when missing: the old one would make G3x compare against the old frames
+                moved_u = s_dir.parent / f"{s_dir.name}_unpruned_prev_{stamp}"
+                shutil.move(str(unpruned), str(moved_u))
+                print(f"[s03_poses] colmap.reuse_matches: old unpruned model moved to {moved_u}")
 
         def _far_filter() -> None:
             from pipeline import colmap_matches as cm
@@ -546,7 +553,8 @@ def run_s03_poses(
             times = pc.frame_times(json.loads(fj.read_text()) if fj.is_file() else None)
             if not times:
                 print("[s03_poses WARNING] far-match filter: no frames.json times, nothing removed")
-            far_stats.update(cm.filter_far_pairs(db_path, times, far_near_s, far_min_inliers))
+            far_stats.update(cm.filter_far_pairs(db_path, times, far_near_s, far_min_inliers,
+                                                 fresh_matches="matcher" not in skip_stages))
             print(f"[s03_poses] far-match filter: removed {far_stats['far_pairs_removed']} of {far_stats['far_pairs']} far pairs "
                   f"(< {far_min_inliers} inliers, > {far_near_s:g} s apart); frames with no link: {far_stats['frames_without_any_link']}")
 

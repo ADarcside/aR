@@ -125,9 +125,13 @@ def run_s06_normalize(
     capture = json.loads(Path(capture_json_path).read_text()) if capture_json_path else {}
     pairs = capture.get("scale_pairs", [])
     marks_file = Path(marks_path) if marks_path else r_dir / "marks_2d.json"
-    if not marks_path and not marks_file.is_file() and (r_dir / "colmap").exists():
-        # a variant run dir (finale preview/full) symlinks colmap from the base run, which holds the marks
+    if (not marks_path and not marks_file.is_file() and (r_dir / "colmap").exists()
+            and bool(n_cfg.get("marks_from_base_run", False))):
+        # a variant run dir (finale preview/full) symlinks colmap from the base run, which holds the marks.
+        # Off by default (only finale_hall.yaml): with the shipped configs S06 output stays as on main.
         marks_file = (r_dir / "colmap").resolve().parent / "marks_2d.json"
+    if marks_file.is_file():
+        print(f"[s06_normalize] tape marks: {marks_file}")
     marks_world: Dict[str, np.ndarray] = {}
     if marks_file.is_file():
         marks = json.loads(marks_file.read_text()).get("marks", {})
@@ -154,7 +158,8 @@ def run_s06_normalize(
         if floor_mode == "marks_or_lowest":
             # Tiered hall (15 Dec): the bottom band is a slope of seat rows. Pitch-proof up (camera right vectors),
             # then the floor from the floor marks (A-B) or from under the lowest cameras, with a tight tilt limit.
-            up_pp = nz.colmap_to_splat_dirs(nz.up_from_camera_right(images)[0].reshape(1, 3), t_dp)[0]
+            up_info: Dict[str, Any] = {}
+            up_pp = nz.colmap_to_splat_dirs(nz.up_from_camera_right(images, up_info)[0].reshape(1, 3), t_dp)[0]
             surf_all = xyz[opacity >= 0.1]
             floor_labels = [str(x) for x in (n_cfg.get("floor_marks") or ([scale_pair["a"], scale_pair["b"]] if scale_pair else []))]
             fm = [marks_world[x] for x in floor_labels if x in marks_world]
@@ -163,11 +168,12 @@ def run_s06_normalize(
                 mpu = float(scale_pair["distance_m"]) / float(np.linalg.norm(marks_world[scale_pair["a"]] - marks_world[scale_pair["b"]]))
                 floor, floor_metrics = nz.floor_from_marks(
                     surf_all, up_pp, np.asarray(fm), mpu, strip_radius_m=float(n_cfg.get("strip_radius_m", 1.5)),
-                    max_tilt_deg=max_tilt, mark_tol_m=float(n_cfg.get("mark_floor_tol_m", 0.06)))
+                    max_tilt_deg=max_tilt, mark_tol_m=float(n_cfg.get("mark_floor_tol_m", 0.06)),
+                    mark_height_max_m=float(n_cfg.get("mark_height_max_m", 0.12)))
             else:
                 floor, floor_metrics = nz.floor_under_lowest_cameras(
                     surf_all, centers, up_pp, float(n_cfg.get("floor_path_quantile", 0.3)), max_tilt, band)
-            floor_metrics = {**floor_metrics, "floor_mode": "marks_or_lowest"}
+            floor_metrics = {**floor_metrics, "floor_mode": "marks_or_lowest", "up_source": up_info.get("up_source")}
         else:
             floor = nz.ransac_floor(solid, up, band)
     except ValueError as e:
@@ -293,7 +299,9 @@ def run_s06_normalize(
                 walls_xz = {ax: [v * k for v in walls_xz[ax]] for ax in (0, 2)}
                 height_m = float(dims["height"])
                 if any(v > float(n_cfg.get("room_dims_warn_pct", 5.0)) for v in room_metrics["room_dims_check_pct"].values()):
-                    room_metrics["room_dims_warning"] = "ceiling/length/width disagree beyond room_dims_warn_pct; scale is their median"
+                    room_metrics["room_dims_warning"] = ("tape scale kept; walls/ceiling sizes disagree with the tape beyond room_dims_warn_pct"
+                                                         if marks_dims else
+                                                         "ceiling/length/width disagree beyond room_dims_warn_pct; scale is their median")
                 if dims_mode == "walls":
                     box_top = max(height_m, (ceiling or 0) * k)
                     if marks_dims:
@@ -302,6 +310,9 @@ def run_s06_normalize(
                                 "max": [walls_xz[0][1], box_top, walls_xz[2][1]]}
                 else:
                     walls_xz = None
+    if floor_mode == "marks_or_lowest":
+        # floor inliers in marks modes are the A-B strip: without the walls the yaw follows A-B (diagonal A-B = tilted box)
+        room_metrics["yaw_source"] = "walls" if "wall_yaw_deg" in room_metrics else "floor_inliers"
     world_cams = nz.apply(m, centers)
 
     # Pinned transform (finale: preview then full training on the same poses). The splat frame comes from the

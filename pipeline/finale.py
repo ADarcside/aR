@@ -17,6 +17,8 @@ Modes
   --from-frames P GPU box: P is frames.tar or a frames folder; S01-S02 are skipped, S03-S08 run
   --no-preview    full training only (no tag-early scene)
   --preview-only  stop after the preview scene
+  --poses-only    stop after the base run (frames + poses): prints the G3x fold check and the commands to add tape marks
+                  (crocs, tape) and re-check. Re-run the same command without it to train (S01-S03 are skipped on resume).
 
 Inputs (video, capture.json, frames.tar) can be Google Drive links shared as "anyone with the link": downloaded with gdown
 into runs/<run_name>/inputs/ (pip install gdown once). Re-running the same command resumes: stages whose inputs and config are unchanged are skipped.
@@ -129,6 +131,8 @@ def pack_frames(run_dir: Path) -> Path:
     out = run_dir / "frames.tar"
     with tarfile.open(out, "w") as tf:   # jpg is already compressed: plain tar
         tf.add(frames, arcname="frames")
+        if (run_dir / "frames.json").is_file():   # frame times: G3x jumps and the far-match filter need them
+            tf.add(run_dir / "frames.json", arcname="frames.json")
     print(f"[finale] packed {out} ({out.stat().st_size / 1e6:.0f} MB). Copy it to the GPU box, then run there:\n"
           f"    scripts/finale.sh <video> <capture.json> <run_name> --from-frames frames.tar")
     return out
@@ -142,13 +146,17 @@ def import_frames(src: Path, run_dir: Path) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     if src.is_dir():
         shutil.copytree(src, dst)
+        fj = src.parent / "frames.json"
+        if fj.is_file() and not (run_dir / "frames.json").exists():
+            shutil.copy2(fj, run_dir / "frames.json")
     else:
         with tarfile.open(src) as tf:
             tf.extractall(run_dir, filter="data") if sys.version_info >= (3, 12) else tf.extractall(run_dir)
         if not dst.is_dir():
             raise FileNotFoundError(f"{src} has no frames/ folder")
     n = sum(1 for p in dst.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
-    print(f"[finale] imported {n} frames into {dst}")
+    print(f"[finale] imported {n} frames into {dst}" + ("" if (run_dir / "frames.json").is_file()
+                                                       else " (no frames.json: frame times guessed from candidate_fps)"))
 
 
 def copy_publish(run_dir: Path, dest_root: Path) -> Optional[Path]:
@@ -209,12 +217,40 @@ def _passed(run_dir: Path, stage: str) -> Dict[str, Any]:
     return rec if rec.get("status") == "passed" else {}
 
 
+POSES_ID = "train_poses.sha256"
+
+
+def poses_id(run_dir: Path) -> Optional[str]:
+    """sha256 of the camera poses the trainer reads (the shared COLMAP model, through the variant's symlink)."""
+    import hashlib
+    for rel in ("colmap/sparse/0/images.txt", "colmap/sparse/0/images.bin", "poses.json"):
+        f = run_dir / rel
+        if f.is_file():
+            return hashlib.sha256(f.read_bytes()).hexdigest()
+    return None
+
+
+def poses_same(run_dir: Path) -> bool:
+    """The poses did not change since S04 trained (a far-match re-map rewrites the base model). Runs trained before
+    this file existed: the model must not be newer than train.json."""
+    rec = run_dir / POSES_ID
+    if rec.is_file():
+        return rec.read_text().strip() == (poses_id(run_dir) or "")
+    model = next((run_dir / r for r in ("colmap/sparse/0/images.txt", "colmap/sparse/0/images.bin", "poses.json")
+                  if (run_dir / r).is_file()), None)
+    tj = run_dir / "train.json"
+    return model is None or not tj.is_file() or model.stat().st_mtime <= tj.stat().st_mtime
+
+
 def train_same(run_dir: Path, cfg: Path) -> bool:
-    """S04 passed with the same training settings. Only the train section counts, so fixing an S06 setting in the
-    config after a stop does not train again for an hour."""
+    """S04 passed with the same training settings on the same poses. Only the train section counts, so fixing an S06
+    setting in the config after a stop does not train again for an hour; new poses (a re-map) always train again."""
     from pipeline.common import load_config
     rec = _passed(run_dir, "s04_train")
     if not rec:
+        return False
+    if not poses_same(run_dir):
+        print(f"[finale] {run_dir.name}: the poses changed since S04 trained (re-map): training again")
         return False
     t = (load_config(cfg)[0].get("train") or {})
     m = rec.get("metrics") or {}
@@ -304,6 +340,11 @@ def run(args: argparse.Namespace) -> int:
             print(f"[finale] {label}: resuming, already passed: {', '.join(x for x in stages.split(',') if x not in left)}")
         stages = ",".join(left)
         check_disk(rd, f"{label} ({stages})")
+        if "s04" in left:
+            pid = poses_id(rd)
+            (rd / POSES_ID).unlink(missing_ok=True)
+            if pid:
+                (rd / POSES_ID).write_text(pid + "\n")   # the poses this training uses
         t = time.time()
         ok = run_pipeline(video_path=args.video, capture_json_path=args.capture, run_dir=rd, config_path=cfg,
                           stages=stages, max_width=args.max_width)
@@ -327,6 +368,8 @@ def run(args: argparse.Namespace) -> int:
         pack_frames(run_dir)
         print_table("base run", stage_rows(run_dir))
         return 0
+    if args.poses_only:
+        return poses_stop(run_dir, base_path, args)
 
     # --- preview train: short, fixer off, so tagging can start early
     preview_pub: Optional[Path] = None
@@ -385,6 +428,36 @@ def run(args: argparse.Namespace) -> int:
     return 0
 
 
+def poses_stop(run_dir: Path, cfg: Path, args: argparse.Namespace) -> int:
+    """--poses-only: G3x on the base model (with whatever marks exist now), then the commands for marks and a re-check."""
+    from pipeline.common import GateFailure
+    from pipeline.stages.s03x_posecheck import run_s03x_posecheck
+    print_table("base run (frames, poses)", stage_rows(run_dir))
+    code = 0
+    try:
+        res = run_s03x_posecheck(run_dir, args.capture, cfg)
+        if res is None:   # pose_check.gate off in this config: report only, nothing recorded in run_report.json
+            print("[finale] pose_check.gate is off in this config: G3x as a report only")
+            res = run_s03x_posecheck(run_dir, args.capture, cfg, model_dir=run_dir / "colmap" / "sparse" / "0", force=True)
+        if res and res.get("verdict") == "fail":
+            code = 1
+    except GateFailure:
+        code = 1
+    except Exception as e:   # a check that cannot run must not hide the next steps
+        print(f"[finale WARNING] G3x could not run: {e}")
+    rerun = " ".join(a for a in sys.argv[1:] if a != "--poses-only") or "<same arguments without --poses-only>"
+    print(f"""
+[finale] STOPPED after poses (--poses-only). G3x verdict above{' = FAIL: the poses are folded, do not train on them' if code else ''}.
+[finale] next:
+  1. tape marks (crocs / tape centres) in 2+ frames each, from {run_dir / 'frames'}:
+       python -m pipeline.tools.marks add --run-dir {run_dir} --label A --frame frame_000123.jpg --u 812 --v 640
+     (printed ArUco instead: python -m pipeline.tools.marks aruco --run-dir {run_dir})
+  2. re-check with the tape scale (seconds; exit 1 = folded):
+       python -m pipeline.stages.s03x_posecheck --run-dir {run_dir} --capture {args.capture} --config {args.config}
+  3. train: scripts/finale.sh {rerun}""")
+    return code
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
@@ -397,12 +470,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--preview-iterations", type=int, default=7000)
     ap.add_argument("--no-preview", action="store_true")
     ap.add_argument("--preview-only", action="store_true")
+    ap.add_argument("--poses-only", action="store_true", help="stop after poses: G3x fold check + marks commands, then re-run without it")
     ap.add_argument("--no-autofix", action="store_true")
     ap.add_argument("--frames-only", action="store_true")
     ap.add_argument("--from-frames", default=None)
     args = ap.parse_args(argv)
     if args.frames_only and args.from_frames:
         ap.error("--frames-only and --from-frames are different machines; use one")
+    if args.frames_only and args.poses_only:
+        ap.error("--frames-only stops before poses; use --poses-only on the GPU box")
     try:
         return run(args)
     except DiskLow as e:

@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Union
 from pipeline.common import (
     load_run_report,
     GateFailure,
+    record_stage_result,
 )
 from pipeline.stages.s01_validate import run_s01_validate
 from pipeline.stages.s02_frames import run_s02_frames
@@ -113,6 +114,23 @@ def print_summary_table(
         print(f" {st_name:<14} | {gate:<4} | {status:<9} | {dur_str:<8} | {metric_desc:<30}")
 
     print("=" * 78 + "\n")
+
+
+def _posecheck_safe(r_dir: Path, capture_json_path: Any, config_path: Any, report_path: Path) -> None:
+    """G3x inside a run: a failing verdict (GateFailure) stops the run as any gate; a crash of the check itself
+    (odd marks file, parse error, degenerate fit) only warns and is recorded as status 'error'."""
+    try:
+        run_s03x_posecheck(r_dir, capture_json_path, config_path)
+    except GateFailure:
+        raise
+    except Exception as e:
+        print(f"[run_pipeline WARNING] G3x pose check could not run ({type(e).__name__}: {e}); carrying on without it")
+        try:
+            record_stage_result(report_path=report_path, stage_name="s03x_posecheck", gate="G3x", status="error",
+                                duration_s=0.0, input_hash="", config_hash="", metrics={"error": f"{type(e).__name__}: {e}"},
+                                gate_result={"passed": True, "measured": {}, "threshold": {}}, error=str(e))
+        except Exception:
+            pass
 
 
 def run_pipeline(
@@ -256,7 +274,7 @@ def run_pipeline(
                 log_dir=logs_dir,
             )
             # G3x pose geometry check (pose_check.gate in the config; off by default: returns at once)
-            run_s03x_posecheck(r_dir, capture_json_path, config_path)
+            _posecheck_safe(r_dir, capture_json_path, config_path, report_path)
 
         if selected_stages.issubset({"s01", "s02", "s03"}):
             print("\n[run_pipeline] Requested stages completed (stopped after S03).")
@@ -267,7 +285,7 @@ def run_pipeline(
         # Stage S04: Training (Gate G4)
         if "s04" in selected_stages:
             # G3x again: seconds, and it always sees the newest marks (a folded model stops before the long training)
-            run_s03x_posecheck(r_dir, capture_json_path, config_path)
+            _posecheck_safe(r_dir, capture_json_path, config_path, report_path)
             print("\n>>> Running Stage S04: Gaussian Splat Training & Coordinate Check (Gate G4)...")
             if is_synthetic:
                 trainer = MockTrainer(psnr=mock_psnr if mock_psnr is not None else 26.5)

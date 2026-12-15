@@ -74,7 +74,9 @@ normalize:
   floor_max_tilt_deg: 8
   floor_path_quantile: 0.3      # no marks: the floor under the lowest 30% of cameras
   strip_radius_m: 1.5           # marks floor: refine on Gaussians this close to the A-B line
-  mark_floor_tol_m: 0.06        # and every floor mark must sit this close to the fitted plane (croc centres sit a few cm up)
+  mark_floor_tol_m: 0.06        # a floor mark may sit this far BELOW the fitted plane (click noise)
+  mark_height_max_m: 0.12      # and up to this far ABOVE it (croc centres clicked on the shoe top sit 5-8 cm up)
+  marks_from_base_run: true     # finale.py preview/full dirs read marks_2d.json from the base run (code default off)
   dims_with_marks: true         # walls/ceiling check also with the tape scale (k = 1, the tape scale stays)
   clip_bounds_to_dims: true     # bounds and room box never wider than the taped L x W (+ room_box_pad_m)
   dims_tol_pct: 8               # walls are used when their span is within this of the taped side, else the densest window of that length

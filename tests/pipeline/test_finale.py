@@ -252,3 +252,42 @@ def test_vocab_tree_matcher_command(tmp_path):
     import yaml
     cfg = yaml.safe_load(Path(finale.DEFAULT_CONFIG).read_text())["colmap"]
     assert cfg["matcher"] == "vocab_tree" and cfg["use_gpu"] is False
+
+
+def test_new_poses_train_again(tmp_path):
+    """A far-match re-map rewrites the base model: a passed S04 on the old poses must not be kept."""
+    from pipeline import finale as fz
+    from pipeline.common import record_stage_result
+    cfg = Path(__file__).resolve().parents[2] / "pipeline" / "config" / "finale.yaml"
+    run = tmp_path / "train_preview"
+    model = run / "colmap" / "sparse" / "0"
+    model.mkdir(parents=True)
+    (model / "images.txt").write_text("old poses\n")
+    (run / "train.json").write_text("{}")
+    from pipeline.common import load_config
+    t = load_config(cfg)[0]["train"]
+    record_stage_result(run / "run_report.json", "s04_train", "G4", "passed", 1.0, "", "",
+                        {"iterations": t["iterations"], "holdout_every": t.get("holdout_every", 8),
+                         "command": [str(a) for a in t.get("model_args") or []]}, {"passed": True})
+    (run / fz.POSES_ID).write_text(fz.poses_id(run) + "\n")
+    assert fz.train_same(run, cfg)
+    (model / "images.txt").write_text("new poses after the re-map\n")
+    assert not fz.train_same(run, cfg)
+    assert "s04" in fz.todo(run, cfg, ["s04", "s05", "s06"])
+
+
+def test_posecheck_crash_does_not_stop_the_run(tmp_path, monkeypatch):
+    from pipeline import run_pipeline as rp
+    from pipeline.common import GateFailure, load_run_report
+
+    def boom(*a, **k):
+        raise ZeroDivisionError("degenerate fit")
+    monkeypatch.setattr(rp, "run_s03x_posecheck", boom)
+    rp._posecheck_safe(tmp_path, None, None, tmp_path / "run_report.json")
+    assert load_run_report(tmp_path / "run_report.json")["stages"]["s03x_posecheck"]["status"] == "error"
+
+    def gate(*a, **k):
+        raise GateFailure("G3x", "s03x_posecheck", 1, 0, "folded")
+    monkeypatch.setattr(rp, "run_s03x_posecheck", gate)
+    with pytest.raises(GateFailure):
+        rp._posecheck_safe(tmp_path, None, None, tmp_path / "run_report.json")

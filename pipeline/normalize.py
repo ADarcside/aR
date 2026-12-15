@@ -92,22 +92,33 @@ def camera_rights(images: Dict[int, Dict[str, Any]]) -> np.ndarray:
     return np.asarray([qvec_to_rotmat(img["qvec"])[0, :] for img in images.values()])
 
 
-def up_from_camera_right(images: Dict[int, Dict[str, Any]]) -> Tuple[np.ndarray, float]:
+def up_from_camera_right(images: Dict[int, Dict[str, Any]], info: Optional[Dict[str, Any]] = None,
+                         min_sv_ratio: float = 3.0, max_dev_deg: float = 45.0) -> Tuple[np.ndarray, float]:
     """
     Up direction that does not depend on how much people tilt the phone up and down.
     The camera's right vector stays horizontal whatever the pitch, so up is the direction most perpendicular to
     all of them (smallest singular vector of the stacked right vectors), signed to agree with the mean camera up.
     Returns (up, angle in degrees between this up and the mean camera up).
+    All frames facing one way (narrow yaw spread) leave two right-vector directions nearly free: when the two smallest
+    singular values are within min_sv_ratio of each other, or the result is more than max_dev_deg off the mean camera
+    up, the mean camera up is used instead. info (optional dict) gets up_source: camera_right | mean_camera_up.
     """
     rights = camera_rights(images)
-    _, _, vt = np.linalg.svd(rights, full_matrices=False)
+    _, sv, vt = np.linalg.svd(rights, full_matrices=False)
     up = vt[-1] / np.linalg.norm(vt[-1])
     _, ups, _ = camera_centers_and_ups(images)
     mean_up = ups.mean(axis=0)
     mean_up /= np.linalg.norm(mean_up)
     if up @ mean_up < 0:
         up = -up
-    return up, float(np.degrees(np.arccos(np.clip(up @ mean_up, -1.0, 1.0))))
+    dev = float(np.degrees(np.arccos(np.clip(up @ mean_up, -1.0, 1.0))))
+    ratio = float(sv[-2] / max(float(sv[-1]), 1e-12)) if len(sv) >= 2 else 0.0
+    source = "camera_right"
+    if ratio < min_sv_ratio or dev > max_dev_deg:
+        up, source = mean_up, "mean_camera_up"
+    if info is not None:
+        info.update({"up_source": source, "up_sv_ratio": round(ratio, 2), "up_right_vs_mean_cam_up_deg": round(dev, 2)})
+    return up, (dev if source == "camera_right" else 0.0)
 
 
 def horizontal_basis(up: np.ndarray) -> np.ndarray:
@@ -518,12 +529,16 @@ def _dist_to_segments_2d(p: np.ndarray, pts2: np.ndarray) -> np.ndarray:
 
 def floor_from_marks(surface_pts: np.ndarray, up: np.ndarray, marks: np.ndarray, metres_per_unit: float,
                      strip_radius_m: float = 1.5, height_tol_m: float = 0.15, max_tilt_deg: float = 8.0,
-                     min_inliers: int = 500, mark_tol_m: float = 0.06, thresh_m: float = 0.01) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+                     min_inliers: int = 500, mark_tol_m: float = 0.06, thresh_m: float = 0.01,
+                     mark_height_max_m: float = 0.12) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Floor from tape marks laid on the floor (SOP: A-B), for halls where the bottom height band is a slope of seats.
     3+ marks: reference normal = plane through them. 2 marks: `up` with the A-B component removed (A and B lie on the
     level floor). The plane is refined on the Gaussians within strip_radius_m of the marks and height_tol_m of their
     height; if that fit is thin or leaves a mark off the plane the reference normal through the marks is kept.
+    Marks may sit 0 to mark_height_max_m ABOVE the floor (croc centres clicked on the shoe top), but only mark_tol_m
+    below it. Without an accepted strip plane the height is the strongest Gaussian layer under the marks, not the marks'
+    own height, so the model is not lifted by the croc height. floor_mark_dist_m is signed (+ = mark above the floor).
     """
     marks = np.asarray(marks, dtype=np.float64)
     up = up / np.linalg.norm(up)
@@ -540,20 +555,23 @@ def floor_from_marks(surface_pts: np.ndarray, up: np.ndarray, marks: np.ndarray,
     h_ref = float((marks @ n_ref).mean())
     e = horizontal_basis(n_ref)
     near = _dist_to_segments_2d(surface_pts @ e.T, marks @ e.T) < strip_radius_m * k
-    near &= np.abs(surface_pts @ n_ref - h_ref) < height_tol_m * k
+    h_pts = surface_pts @ n_ref
+    near &= (h_pts > h_ref - (mark_height_max_m + height_tol_m) * k) & (h_pts < h_ref + height_tol_m * k)
     strip = surface_pts[near]
     metrics: Dict[str, Any] = {"floor_strip_points": int(len(strip))}
     floor: Optional[Dict[str, Any]] = None
     if len(strip) >= 50:
         try:
             cand = ransac_floor(strip, n_ref, band_fraction=1.0, max_tilt_deg=max_tilt_deg, thresh=thresh_m * k)
-            dist_m = np.abs(marks @ cand["normal"] + cand["d"]) * metres_per_unit
-            if cand["inlier_count"] >= min_inliers and float(dist_m.max()) <= mark_tol_m:
+            dist_m = (marks @ cand["normal"] + cand["d"]) * metres_per_unit   # signed, + = above
+            if (cand["inlier_count"] >= min_inliers and float(dist_m.min()) >= -mark_tol_m
+                    and float(dist_m.max()) <= mark_height_max_m):
                 floor = cand
                 metrics["floor_method"] = "marks_strip"
             else:
                 metrics["floor_method"] = "marks_line"
-                metrics["floor_strip_rejected"] = f"{cand['inlier_count']} inliers, marks up to {dist_m.max():.3f} m off the plane"
+                metrics["floor_strip_rejected"] = (f"{cand['inlier_count']} inliers, marks {dist_m.min():+.3f} to "
+                                                   f"{dist_m.max():+.3f} m from the plane")
         except ValueError as exc:
             metrics["floor_method"] = "marks_line"
             metrics["floor_strip_rejected"] = str(exc)
@@ -562,12 +580,21 @@ def floor_from_marks(surface_pts: np.ndarray, up: np.ndarray, marks: np.ndarray,
         metrics["floor_strip_rejected"] = f"only {len(strip)} Gaussians near the marks"
     if floor is None:
         d = -float(n_ref @ marks.mean(axis=0))
+        # height: the strongest Gaussian layer under the marks (croc tops sit a few cm above the floor)
+        under = near & (h_pts <= h_ref + mark_tol_m * k)
+        layer = strongest_layer(h_pts[under], h_ref - (mark_height_max_m + mark_tol_m) * k, h_ref + mark_tol_m * k,
+                                0.01 * k) if under.sum() >= 50 else None
+        if layer is not None:
+            d = -float(layer)
+            metrics["floor_height_source"] = "layer_under_marks"
+        else:
+            metrics["floor_height_source"] = "marks"
         resid = marks @ n_ref + d
         floor = {"normal": n_ref, "d": d, "inliers": marks, "rms": float(np.sqrt(np.mean(resid ** 2))),
                  "band_count": 0, "inlier_count": int(len(strip)), "threshold": thresh_m * k}
     n, d = floor["normal"], floor["d"]
     metrics["floor_tilt_vs_up_deg"] = round(_angle_deg(n, up), 2)
-    metrics["floor_mark_dist_m"] = [round(float(abs(m @ n + d) * metres_per_unit), 4) for m in marks]
+    metrics["floor_mark_dist_m"] = [round(float((m @ n + d) * metres_per_unit), 4) for m in marks]
     metrics["floor_inliers"] = floor["inlier_count"]
     return floor, metrics
 
@@ -597,7 +624,12 @@ def floor_under_lowest_cameras(surface_pts: np.ndarray, centers: np.ndarray, up:
         floor = ransac_floor(surface_pts, up, band_fraction, max_tilt_deg=max_tilt_deg)
     else:
         near = on & (np.abs(h - floor_h) < 0.02 * spread)
-        floor = ransac_floor(surface_pts[near], up, 1.0, max_tilt_deg=max_tilt_deg, thresh=0.008 * spread)
+        try:
+            floor = ransac_floor(surface_pts[near], up, 1.0, max_tilt_deg=max_tilt_deg, thresh=0.008 * spread)
+        except ValueError as exc:   # too few points at that height: the band fit with the same tilt limit
+            metrics["floor_method"] = "band"
+            metrics["floor_layer_rejected"] = str(exc)
+            floor = ransac_floor(surface_pts, up, band_fraction, max_tilt_deg=max_tilt_deg)
     metrics["floor_tilt_vs_up_deg"] = round(_angle_deg(floor["normal"], up), 2)
     metrics["floor_inliers"] = floor["inlier_count"]
     return floor, metrics

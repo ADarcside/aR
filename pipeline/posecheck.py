@@ -174,7 +174,8 @@ def evaluate(images: Dict[int, Dict[str, Any]], cameras: Dict[int, Dict[str, Any
     times = times or {}
     names = [img["name"] for img in images.values()]
     centers, _, _ = nz.camera_centers_and_ups(images)
-    up, up_dev = nz.up_from_camera_right(images)
+    up_info: Dict[str, Any] = {}
+    up, up_dev = nz.up_from_camera_right(images, up_info)
     dims = (capture or {}).get("room_dims_m") or {}
     have_dims = all(k in dims for k in ("length", "width"))
 
@@ -199,6 +200,7 @@ def evaluate(images: Dict[int, Dict[str, Any]], cameras: Dict[int, Dict[str, Any
         "metres_per_unit": None if mpu is None else round(mpu, 6),
         "registered_images": len(images),
         "up_vs_mean_cam_up_deg": round(up_dev, 2),
+        "up_source": up_info.get("up_source"),
         "findings": findings,
         "measures": {},
     }
