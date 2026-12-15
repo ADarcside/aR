@@ -6,12 +6,18 @@ World frame is the viewer's (three.js): y up, x/z the floor plan, right-handed. 
 direction means left for a person standing on the floor and looking that way.
 
 Per block you give:
-  first        world {x,y,z} of seat 1 in the FRONT row (hand tag). first, front_last, last and
-               away_from may instead be a tag NAME ("A1", "Stage") from the --merge file.
+  first        world {x,y,z} of seat 1 in the FRONT row (hand tag). first, front_last, back_first, last
+               and away_from may instead be a tag NAME ("A1", "Stage") from the --merge file.
   front_last   {x,z} of the last seat of the FRONT row (hand tag). Gives the row direction exactly.
   last         {x,y,z} of the last seat of the BACK row (hand tag).
                Give at least one of front_last / last; both is best (rows and pitches then come
                from the tags, the tape only checks them).
+  back_first   {x,y,z} of the FIRST seat of the BACK row (hand tag, SOP v0.5 third corner). With
+               front_last it makes the block a quadrilateral, so blocks that fan out or curve
+               land right: every seat is placed by interpolating between the corners (rows need
+               not be at right angles to the seats). "last" is then optional; if given it is the
+               4th corner, otherwise the block is a parallelogram. Back-row last also still works
+               on its own (first + front_last + last, or first + last).
   rows, seats_per_row
   seat_pitch   seat centre to centre along a row, metres (tape, M8)
   row_pitch    row to row, metres, horizontal as seen from above (tape, M8)
@@ -129,6 +135,8 @@ def block_frame(b: Dict[str, Any], warnings: List[str], stage: Optional[Dict[str
     fit = bool(b.get("fit_to_tags", True))
     if fl is None and l is None:
         raise ValueError(f"block '{name}': give front_last and/or last")
+    if b.get("back_first") is not None:
+        raise ValueError("internal: back_first blocks use quad_frame")
     side, away = _side_hint(b, stage)
     d = (l["x"] - f["x"], l["z"] - f["z"]) if l else None
 
@@ -189,6 +197,39 @@ def block_frame(b: Dict[str, Any], warnings: List[str], stage: Optional[Dict[str
     return u, v, sp_use, rp_use
 
 
+def quad_corners(b: Dict[str, Any], warnings: List[str]) -> Optional[Tuple[Vec, Vec, Vec, Vec, float, float]]:
+    """For a block with back_first: corners (first, front_last, back_first, back_last) on the floor
+    plan plus the seat and row pitch the corners imply (checked against the tape)."""
+    bf = b.get("back_first")
+    if bf is None:
+        return None
+    name = b.get("name", "?")
+    f, fl, l = b["first"], b.get("front_last"), b.get("last")
+    n, r = int(b["seats_per_row"]), int(b["rows"])
+    if fl is None and l is None:
+        raise ValueError(f"block '{name}': back_first needs front_last or last as well")
+    P = lambda t: (float(t["x"]), float(t["z"]))
+    A, C = P(f), P(bf)
+    if fl is not None:
+        B = P(fl)
+        D = P(l) if l is not None else (B[0] + C[0] - A[0], B[1] + C[1] - A[1])
+    else:
+        D = P(l)
+        B = (D[0] + A[0] - C[0], D[1] + A[1] - C[1])
+    if n > 1 and math.hypot(B[0] - A[0], B[1] - A[1]) < 1e-6 or r > 1 and math.hypot(C[0] - A[0], C[1] - A[1]) < 1e-6:
+        raise ValueError(f"block '{name}': two corner tags are on top of each other")
+    u = _unit(B[0] - A[0], B[1] - A[1]) if n > 1 else (1.0, 0.0)
+    w = (C[0] - A[0], C[1] - A[1])
+    sp_use = math.hypot(B[0] - A[0], B[1] - A[1]) / max(n - 1, 1)
+    rp_use = abs(w[0] * u[1] - w[1] * u[0]) / max(r - 1, 1)
+    sp, rp = float(b["seat_pitch"]), float(b["row_pitch"])
+    for what, tape, used, cnt in (("seat pitch", sp, sp_use, n), ("row pitch", rp, rp_use, r)):
+        if cnt > 1 and tape > 0 and abs(used / tape - 1) > PITCH_WARN:
+            warnings.append(f"block '{name}': {what} from the corner tags is {used:.3f} m vs tape {tape:.3f} m "
+                            f"({(used / tape - 1) * 100:+.0f}%); check the tags, seat counts or tape")
+    return A, B, C, D, sp_use, rp_use
+
+
 def _check_block(b: Dict[str, Any]) -> None:
     name = b.get("name", "?")
     for k in ("first", "rows", "seats_per_row", "seat_pitch", "row_pitch"):
@@ -206,8 +247,22 @@ def block_pois(scene_id: str, b: Dict[str, Any], warnings: List[str],
     bname = b.get("name", "?")
     n, r = int(b["seats_per_row"]), int(b["rows"])
     f, l = b["first"], b.get("last")
-    u, v, sp, rp = block_frame(b, warnings, stage)
-    dy = (l["y"] - f["y"]) if l is not None and "y" in l else None
+    quad = quad_corners(b, warnings) if b.get("back_first") is not None else None
+    if quad is not None:
+        A, B, C, D = quad[:4]
+        bfv = b["back_first"]
+
+        def at(i: int, j: int) -> Vec:
+            t, q = i / max(r - 1, 1), j / max(n - 1, 1)
+            return ((1 - t) * ((1 - q) * A[0] + q * B[0]) + t * ((1 - q) * C[0] + q * D[0]),
+                    (1 - t) * ((1 - q) * A[1] + q * B[1]) + t * ((1 - q) * C[1] + q * D[1]))
+        dy = (bfv["y"] - f["y"]) if "y" in bfv else None
+    else:
+        u, v, sp, rp = block_frame(b, warnings, stage)
+
+        def at(i: int, j: int) -> Vec:
+            return (f["x"] + v[0] * rp * i + u[0] * sp * j, f["z"] + v[1] * rp * i + u[1] * sp * j)
+        dy = (l["y"] - f["y"]) if l is not None and "y" in l else None
     tags_flat = dy is None or abs(dy) <= FLAT_TAGS_M
     risers = b.get("risers")
     if risers is not None:
@@ -234,7 +289,6 @@ def block_pois(scene_id: str, b: Dict[str, Any], warnings: List[str],
     prefix = (b.get("name") + " ") if b.get("name") and b.get("prefix_block", False) else ""
     out: List[Dict[str, Any]] = []
     for i in range(r):
-        base_x, base_z = f["x"] + v[0] * rp * i, f["z"] + v[1] * rp * i
         y = f["y"] + rise[i] + ly
         for j in range(n):
             num = s0 + ((n - 1 - j) if rev else j)
@@ -242,18 +296,22 @@ def block_pois(scene_id: str, b: Dict[str, Any], warnings: List[str],
             out.append({
                 "schema_version": 1, "poi_id": poi_id(scene_id, name), "scene_id": scene_id, "name": name,
                 "category": cat, "aliases": [f"{prefix}{labels[i]}{num}"],
-                "position": {"x": round(base_x + u[0] * sp * j, 3), "y": round(y, 3), "z": round(base_z + u[1] * sp * j, 3)},
+                "position": {"x": round(at(i, j)[0], 3), "y": round(y, 3), "z": round(at(i, j)[1], 3)},
                 "metadata": {"generated": GEN, "kind": "seat", "row": labels[i], "seat": num, "block": b.get("name", "")},
             })
-        mid = (n - 1) / 2
         name = f"{prefix}Row {labels[i]}"
         out.append({
             "schema_version": 1, "poi_id": poi_id(scene_id, name), "scene_id": scene_id, "name": name,
             "category": rcat, "aliases": [f"{prefix}Row{labels[i]}"],
-            "position": {"x": round(base_x + u[0] * sp * mid, 3), "y": round(y, 3), "z": round(base_z + u[1] * sp * mid, 3)},
+            "position": {"x": round(_mid(at, i, n)[0], 3), "y": round(y, 3), "z": round(_mid(at, i, n)[1], 3)},
             "metadata": {"generated": GEN, "kind": "row", "row": labels[i], "block": b.get("name", "")},
         })
     return out
+
+
+def _mid(at, i: int, n: int) -> Vec:
+    a, b = at(i, (n - 1) // 2), at(i, n // 2)
+    return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
 
 
 def _dedupe(pois: List[Dict[str, Any]], scene_id: str, warnings: List[str]) -> List[Dict[str, Any]]:
@@ -290,7 +348,7 @@ def _resolve_tags(b: Dict[str, Any], kept: List[Dict[str, Any]]) -> Dict[str, An
         for k in [p["name"]] + list(p.get("aliases", []) or []):
             by_name.setdefault(k.strip().lower(), p)
     out = dict(b)
-    for k in ("first", "front_last", "last", "away_from"):
+    for k in ("first", "front_last", "back_first", "last", "away_from"):
         if isinstance(out.get(k), str):
             p = by_name.get(out[k].strip().lower())
             if p is None:

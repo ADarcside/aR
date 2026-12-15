@@ -158,3 +158,39 @@ def test_corners_by_tag_name_from_merge_file():
     b["last"] = "Z99"
     with pytest.raises(ValueError, match="not found"):
         build(c, {"scene_id": SCN, "pois": tags})
+
+
+def fan_cfg(**kw):
+    """Block that fans out: front row 3.5 m wide (8 seats x 0.5), back row 6.0 m wide, rows 0.9 apart."""
+    b = {"name": "Wing", "rows": 5, "seats_per_row": 8, "seat_pitch": 0.5, "row_pitch": 0.9,
+         "first": {"x": 0, "y": 1.2, "z": 0}, "front_last": {"x": 3.5, "z": 0},
+         "back_first": {"x": -1.25, "y": 2.2, "z": 3.6}, "last": {"x": 4.75, "y": 2.2, "z": 3.6}}
+    b.update(kw)
+    return {"scene_id": SCN, "blocks": [b]}
+
+
+def test_back_first_fan_out_hits_all_corners():
+    d, w = build(fan_cfg())
+    validate_pois(d)
+    P = lambda n: next(p for p in d["pois"] if p["name"] == n)["position"]
+    assert (P("Row A Seat 1")["x"], P("Row A Seat 8")["x"]) == (0.0, 3.5)
+    assert abs(P("Row E Seat 1")["x"] + 1.25) < 1e-3 and abs(P("Row E Seat 8")["x"] - 4.75) < 1e-3
+    assert abs(P("Row E Seat 1")["y"] - 2.2) < 1e-3 and abs(P("Row C Seat 1")["x"] + 0.625) < 1e-3
+    assert len(d["pois"]) == 45 and not w
+
+
+def test_back_first_without_last_is_parallelogram_and_back_last_still_works():
+    c = fan_cfg(); del c["blocks"][0]["last"]; c["blocks"][0]["back_first"] = {"x": -1.0, "y": 2.2, "z": 3.6}
+    d, w = build(c)
+    P = next(p for p in d["pois"] if p["name"] == "Row E Seat 8")["position"]
+    assert abs(P["x"] - 2.5) < 1e-3 and abs(P["z"] - 3.6) < 1e-3
+    d2, _ = build(cfg()[0])  # old 3-tag form (back-row last) unchanged
+    assert len(d2["pois"]) == 45
+
+
+def test_back_first_pitch_warning_and_missing_corner():
+    c = fan_cfg(seat_pitch=0.8)
+    assert any("seat pitch" in x for x in build(c)[1])
+    c = fan_cfg(); del c["blocks"][0]["last"]; del c["blocks"][0]["front_last"]
+    with pytest.raises(ValueError):
+        build(c)
