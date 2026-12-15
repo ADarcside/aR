@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Namma Space finale: phone video -> publish-ready scene, one command (any Linux CUDA box).
-#   scripts/finale.sh <video> <capture.json> <run_name> [--no-preview] [--preview-only] [--iterations N]
+#   scripts/finale.sh <video> <capture.json> <run_name> [--no-preview] [--preview-only] [--poses-only] [--iterations N]
 #                     [--frames-only | --from-frames frames.tar] [--no-autofix] [--config file.yaml]
 #   scripts/finale.sh --setup        one-off, with internet: download the COLMAP vocabulary tree (loop detection)
 # Prints stage times, the gate table and free disk. Re-running the same command resumes.

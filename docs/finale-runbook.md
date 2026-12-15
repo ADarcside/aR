@@ -28,6 +28,10 @@ temporary full-size frames need about 16 GB on top for a 55 min 4K video, so sta
 Re-running the same command resumes: a passed S03 (same config) is kept, and a passed S04/S05 with the same
 training settings is kept even if you changed an S06 setting, so only S06-S08 run again.
 
+Tiered hall with taped floor marks (crocs, tape; no ArUco), `--config pipeline/config/finale_hall.yaml`: run with
+`--poses-only` first. It stops after S03 and prints the G3x fold check plus the `marks add` and `s03x_posecheck`
+commands; add the marks, re-check, then re-run the same command without `--poses-only` (S01-S03 are kept).
+
 Two-machine path (laptop without a GPU, GPU box elsewhere):
 `scripts/finale.sh <video> <capture.json> <run_name> --frames-only` (laptop, packs `frames.tar`), upload the tar (~1-2 GB), then
 `scripts/finale.sh <video> <capture.json> <run_name> --from-frames frames.tar` on the GPU box. Pull `runs/<run_name>/publish/` back (50-100 MB).

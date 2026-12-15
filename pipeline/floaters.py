@@ -61,6 +61,8 @@ DEFAULTS: Dict[str, Any] = {
     "free_air_ceiling_m": 0.1,    # stage B: and this far below the ceiling
     "put_back_px": 1.0,           # hole fill score above this -> put back
     "view_step_m": 0.6,
+    "max_views": 0,               # 0 = no cap. Safety net for a hall whose grid is bigger than expected: view_step_m is raised until
+                                  # the planned views (floor spots x heights x 6 faces) fit
     "heights_m": [0.6, 1.5, 2.3],
     "render_px": 256,
     "max_hole_pct": 0.05,         # verify gate per view: alpha before > 0.97 and after < 0.9
@@ -332,6 +334,25 @@ def viewpoints(grid: Dict[str, Any], step_m: float = 0.6, heights: Sequence[floa
                 rr, qq = blk[len(blk) // 2]
                 pts.append((ox + (q + qq + 0.5) * c, oz + (r + rr + 0.5) * c))
     return [((x, hh, z), (x + f[0], hh + f[1], z + f[2])) for x, z in pts for hh in heights for f in FACES]
+
+
+def capped_step(grid: Dict[str, Any], step_m: float, heights: Sequence[float], max_views: int = 0, log=print) -> float:
+    """view_step_m to use: step_m, or larger when the planned views would exceed max_views (0 = no cap).
+    New step = sqrt(spots x step^2 / allowed spots), nudged up until the count fits."""
+    if not max_views:
+        return step_m
+    per_spot = max(1, len(heights)) * len(FACES)
+    n = len(viewpoints(grid, step_m, heights))
+    if n <= max_views:
+        return step_m
+    spots, allowed = n // per_spot, max(1, int(max_views) // per_spot)
+    step = step_m * float(np.sqrt(spots / allowed))
+    for _ in range(40):
+        if len(viewpoints(grid, step, heights)) <= max_views:
+            break
+        step *= 1.03
+    log(f"[floaters] {n} views planned, over the cap of {max_views}: view_step_m {step_m} -> {step:.2f}")
+    return step
 
 
 def room_heights(heights: Sequence[float], room_height_m: Optional[float], ceiling_gap_m: float = 0.2,
@@ -619,7 +640,8 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
     else:
         h_src = "given"
     cfg = {**cfg, "heights_m": list(room_heights(cfg["heights_m"], room_height_m))}
-    views = viewpoints(grid, float(cfg["view_step_m"]), tuple(cfg["heights_m"]))
+    step_used = capped_step(grid, float(cfg["view_step_m"]), tuple(cfg["heights_m"]), int(cfg.get("max_views") or 0), log)
+    views = viewpoints(grid, step_used, tuple(cfg["heights_m"]))
     px = int(cfg["render_px"])
     put_back = float(cfg["put_back_px"])
     rules = rule_masks(scene, grid, room_height_m, cfg)
@@ -630,6 +652,9 @@ def filter_floaters(scene: Scene, grid: Dict[str, Any], cfg: Optional[Dict[str, 
     }
     if uns_report:
         stats["unsupported_clusters"] = uns_report
+    if int(cfg.get("max_views") or 0):
+        stats["view_step_used_m"] = round(step_used, 3)
+        stats["max_views"] = int(cfg["max_views"])
     log(f"[floaters] {n} Gaussians, {len(views)} views ({len(views) // (6 * len(cfg['heights_m']))} floor spots x {len(cfg['heights_m'])} heights x 6 directions), room height {room_height_m:.2f} m")
 
     with Views(scene, views, px, int(cfg["workers"])) as vw:
