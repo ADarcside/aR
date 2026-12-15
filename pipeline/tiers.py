@@ -226,17 +226,22 @@ def build_tiered_free_mask(world_xyz: np.ndarray, opacity: np.ndarray, bounds: D
         if low.any():
             low_path = np.asarray(path_xz)[low]
             r0, c0 = navgrid.to_cell(start_xz[0], start_xz[1], origin, cell)
-            if 0 <= r0 < height and 0 <= c0 < width and np.isfinite(h[r0, c0]) and h[r0, c0] > band0:
+            # anchor unless the start is known to be on the low floor (a raised row whose floor the layer
+            # search missed has h = NaN and must move too, else the back rows win again)
+            inside = 0 <= r0 < height and 0 <= c0 < width
+            if inside and not (np.isfinite(h[r0, c0]) and abs(h[r0, c0]) <= band0):
                 d = (low_path[:, 0] - start_xz[0]) ** 2 + (low_path[:, 1] - start_xz[1]) ** 2
                 start_xz = (float(low_path[int(np.argmin(d)), 0]), float(low_path[int(np.argmin(d)), 1]))
-    flat_free, _ = navgrid.build_free_mask(world_xyz, opacity, bounds, start_xz, flat_cfg, low_path)
+    flat_free, fmeta = navgrid.build_free_mask(world_xyz, opacity, bounds, start_xz, flat_cfg, low_path)
     low_ok = np.isfinite(h) & (np.abs(h) <= band0)
     flat_kept = flat_free & ~low_ok
     h[flat_kept] = 0.0
     hz = np.where(np.isfinite(h), h, 0.0)
     shifted = world_xyz.copy()
     shifted[ok, 1] -= hz[row[ok], col[ok]]
-    free, meta = navgrid.build_free_mask(shifted, opacity, bounds, start_xz, flat_cfg, low_path)
+    # the second flat search starts where the first one settled, so both pick the same area
+    start2 = tuple(fmeta["grid_start_xz"]) if low_path is not None else start_xz
+    free, meta = navgrid.build_free_mask(shifted, opacity, bounds, start2, flat_cfg, low_path)
 
     free = (free & np.isfinite(h)) | flat_free
     sr, sc = navgrid.to_cell(*meta["grid_start_xz"], origin, cell)
@@ -257,13 +262,14 @@ def build_tiered_free_mask(world_xyz: np.ndarray, opacity: np.ndarray, bounds: D
     meta.update(hstats)
     meta["tiers_flat_floor_cells"] = int(flat_kept.sum())
     meta["grid_tiers"] = True
-    if (float(start_xz[0]), float(start_xz[1])) != start_in:
+    if (float(start_xz[0]), float(start_xz[1])) != start_in or fmeta.get("grid_start_moved"):
         meta["grid_start_moved"] = True
         meta["grid_start_xz_in"] = [round(start_in[0], 3), round(start_in[1], 3)]
     if path_xz is not None and len(path_xz):
         pr = np.floor((path_xz[:, 1] - origin[1]) / cell).astype(np.int64)
         pc = np.floor((path_xz[:, 0] - origin[0]) / cell).astype(np.int64)
         okp = (pr >= 0) & (pr < height) & (pc >= 0) & (pc < width)
+        meta["grid_low_path_samples"] = int(low_path.shape[0]) if low_path is not None else 0  # 0 = rule A off
         meta["grid_path_free_pct"] = round(100.0 * float(free[pr[okp], pc[okp]].mean()) if okp.any() else 0.0, 1)
     return free, meta
 

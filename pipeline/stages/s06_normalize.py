@@ -368,7 +368,9 @@ def run_s06_normalize(
     # Walkable floor grid (S09 collision): obstacles from the Gaussians in the body height band
     grid_cfg = config.get("grid", {})
     start_xz = (float(np.median(world_cams[:, 0])), float(np.median(world_cams[:, 2])))
-    start_override = n_cfg.get("start_xz")  # emergency: where the map search starts (world m)
+    # emergency: where the map search starts (world m). The search can still move away from it to the area the
+    # camera walked; to force this start, also set grid.start_switch_ratio: 0
+    start_override = n_cfg.get("start_xz")
     if start_override:
         start_xz = (float(start_override[0]), float(start_override[1]))
     grid_metrics: Dict[str, Any] = {}

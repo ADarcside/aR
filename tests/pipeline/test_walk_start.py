@@ -62,12 +62,36 @@ def test_start_between_rows_moves_to_walked_area(hall_data, front_ref):
 def test_start_on_high_row_matches_front_start(hall_data, front_ref):
     free_ref, _ = front_ref
     free, meta = navgrid.build_free_mask(*hall_data, hall.BOUNDS, (10.0, 14.2), TIERS, hall_path())
-    assert free.sum() * 0.05 ** 2 >= 0.98 * free_ref.sum() * 0.05 ** 2
+    assert np.array_equal(free, free_ref)
     assert meta["grid_path_free_pct"] > 60
     h = meta["floor_heights_m"]
     href = front_ref[1]["floor_heights_m"]
     assert np.nanmax(h[free]) == pytest.approx(np.nanmax(href[free_ref]), abs=0.02)  # not all set to 0
     assert meta["grid_start_moved"] is True
+
+
+def test_raised_start_with_unknown_floor_still_anchors(hall_data, front_ref, monkeypatch):
+    """Start on a raised row whose floor the layer search missed (h NaN): must not fall back to the back rows."""
+    from pipeline import tiers
+    free_ref, _ = front_ref
+    start = (10.0, 14.2)
+    real = tiers.floor_heights
+
+    def sparse(world_xyz, opacity, origin, width, height, cell, s, min_op):
+        h, st = real(world_xyz, opacity, origin, width, height, cell, s, min_op)
+        h = h.copy()
+        xs = origin[0] + (np.arange(width) + 0.5) * cell
+        zs = origin[1] + (np.arange(height) + 0.5) * cell
+        near = (np.abs(xs - start[0]) <= 0.5)[None, :] & (np.abs(zs - start[1]) <= 0.5)[:, None]
+        h[near] = np.nan
+        return h, st
+
+    monkeypatch.setattr(tiers, "floor_heights", sparse)
+    free, meta = navgrid.build_free_mask(*hall_data, hall.BOUNDS, start, TIERS, hall_path())
+    assert free.sum() * 0.05 ** 2 == pytest.approx(free_ref.sum() * 0.05 ** 2, rel=0.02)
+    assert meta["grid_path_free_pct"] > 60
+    assert meta["grid_start_moved"] is True
+    assert meta["grid_low_path_samples"] > 0
 
 
 @pytest.mark.parametrize("tiers_on", [True, False])

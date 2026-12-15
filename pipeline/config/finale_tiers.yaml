@@ -48,6 +48,7 @@ train:
 
 normalize:
   floor_band_fraction: 0.25
+  # start_xz: [x, z]            # emergency: world m where the walk-map search starts; to force it also set grid.start_switch_ratio: 0
   floor_mode: camera_path       # strongest layer under the walked path (band = old bottom-band fit)
   max_floor_rms_m: 0.03
   max_scale_error_pct: 2.0
@@ -111,6 +112,7 @@ autofix:                      # S06x: pipeline/autofix.py. Removal only, photos 
 
 grid:
   cell_m: 0.05
+  # start_switch_ratio: 0.5     # code default: move the map start to the area the camera walked most; 0 = old behaviour
   height_band_m: [0.2, 1.7]
   n_min: 3
   agent_radius_m: 0.25
