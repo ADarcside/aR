@@ -144,3 +144,17 @@ def test_cli_and_example(tmp_path):
     out = tmp_path / "pois.json"
     assert main(["sample/seatgrid/example-grid.json", "-o", str(out)]) == 0
     validate_pois(json.loads(out.read_text()))
+
+
+def test_corners_by_tag_name_from_merge_file():
+    c, u, v = cfg(25)
+    b = c["blocks"][0]
+    tags = [{"schema_version": 1, "poi_id": f"poi_{ch * 12}", "scene_id": SCN, "name": nm, "position": p}
+            for ch, nm, p in (("c", "A1", b["first"]), ("d", "A8", {**b["front_last"], "y": 1.2}), ("e", "E8", b["last"]))]
+    b.update(first="A1", front_last="A8", last="E8")
+    d, w = build(c, {"scene_id": SCN, "pois": tags})
+    validate_pois(d)
+    assert close(pos(d, "Row C Seat 5"), at(u, v, 2.0, 1.8)) and len(d["pois"]) == 45
+    b["last"] = "Z99"
+    with pytest.raises(ValueError, match="not found"):
+        build(c, {"scene_id": SCN, "pois": tags})

@@ -6,7 +6,8 @@ World frame is the viewer's (three.js): y up, x/z the floor plan, right-handed. 
 direction means left for a person standing on the floor and looking that way.
 
 Per block you give:
-  first        world {x,y,z} of seat 1 in the FRONT row (hand tag)
+  first        world {x,y,z} of seat 1 in the FRONT row (hand tag). first, front_last, last and
+               away_from may instead be a tag NAME ("A1", "Stage") from the --merge file.
   front_last   {x,z} of the last seat of the FRONT row (hand tag). Gives the row direction exactly.
   last         {x,y,z} of the last seat of the BACK row (hand tag).
                Give at least one of front_last / last; both is best (rows and pitches then come
@@ -281,6 +282,23 @@ def _find_stage(pois: List[Dict[str, Any]]) -> Optional[Dict[str, float]]:
     return None
 
 
+def _resolve_tags(b: Dict[str, Any], kept: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """first / front_last / last / away_from may name a hand tag of the --merge file ("A1")
+    instead of giving numbers, so nobody copies coordinates by hand on the day."""
+    by_name: Dict[str, Dict[str, Any]] = {}
+    for p in kept:
+        for k in [p["name"]] + list(p.get("aliases", []) or []):
+            by_name.setdefault(k.strip().lower(), p)
+    out = dict(b)
+    for k in ("first", "front_last", "last", "away_from"):
+        if isinstance(out.get(k), str):
+            p = by_name.get(out[k].strip().lower())
+            if p is None:
+                raise ValueError(f"block '{b.get('name', '?')}': {k} names tag '{out[k]}', not found in the --merge file")
+            out[k] = dict(p["position"])
+    return out
+
+
 def build(cfg: Dict[str, Any], existing: Dict[str, Any] | None = None) -> Tuple[Dict[str, Any], List[str]]:
     scene_id = cfg["scene_id"]
     warnings: List[str] = []
@@ -293,7 +311,7 @@ def build(cfg: Dict[str, Any], existing: Dict[str, Any] | None = None) -> Tuple[
     stage = cfg.get("away_from") or _find_stage(kept)
     new: List[Dict[str, Any]] = []
     for b in cfg["blocks"]:
-        new.extend(block_pois(scene_id, b, warnings, stage))
+        new.extend(block_pois(scene_id, _resolve_tags(b, kept), warnings, stage))
     new = _dedupe(new, scene_id, warnings)
     if kept:
         # a hand tag wins over a generated one with the same name or alias ("A1" = "Row A Seat 1")
