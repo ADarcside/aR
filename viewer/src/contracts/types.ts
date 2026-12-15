@@ -149,6 +149,17 @@ export interface NavGrid {
   free_bits_b64: string;
   /** Optional occupied cells per height slice (layer, row, column; MSB first), for flying/crouching. */
   layers?: NavGridLayers;
+  /** Optional (tiered halls): floor height per cell, used only with ?tiers=1 / VITE_TIERS=1. */
+  floor_heights?: NavGridFloorHeights;
+  /** Largest height change between neighbouring cells a walker can climb (with floor_heights). */
+  max_step_m?: number;
+}
+
+/** uint16 little endian per cell, row-major: metres = y0_m + value * dy_m; 65535 = unknown. */
+export interface NavGridFloorHeights {
+  y0_m: number;
+  dy_m: number;
+  b64: string;
 }
 
 export interface NavGridLayers {

@@ -377,6 +377,11 @@ def run_s06_normalize(
         if grid_meta["grid_free_m2"] >= min_free:
             doc = {k: grid_meta[k] for k in ("cell_m", "origin", "width", "height", "agent_radius_m")}
             doc["free_bits_b64"] = navgrid.encode_free_bits(free)
+            if grid_meta.get("grid_tiers"):
+                from pipeline import tiers as navtiers
+                doc["floor_heights"] = navtiers.encode_heights(grid_meta["floor_heights_m"], navtiers.settings(grid_cfg))
+                doc["max_step_m"] = grid_meta["max_step_m"]
+                navtiers.write_heights_preview(r_dir / "navgrid_heights.png", grid_meta["floor_heights_m"], free)
             layers_cfg = navgrid.layers_for_room(grid_cfg.get("layers", {}), room_box["max"][1] if room_box else None)
             if layers_cfg.get("enabled", True):
                 occ, layer_meta = navgrid.build_layers(world_xyz, opacity, grid_meta, bounds_xz, layers_cfg)

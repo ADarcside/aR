@@ -786,7 +786,7 @@ def rebuild_grid(scene: fl.Scene, before: np.ndarray, after: np.ndarray, grid: D
     out = dict(grid)
     old = navgrid.decode_free_bits(grid["free_bits_b64"], w, h)
     changed = {"walk_cells_freed": 0, "layer_cells_emptied": 0}
-    if free[0].shape == old.shape:
+    if free[0].shape == old.shape and not grid.get("floor_heights"):  # tiered grids: autofix leaves the walk map alone
         new = old | (free[1] & ~free[0])
         changed["walk_cells_freed"] = int((new & ~old).sum())
         out["free_bits_b64"] = navgrid.encode_free_bits(new)

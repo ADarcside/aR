@@ -72,7 +72,9 @@ export const TAC_FOV_ADD = 14;
 export const CROUCH_EYE_M = 1.0;
 export const CROUCH_SPEED = 0.8;
 /** Eye height eases between standing, crouch and slide with this time constant */
-export const EYE_EASE_S = 0.1;
+export /** Seconds for the eye to follow a floor height change (climbing a step) */
+const FLOOR_EASE_S = 0.12;
+const EYE_EASE_S = 0.1;
 /** Slide (C while sprinting): eye height, length, speed boost at the start, top speed, tilt */
 export const SLIDE_EYE_M = 0.85;
 export const SLIDE_DURATION_S = 0.7;
@@ -312,6 +314,10 @@ export class FirstPersonMovementController implements MovementController {
   private _eyeNow: number;
   /** Height of what you stand on (0 = floor; > 0 after climbing onto furniture) */
   private _groundH = 0;
+  /** Tiered halls: floor height source and the smoothed height added to the eye (0 on a flat map) */
+  private _floorFn: ((x: number, z: number) => number) | null = null;
+  private _floorNow = 0;
+  private _floorAdded = 0;
   private _tacT = 0;
   private _tacCooldown = 0;
   private _lastShiftPress = -Infinity;
@@ -892,7 +898,34 @@ export class FirstPersonMovementController implements MovementController {
     this.clearKeys();
   }
 
+  /**
+   * Tiered halls (?tiers=1): floor height under (x, z). Walking then adds the smoothed local floor
+   * height to the eye height, so the walker climbs the aisle steps. null (default) = floor at y = 0.
+   */
+  setFloorHeight(fn: ((x: number, z: number) => number) | null): void {
+    this._floorFn = fn;
+    this._floorNow = fn && this._mode === 'walk' ? fn(this._pose.x, this._pose.z) : 0;
+  }
+
   update(dt: number): void {
+    // Take last frame's floor height back out first, so paths that don't reassign pose.y never drift upwards
+    this._pose.y -= this._floorAdded;
+    this._floorAdded = 0;
+    this._updateCore(dt);
+    const fn = this._floorFn;
+    if (!fn) return;
+    if (this._mode !== 'walk' || this._flying) {
+      this._floorNow = 0;
+      return;
+    }
+    const target = fn(this._pose.x, this._pose.z);
+    const k = 1 - Math.exp(-Math.max(0, Math.min(dt, MAX_DT)) / FLOOR_EASE_S);
+    this._floorNow += (target - this._floorNow) * k;
+    this._pose.y += this._floorNow;
+    this._floorAdded = this._floorNow;
+  }
+
+  private _updateCore(dt: number): void {
     const effectiveDt = Math.max(0, Math.min(dt, MAX_DT));
     if (this.feelActive) this._clock += effectiveDt;
 

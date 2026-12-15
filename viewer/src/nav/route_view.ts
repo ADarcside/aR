@@ -217,7 +217,7 @@ export class RouteView {
     });
     this._arrivalMesh = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.36, 48), mat);
     this._arrivalMesh.rotation.x = -Math.PI / 2;
-    this._arrivalMesh.position.set(at.x, 0.03, at.z);
+    this._arrivalMesh.position.set(at.x, 0.03 + (at.y ?? 0), at.z);
     this._arrivalMesh.renderOrder = 11;
     this._arrivalT = 0;
     this._scene.add(this._arrivalMesh);
@@ -439,7 +439,7 @@ export class RouteView {
     });
     this._ringMesh = new THREE.Mesh(ringGeo, ringMat);
     this._ringMesh.rotation.x = -Math.PI / 2;
-    this._ringMesh.position.set(goal.x, 0.03, goal.z);
+    this._ringMesh.position.set(goal.x, 0.03 + (goal.y ?? 0), goal.z);
     this._ringMesh.renderOrder = 10;
     this._scene.add(this._ringMesh);
   }
@@ -452,6 +452,7 @@ export class RouteView {
         {
           x: points[0].x + 0.001 * (points[1].x - points[0].x),
           z: points[0].z + 0.001 * (points[1].z - points[0].z),
+          ...(points[0].y !== undefined ? { y: points[0].y } : {}),
         },
       ];
     }
@@ -477,6 +478,7 @@ export class RouteView {
         result.push({
           x: p0.x + (p1.x - p0.x) * t,
           z: p0.z + (p1.z - p0.z) * t,
+          ...(p0.y !== undefined && p1.y !== undefined ? { y: p0.y + (p1.y - p0.y) * t } : {}),
         });
         break;
       } else {
@@ -653,10 +655,11 @@ export class RouteView {
       const s0 = dists[i];
       const s1 = dists[i + 1];
 
-      const v0 = addVertex(p0.x + nx, y, p0.z + nz, 0, s0);
-      const v1 = addVertex(p0.x - nx, y, p0.z - nz, 1, s0);
-      const v2 = addVertex(p1.x + nx, y, p1.z + nz, 0, s1);
-      const v3 = addVertex(p1.x - nx, y, p1.z - nz, 1, s1);
+      const y0 = y + (p0.y ?? 0), y1 = y + (p1.y ?? 0); // tiered hall: the ribbon follows the floor height
+      const v0 = addVertex(p0.x + nx, y0, p0.z + nz, 0, s0);
+      const v1 = addVertex(p0.x - nx, y0, p0.z - nz, 1, s0);
+      const v2 = addVertex(p1.x + nx, y1, p1.z + nz, 0, s1);
+      const v3 = addVertex(p1.x - nx, y1, p1.z - nz, 1, s1);
 
       indices.push(v0, v1, v2, v2, v1, v3);
     }
@@ -666,14 +669,15 @@ export class RouteView {
     for (let i = 0; i < numPoints; i++) {
       const p = points[i];
       const s = dists[i];
-      const centerIdx = addVertex(p.x, y, p.z, 0.5, s);
+      const py = y + (p.y ?? 0);
+      const centerIdx = addVertex(p.x, py, p.z, 0.5, s);
 
       const circleStart = positions.length / 3;
       for (let j = 0; j < segments; j++) {
         const angle = (j / segments) * Math.PI * 2;
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
-        addVertex(p.x + cos * hw, y, p.z + sin * hw, 0.5 + 0.5 * cos, s + (sin * hw) / width);
+        addVertex(p.x + cos * hw, py, p.z + sin * hw, 0.5 + 0.5 * cos, s + (sin * hw) / width);
       }
 
       for (let j = 0; j < segments; j++) {

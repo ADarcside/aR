@@ -10,10 +10,13 @@
 
 import type { NavGrid } from '../contracts/types.js';
 import { decodeBase64ToBytes, distanceToCells } from '../collision/grid.js';
+import { decodeFloorHeights, tiersFlag } from './tiers.js';
 
 export interface Point2 {
   x: number;
   z: number;
+  /** Floor height under the point (tiered halls, ?tiers=1 only); absent = floor at y = 0 */
+  y?: number;
 }
 
 export interface NavPath {
@@ -29,6 +32,12 @@ export const NEAR_OBSTACLE_PENALTY = 2.5;
 export const MAX_SNAP_M = 2.0;
 /** A tag placed anywhere (on a bunk, a wall) routes to the closest floor cell within this distance */
 export const GOAL_SNAP_M = 6.0;
+/** Tiered halls: extra cost per metre climbed, in metres of walking (so routes prefer the flat way round) */
+export const CLIMB_COST_PER_M = 1.5;
+/** Tiered halls: a seat tag snaps to floor in its own tier (vertical slack in metres before the cost grows) */
+export const TIER_BAND_M = 0.6;
+/** Tiered halls: how far above its own floor a tag usually floats (seat tags sit on the chair) */
+export const TAG_ABOVE_FLOOR_M = 1.0;
 
 const SQRT2 = Math.SQRT2;
 const NEIGHBOURS: [number, number, number][] = [
@@ -135,9 +144,14 @@ export class NavPlanner {
   private readonly _area: Int32Array;
   /** Most recently used first */
   private _fields: GoalField[] = [];
+  /** Floor height per cell (NaN unknown); null = flat floor, the default and the only mode without ?tiers=1 */
+  private readonly _floor: Float32Array | null;
+  private readonly _maxStep: number;
 
-  constructor(grid: NavGrid) {
+  constructor(grid: NavGrid, options: { tiers?: boolean } = {}) {
     this.grid = grid;
+    this._floor = (options.tiers ?? tiersFlag()) ? decodeFloorHeights(grid) : null;
+    this._maxStep = grid.max_step_m ?? 0.45;
     this._free = decodeWalkMask(grid);
     const d = distanceToCells(grid.width, grid.height, i => this._free[i] === 0);
     const n = d.length;
@@ -164,6 +178,33 @@ export class NavPlanner {
     return { x: g.origin[0] + ((i % g.width) + 0.5) * g.cell_m, z: g.origin[1] + (Math.floor(i / g.width) + 0.5) * g.cell_m };
   }
 
+  /** True when this planner uses floor heights (grid.json has them and ?tiers=1). */
+  get tiered(): boolean {
+    return this._floor !== null;
+  }
+
+  /** Floor height (m) under (x, z): the cell's height in tiered mode, 0 otherwise. */
+  heightAt(x: number, z: number): number {
+    const f = this._floor;
+    if (!f) return 0;
+    const cell = this.cellAt(x, z);
+    if (!cell) return 0;
+    const v = f[cell[1] * this.grid.width + cell[0]];
+    return Number.isFinite(v) ? v : 0;
+  }
+
+  /** A walker can go between neighbouring cells a and b (always true on a flat map). */
+  private _stepOk(a: number, b: number): boolean {
+    const f = this._floor;
+    return !f || !(Math.abs(f[a] - f[b]) > this._maxStep + 1e-6);
+  }
+
+  /** Extra cost (cell units) of climbing or descending between neighbouring cells. */
+  private _climb(a: number, b: number): number {
+    const f = this._floor;
+    return f ? (Math.abs(f[a] - f[b]) * CLIMB_COST_PER_M) / this.grid.cell_m : 0;
+  }
+
   isWalkable(x: number, z: number): boolean {
     const cell = this.cellAt(x, z);
     return cell !== null && this._free[cell[1] * this.grid.width + cell[0]] === 1;
@@ -173,7 +214,7 @@ export class NavPlanner {
    * Nearest walkable cell index to (x, z) within maxM (straight-line), or -1.
    * With `area`, only cells in that connected walkable area count (see areaOf).
    */
-  nearestFreeCell(x: number, z: number, maxM = MAX_SNAP_M, area = -1): number {
+  nearestFreeCell(x: number, z: number, maxM = MAX_SNAP_M, area = -1, goalY?: number): number {
     const g = this.grid;
     const fc = (x - g.origin[0]) / g.cell_m - 0.5;
     const fr = (z - g.origin[1]) / g.cell_m - 0.5;
@@ -185,14 +226,20 @@ export class NavPlanner {
         const i = r * g.width + c;
         if (!this._free[i]) continue;
         if (area >= 0 && this._area[i] !== area) continue;
-        const d = (c - fc) * (c - fc) + (r - fr) * (r - fr);
-        if (d < bestD) {
+        let d = (c - fc) * (c - fc) + (r - fr) * (r - fr);
+        const dPlan = d;
+        // Tiered hall, tag at height goalY (a seat tag sits about 1 m above its tier): prefer floor of the tier it hangs over
+        if (this._floor && goalY !== undefined && Number.isFinite(this._floor[i])) {
+          const off = Math.max(0, Math.abs(this._floor[i] - (goalY - TAG_ABOVE_FLOOR_M)) - TIER_BAND_M) / g.cell_m;
+          d += off * off;
+        }
+        if (d < bestD && Math.sqrt(dPlan) * g.cell_m <= maxM) {
           bestD = d;
           best = i;
         }
       }
     }
-    return best >= 0 && Math.sqrt(bestD) * g.cell_m <= maxM ? best : -1;
+    return best >= 0 ? best : -1;
   }
 
   /** Connected walkable area id of a cell (-1 when blocked). Two cells connect only if they share an area. */
@@ -208,14 +255,14 @@ export class NavPlanner {
    * A goal off the floor map snaps only to floor the walker can reach, so a tag on furniture next
    * to a closed-off pocket still routes to the reachable side instead of failing.
    */
-  findPath(from: Point2, to: Point2, goalSnapM = GOAL_SNAP_M): NavPath | null {
+  findPath(from: Point2, to: Point2, goalSnapM = GOAL_SNAP_M, goalY?: number): NavPath | null {
     const s = this.nearestFreeCell(from.x, from.z);
     if (s < 0) return null;
-    let t = this.nearestFreeCell(to.x, to.z, goalSnapM);
+    let t = this.nearestFreeCell(to.x, to.z, goalSnapM, -1, goalY);
     if (t < 0) return null;
     if (this._area[t] !== this._area[s]) {
       if (this.isWalkable(to.x, to.z)) return null;
-      t = this.nearestFreeCell(to.x, to.z, goalSnapM, this._area[s]);
+      t = this.nearestFreeCell(to.x, to.z, goalSnapM, this._area[s], goalY);
       if (t < 0) return null;
     }
     const cells = this._route(s, t);
@@ -236,6 +283,7 @@ export class NavPlanner {
       }
     }
     if (points.length === 1) points.push({ ...points[0] });
+    if (this._floor) for (const p of points) p.y = this.heightAt(p.x, p.z);
     let lengthM = 0;
     for (let k = 1; k < points.length; k++) lengthM += Math.hypot(points[k].x - points[k - 1].x, points[k].z - points[k - 1].z);
     return { points, lengthM };
@@ -288,7 +336,8 @@ export class NavPlanner {
         const ni = nr * w + nc;
         if (!free[ni] || done[ni]) continue;
         if (dc !== 0 && dr !== 0 && (!free[cr * w + nc] || !free[nr * w + cc])) continue;
-        const d = dist[cur] + len;
+        if (!this._stepOk(cur, ni)) continue;
+        const d = dist[cur] + len + this._climb(cur, ni);
         if (d < dist[ni]) {
           dist[ni] = d;
           heap.push(d, ni);
@@ -314,7 +363,7 @@ export class NavPlanner {
         const cur = stack[--top];
         const c = cur % g.width;
         const tryCell = (j: number) => {
-          if (this._free[j] && area[j] < 0) {
+          if (this._free[j] && area[j] < 0 && this._stepOk(cur, j)) {
             area[j] = next;
             stack[top++] = j;
           }
@@ -435,7 +484,8 @@ export class NavPlanner {
         const ni = nr * w + nc;
         if (!free[ni] || done.has(ni)) continue;
         if (dc !== 0 && dr !== 0 && (!free[cr * w + nc] || !free[nr * w + cc])) continue;
-        const c = cCur + len * 0.5 * (factor[cur] + factor[ni]);
+        if (!this._stepOk(cur, ni)) continue;
+        const c = cCur + len * 0.5 * (factor[cur] + factor[ni]) + this._climb(cur, ni);
         if (f.state[ni] === CLOSED) {
           if (c + f.g[ni] < best) {
             best = c + f.g[ni];
@@ -483,7 +533,8 @@ export class NavPlanner {
         if (!free[ni] || f.state[ni] === CLOSED) continue;
         // No cutting corners past a blocked cell
         if (dc !== 0 && dr !== 0 && (!free[cr * w + nc] || !free[nr * w + cc])) continue;
-        const tentative = gCur + len * 0.5 * (fCur + factor[ni]);
+        if (!this._stepOk(cur, ni)) continue;
+        const tentative = gCur + len * 0.5 * (fCur + factor[ni]) + this._climb(cur, ni);
         if (tentative < f.g[ni]) {
           f.g[ni] = tentative;
           f.next[ni] = cur;
@@ -519,12 +570,20 @@ export class NavPlanner {
     const g = this.grid;
     const dist = Math.hypot(pb.x - pa.x, pb.z - pa.z);
     const steps = Math.max(1, Math.ceil(dist / (g.cell_m * stepCells)));
+    let prev = -1;
+    if (this._floor) {
+      const c0 = this.cellAt(pa.x, pa.z);
+      if (c0) prev = c0[1] * g.width + c0[0];
+    }
     for (let k = 1; k < steps; k++) {
       const u = k / steps;
       const cell = this.cellAt(pa.x + (pb.x - pa.x) * u, pa.z + (pb.z - pa.z) * u);
       if (!cell) return false;
       const i = cell[1] * g.width + cell[0];
       if (!this._free[i] || this._clear[i] < minClear - 1e-9) return false;
+      // Tiers: a shortcut may not cross a riser the walker can't climb
+      if (prev >= 0 && prev !== i && !this._stepOk(prev, i)) return false;
+      prev = i;
     }
     return true;
   }

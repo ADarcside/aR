@@ -1,0 +1,115 @@
+"""Stair-aware walkable map (pipeline/tiers.py) on a synthetic tiered hall (tests/fixtures/make_tiered_hall.py)."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures"))
+import make_tiered_hall as hall  # noqa: E402
+
+from pipeline import grid as navgrid  # noqa: E402
+from pipeline import tiers  # noqa: E402
+
+CFG = {"cell_m": 0.05, "agent_radius_m": 0.25, "height_band_m": [0.2, 1.7], "occupied_opacity_sum": 6.0,
+       "min_opacity": 0.2, "min_obstacle_m2": 0.05, "layers": {}}
+START = (14.0, 1.5)
+
+
+@pytest.fixture(scope="module")
+def built():
+    p, o = hall.make_hall()
+    flat, fmeta = navgrid.build_free_mask(p, o, hall.BOUNDS, START, CFG)
+    free, meta = navgrid.build_free_mask(p, o, hall.BOUNDS, START, {**CFG, "tiers": {"enabled": True}})
+    return p, o, flat, fmeta, free, meta
+
+
+def at(meta, grid, x, z):
+    c = int(np.floor((x - meta["origin"][0]) / 0.05))
+    r = int(np.floor((z - meta["origin"][1]) / 0.05))
+    return bool(grid[r, c])
+
+
+def test_flat_map_stops_at_the_first_rows(built):
+    _, _, flat, fmeta, free, meta = built
+    assert not at(fmeta, flat, 1.5, 17.0)      # top row aisle reads as a wall on the flat map
+    assert at(meta, free, 1.5, 17.0)           # reachable on the tiered map
+
+
+def test_every_row_reachable_via_aisle_but_no_seat_cell_is_free(built):
+    _, _, _, _, free, meta = built
+    for k in range(hall.ROWS):
+        z = hall.Z0 + k * hall.PITCH + 0.5
+        assert at(meta, free, 1.5, z), f"left aisle row {k}"
+        assert at(meta, free, 18.5, z), f"right aisle row {k}"
+        assert not at(meta, free, 10.0, z + 0.2), f"seat row {k} must stay blocked"
+
+
+def test_stage_only_by_its_steps(built):
+    _, _, _, _, free, meta = built
+    assert at(meta, free, 7.0, 1.0)            # stage top reached via the side steps
+    assert at(meta, free, 12.3, 1.0)           # on the steps
+    # the 1 m front edge is never crossed: without the steps (cells x >= 12 removed) the stage is cut off
+    sr, sc = navgrid.to_cell(14.0, 2.8, meta["origin"], 0.05)
+    no_steps = free.copy()
+    no_steps[:int(2.6 / 0.05) + 1, int((12.0 - meta["origin"][0]) / 0.05):] = False
+    reach = tiers.step_reachable(no_steps, meta["floor_heights_m"], (sr, sc), 0.45)
+    assert not at(meta, reach, 7.0, 1.0)
+    assert at(meta, reach, 7.0, 2.8)           # the floor in front of the stage is still walkable
+
+
+def test_heights_follow_the_tiers(built):
+    _, _, _, _, free, meta = built
+    h = meta["floor_heights_m"]
+    for k in (0, 5, 14):
+        z = hall.Z0 + k * hall.PITCH + 0.5
+        c = int(np.floor((1.5 - meta["origin"][0]) / 0.05))
+        r = int(np.floor((z - meta["origin"][1]) / 0.05))
+        assert abs(float(h[r, c]) - hall.row_height(k)) < 0.04, k
+    assert abs(float(h[int((1.0 - meta["origin"][1]) / 0.05), int((7.0 - meta["origin"][0]) / 0.05)]) - 1.0) < 0.04
+
+
+def test_step_limit_cuts_the_steep_rows(built):
+    _, _, _, _, free, meta = built
+    sr, sc = navgrid.to_cell(*meta["grid_start_xz"], meta["origin"], 0.05)
+    low = tiers.step_reachable(free, meta["floor_heights_m"], (sr, sc), 0.25)
+    assert at(meta, low, 1.5, hall.Z0 + 2.5)        # early rows (risers ~0.14) still climbable
+    assert not at(meta, low, 1.5, hall.Z0 + 14.5)   # top rows (riser 0.40) are not
+    assert not at(meta, low, 12.3, 1.0)             # nor the 0.33 m stage step
+
+
+def test_flat_parts_unchanged(built):
+    _, _, flat, fmeta, free, meta = built
+    # front floor strip right of the stage steps: same free cells on both maps
+    a = flat[int((2.8 - fmeta["origin"][1]) / 0.05), int((14.0 - fmeta["origin"][0]) / 0.05): int((19.0 - fmeta["origin"][0]) / 0.05)]
+    b = free[int((2.8 - meta["origin"][1]) / 0.05), int((14.0 - meta["origin"][0]) / 0.05): int((19.0 - meta["origin"][0]) / 0.05)]
+    assert (a == b).mean() > 0.99
+
+
+def test_off_by_default_is_identical(built):
+    p, o, flat, fmeta, _, _ = built
+    for cfg in ({**CFG, "tiers": {"enabled": False}}, {**CFG, "tiers": {}}):
+        f2, m2 = navgrid.build_free_mask(p, o, hall.BOUNDS, START, cfg)
+        assert navgrid.encode_free_bits(f2) == navgrid.encode_free_bits(flat)
+        assert m2 == fmeta
+        assert "floor_heights_m" not in m2
+
+
+def test_heights_roundtrip(built):
+    _, _, _, _, _, meta = built
+    s = tiers.settings(CFG)
+    doc = tiers.encode_heights(meta["floor_heights_m"], s)
+    back = tiers.decode_heights(doc, meta["width"], meta["height"])
+    h = meta["floor_heights_m"]
+    both = np.isfinite(h)
+    assert np.abs(back[both] - h[both]).max() <= 0.006
+    assert (np.isfinite(back) == both).all()
+
+
+def test_no_free_cliffs(built):
+    _, _, _, _, free, meta = built
+    h = np.where(np.isfinite(meta["floor_heights_m"]), meta["floor_heights_m"], 0.0)
+    for dr, dc in ((1, 0), (0, 1)):
+        a, b = free[:free.shape[0] - dr, :free.shape[1] - dc], free[dr:, dc:]
+        d = np.abs(h[:free.shape[0] - dr, :free.shape[1] - dc] - h[dr:, dc:])
+        assert not (a & b & (d > 0.45 + 1e-6)).any()

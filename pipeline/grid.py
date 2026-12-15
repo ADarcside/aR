@@ -80,7 +80,12 @@ def build_free_mask(
     cfg: Dict[str, Any],
     path_xz: Optional[np.ndarray] = None,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Returns (free mask [height, width] bool, grid metadata + stats)."""
+    """Returns (free mask [height, width] bool, grid metadata + stats).
+    With grid.tiers.enabled the stair-aware map (pipeline/tiers.py) is built instead; off by default."""
+    tcfg = cfg.get("tiers")
+    if isinstance(tcfg, dict) and tcfg.get("enabled"):
+        from pipeline import tiers
+        return tiers.build_tiered_free_mask(world_xyz, opacity, bounds, start_xz, cfg, path_xz)
     cell = float(cfg.get("cell_m", 0.05))
     band = tuple(float(v) for v in cfg.get("height_band_m", [0.2, 1.7]))
     radius = float(cfg.get("agent_radius_m", 0.25))

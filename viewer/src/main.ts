@@ -318,7 +318,7 @@ async function bootstrap() {
 
       let lengthM: number | null;
       if (planner) {
-        const path = planner.findPath(start, poiGoal(poi));
+        const path = planner.findPath(start, poiGoal(poi), undefined, planner.tiered ? poi.position.y : undefined);
         currentPathPoints = path ? path.points : null;
         lengthM = path ? path.lengthM : null;
         navUI.setRoute(poi.name, lengthM);
@@ -351,7 +351,7 @@ async function bootstrap() {
       if (!movementController) return null;
       const pose = movementController.pose;
       if (planner) {
-        const path = planner.findPath({ x: pose.x, z: pose.z }, poiGoal(poi));
+        const path = planner.findPath({ x: pose.x, z: pose.z }, poiGoal(poi), undefined, planner.tiered ? poi.position.y : undefined);
         return path ? path.lengthM : null;
       }
       return Math.hypot(poi.position.x - pose.x, poi.position.z - pose.z);
@@ -537,6 +537,7 @@ async function bootstrap() {
           applyGrid: g => {
             gridProvider = new GridCollisionProvider(g);
             planner = new NavPlanner(g);
+            movementController?.setFloorHeight(planner.tiered ? (x, z) => planner!.heightAt(x, z) : null);
             if (activeMode === 'Grid') movementController?.setCollision(gridProvider);
             if (targetPoi) planRoute(targetPoi, false);
           },
@@ -629,6 +630,7 @@ async function bootstrap() {
           const gridData = JSON.parse(text) as NavGrid;
           gridProvider = new GridCollisionProvider(gridData);
           planner = new NavPlanner(gridData);
+          movementController?.setFloorHeight(planner.tiered ? (x, z) => planner!.heightAt(x, z) : null);
           loadedGrid = gridData;
           minimap?.setGrid(gridData);
           if (targetPoi) {
