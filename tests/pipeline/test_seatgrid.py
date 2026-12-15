@@ -1,62 +1,146 @@
+import json
 import math
-from pipeline.tools.seatgrid import build, row_label_list
+
+import pytest
+
+from pipeline.tools.seatgrid import build, main, row_label_list
 from pipeline.validator import validate_pois
 
 SCN = "scn_abcdefghijkl"
 
 
-def cfg(**kw):
+def frame(deg):
+    u = (math.cos(math.radians(deg)), math.sin(math.radians(deg)))
+    left = (u[1], -u[0])  # y up, right-handed (three.js): left of u
+    return u, left
+
+
+def at(u, v, a, c):
+    return a * u[0] + c * v[0], a * u[1] + c * v[1]
+
+
+def cfg(deg=0.0, side="right", scale=1.0, **kw):
+    """5 rows x 8 seats, seat 0.5, row 0.9; the model is `scale` times the tape."""
+    u, left = frame(deg)
+    v = left if side == "left" else (-left[0], -left[1])
+    lx, lz = at(u, v, 3.5 * scale, 3.6 * scale)
+    fx, fz = at(u, v, 3.5 * scale, 0)
     b = {"name": "Centre", "rows": 5, "seats_per_row": 8, "seat_pitch": 0.5, "row_pitch": 0.9,
-         "first": {"x": 0, "y": 1.0, "z": 0}, "last": {"x": 3.5, "y": 2.0, "z": 3.6}, "risers": [0.25] * 4}
+         "first": {"x": 0, "y": 1.2, "z": 0}, "last": {"x": lx, "y": 1.2, "z": lz},
+         "front_last": {"x": fx, "z": fz}, "risers": [0.25] * 4}
     b.update(kw)
-    return {"scene_id": SCN, "blocks": [b]}
+    return {"scene_id": SCN, "blocks": [b]}, u, v
 
 
 def pos(data, name):
     return next(p for p in data["pois"] if p["name"] == name)["position"]
 
 
-def test_counts_valid_and_corners():
-    d, w = build(cfg())
+def close(p, xz, tol=1e-2):
+    return abs(p["x"] - xz[0]) < tol and abs(p["z"] - xz[1]) < tol
+
+
+def test_counts_valid_corners_and_heights():
+    c, u, v = cfg()
+    d, w = build(c)
     validate_pois(d)
     assert len(d["pois"]) == 5 * 8 + 5 and not w
-    assert pos(d, "Row A Seat 1") == {"x": 0.0, "y": 1.0, "z": 0.0}
+    assert pos(d, "Row A Seat 1") == {"x": 0.0, "y": 1.2, "z": 0.0}
     p = pos(d, "Row E Seat 8")
-    assert abs(p["x"] - 3.5) < 1e-3 and abs(p["z"] - 3.6) < 1e-3 and abs(p["y"] - 2.0) < 1e-3
+    assert close(p, at(u, v, 3.5, 3.6)) and abs(p["y"] - 2.2) < 1e-6  # tag-mode flat tags + risers
+    assert abs(pos(d, "Row C")["y"] - 1.7) < 1e-6
 
 
-def test_rotated_with_front_last():
-    th = math.radians(30)
-    u = (math.cos(th), math.sin(th)); v = (-u[1], u[0])
-    last = {"x": 3.5 * u[0] + 3.6 * v[0], "y": 2.0, "z": 3.5 * u[1] + 3.6 * v[1]}
-    d, w = build(cfg(last=last, front_last={"x": 3.5 * u[0], "z": 3.5 * u[1]}))
-    assert not w
-    p = pos(d, "Row C Seat 5")
-    assert abs(p["x"] - (2.0 * u[0] + 1.8 * v[0])) < 1e-2 and abs(p["z"] - (2.0 * u[1] + 1.8 * v[1])) < 1e-2
+def test_left_means_left_in_viewer_frame():
+    # Facing +x with y up in three.js, +z is on the RIGHT: back rows at +z = rows_side right
+    c, u, v = cfg(0, side="right")
+    del c["blocks"][0]["front_last"]
+    c["blocks"][0]["rows_side"] = "right"
+    d, _ = build(c)
+    assert close(pos(d, "Row C Seat 5"), (2.0, 1.8))
+    c["blocks"][0]["rows_side"] = "left"
+    d2, _ = build(c)
+    assert not close(pos(d2, "Row A Seat 8"), (3.5, 0.0))  # mirror answer differs in the middle
 
 
-def test_rotated_without_front_last_and_side():
-    th = math.radians(-70)
-    u = (math.cos(th), math.sin(th)); v = (-u[1], u[0])
-    last = {"x": 3.5 * u[0] + 3.6 * v[0], "y": 2.0, "z": 3.5 * u[1] + 3.6 * v[1]}
-    d, _ = build(cfg(last=last, rows_side="left"))
-    p = pos(d, "Row E Seat 8")
-    assert abs(p["x"] - last["x"]) < 1e-2 and abs(p["z"] - last["z"]) < 1e-2
-    d2, _ = build(cfg(last=last, rows_side="right"))  # mirror answer differs in the middle
-    q = pos(d2, "Row A Seat 8"); assert abs(q["x"] - 3.5 * u[0]) > 0.1
+@pytest.mark.parametrize("deg", [30, -70, 160])
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_rotated_all_modes(deg, side):
+    c, u, v = cfg(deg, side)
+    want = at(u, v, 2.0, 1.8)  # Row C Seat 5
+    d, w = build(c)  # three tags
+    assert close(pos(d, "Row C Seat 5"), want) and not w
+    b = dict(c["blocks"][0]); del b["front_last"]; b["rows_side"] = side
+    d, _ = build({"scene_id": SCN, "blocks": [b]})  # first + last + side
+    assert close(pos(d, "Row C Seat 5"), want)
+    b = dict(c["blocks"][0]); del b["last"]; b["away_from"] = dict(zip("xz", at(u, v, 1.75, -3)))
+    d, _ = build({"scene_id": SCN, "blocks": [b]})  # front row only + stage
+    assert close(pos(d, "Row C Seat 5"), want)
 
 
-def test_heights_reverse_labels_and_warning():
-    d, w = build(cfg(reverse_seats=True, row_labels=list("FGHJK")))
-    assert pos(d, "Row F Seat 8")["x"] == 0.0 and pos(d, "Row K Seat 1")["y"] == 2.0
-    d, w = build(cfg(seat_pitch=0.7))
-    assert any("corner distance" in x for x in w)
+def test_fit_to_tags_and_5pct_warning():
+    c, u, v = cfg(20, scale=1.03)  # model 3% bigger than tape: fit silently
+    d, w = build(c)
+    assert close(pos(d, "Row E Seat 8"), at(u, v, 3.5 * 1.03, 3.6 * 1.03)) and not w
+    c, u, v = cfg(20, scale=1.08)
+    d, w = build(c)
+    assert close(pos(d, "Row E Seat 8"), at(u, v, 3.5 * 1.08, 3.6 * 1.08))
+    assert any("seat pitch" in x for x in w) and any("row pitch" in x for x in w)
+    c["blocks"][0]["fit_to_tags"] = False
+    d, w = build(c)
+    assert close(pos(d, "Row E Seat 8"), at(u, v, 3.5, 3.6)) and w
+
+
+def test_needs_a_side():
+    c, _, _ = cfg()
+    del c["blocks"][0]["last"]
+    with pytest.raises(ValueError, match="which side"):
+        build(c)
+
+
+def test_heights_from_tags_reverse_labels():
+    c, u, v = cfg(reverse_seats=True, row_labels=list("FGHJK"))
+    c["blocks"][0]["last"]["y"] = 2.2
+    del c["blocks"][0]["risers"]
+    d, w = build(c)
+    assert close(pos(d, "Row F Seat 8"), (0, 0)) and abs(pos(d, "Row K Seat 1")["y"] - 2.2) < 1e-6 and not w
+    del c["blocks"][0]["last"]["y"]
+    c["blocks"][0]["last"]["y"] = 1.2
+    _, w = build(c)
+    assert any("no risers" in x for x in w)
     assert row_label_list(3, "Y") == ["Y", "Z", "AA"]
 
 
-def test_merge_keeps_hand_tags():
-    d, _ = build(cfg())
-    hand = {"schema_version": 1, "poi_id": "poi_aaaaaaaaaaaa", "scene_id": SCN, "name": "Row A Seat 1",
-            "position": {"x": 9, "y": 1, "z": 9}}
-    d2, w = build(cfg(), {"pois": [hand] + d["pois"]})
-    assert pos(d2, "Row A Seat 1")["x"] == 9 and len(d2["pois"]) == 45 and w
+def test_two_blocks_seat_start_and_shared_rows():
+    c, u, v = cfg()
+    b2 = json.loads(json.dumps(c["blocks"][0]))
+    b2["name"] = "Right"
+    for k in ("first", "last", "front_last"):
+        b2[k]["x"] += 5
+    with pytest.raises(ValueError, match="seat_start"):
+        build({"scene_id": SCN, "blocks": [c["blocks"][0], b2]})
+    b2["seat_start"] = 9
+    d, _ = build({"scene_id": SCN, "blocks": [c["blocks"][0], b2]})
+    validate_pois(d)
+    assert len({p["poi_id"] for p in d["pois"]}) == len(d["pois"]) == 90
+    assert pos(d, "Row A Seat 9")["x"] == 5.0 and pos(d, "Row A (Right)")
+
+
+def test_merge_keeps_hand_tags_by_name_or_alias():
+    c, _, _ = cfg()
+    d, _ = build(c)
+    hand = [{"schema_version": 1, "poi_id": "poi_aaaaaaaaaaaa", "scene_id": SCN, "name": "Row A Seat 1",
+             "position": {"x": 9, "y": 1, "z": 9}},
+            {"schema_version": 1, "poi_id": "poi_bbbbbbbbbbbb", "scene_id": SCN, "name": "E8",
+             "position": {"x": 8, "y": 1, "z": 8}}]
+    d2, w = build(c, {"scene_id": SCN, "pois": hand + d["pois"]})
+    names = [p["name"] for p in d2["pois"]]
+    assert pos(d2, "Row A Seat 1")["x"] == 9 and "Row E Seat 8" not in names and len(names) == 45 and w
+    with pytest.raises(ValueError):
+        build(c, {"scene_id": "scn_zzzzzzzzzzzz", "pois": []})
+
+
+def test_cli_and_example(tmp_path):
+    out = tmp_path / "pois.json"
+    assert main(["sample/seatgrid/example-grid.json", "-o", str(out)]) == 0
+    validate_pois(json.loads(out.read_text()))
