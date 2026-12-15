@@ -24,6 +24,7 @@ from pipeline.common import (
 from pipeline.stages.s01_validate import run_s01_validate
 from pipeline.stages.s02_frames import run_s02_frames
 from pipeline.stages.s03_poses import run_s03_poses
+from pipeline.stages.s03x_posecheck import run_s03x_posecheck
 from pipeline.stages.s04_train import run_s04_train
 from pipeline.stages.s06_normalize import run_s06_normalize
 from pipeline.stages.s05_export import run_s05_export, write_synthetic_ply
@@ -63,6 +64,7 @@ def print_summary_table(
         ("s01_validate", "G1"),
         ("s02_frames", "G2"),
         ("s03_poses", "G3"),
+        ("s03x_posecheck", "G3x"),
         ("s04_train", "G4"),
         ("s05_export", "G5"),
         ("s06_normalize", "G6"),
@@ -74,6 +76,8 @@ def print_summary_table(
     stages_data = report.get("stages", {})
     for st_name, gate in stage_names:
         info = stages_data.get(st_name)
+        if not info and st_name == "s03x_posecheck":
+            continue   # optional stage: only listed when pose_check.gate is on
         if not info:
             print(f" {st_name:<14} | {gate:<4} | {'PENDING':<9} | {'-':<8} | {'Not reached':<30}")
             continue
@@ -90,6 +94,8 @@ def print_summary_table(
         elif st_name == "s03_poses":
             reg_ratio = metrics.get('largest_component_ratio', metrics.get('registered_ratio', 0))
             metric_desc = f"comp={metrics.get('num_components', 1)}, kept={reg_ratio:.1%}, err={metrics.get('mean_reproj_px', 0)}px"
+        elif st_name == "s03x_posecheck":
+            metric_desc = f"{metrics.get('verdict', '-')}, scale {metrics.get('scale_source', '-')}"
         elif st_name == "s04_train":
             metric_desc = f"PSNR={metrics.get('psnr_db', 0):.1f} dB, coord={metrics.get('coord_verification_max_error_m', 0):.4f}m"
         elif st_name == "s05_export":
@@ -249,6 +255,8 @@ def run_pipeline(
                 image_dir=frames_dir if (frames_dir.is_dir() and shutil.which("colmap")) else None,
                 log_dir=logs_dir,
             )
+            # G3x pose geometry check (pose_check.gate in the config; off by default: returns at once)
+            run_s03x_posecheck(r_dir, capture_json_path, config_path)
 
         if selected_stages.issubset({"s01", "s02", "s03"}):
             print("\n[run_pipeline] Requested stages completed (stopped after S03).")
@@ -258,6 +266,8 @@ def run_pipeline(
 
         # Stage S04: Training (Gate G4)
         if "s04" in selected_stages:
+            # G3x again: seconds, and it always sees the newest marks (a folded model stops before the long training)
+            run_s03x_posecheck(r_dir, capture_json_path, config_path)
             print("\n>>> Running Stage S04: Gaussian Splat Training & Coordinate Check (Gate G4)...")
             if is_synthetic:
                 trainer = MockTrainer(psnr=mock_psnr if mock_psnr is not None else 26.5)

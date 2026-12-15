@@ -70,6 +70,7 @@ DEFAULTS: Dict[str, Any] = {
     "min_gain": 2.0,           # and the removal must fix at least this much error in total (error x render pixels),
                                # so a 30% gain on a 20-pixel speck does not count
     "workers": 0,
+    "max_views": 0,            # 0 = no cap. Walk-through check views (floor spots x heights x 6): the step grows to fit
 }
 
 
@@ -552,8 +553,9 @@ def _area_view(args):
     return idx[big].astype(np.int32), area[big].astype(np.float32)
 
 
-def walk_cams(grid: Dict[str, Any], room_height_m: float, step_m: float, heights: Sequence[float], px: int):
-    views = fl.viewpoints(grid, step_m, tuple(fl.room_heights(heights, room_height_m)))
+def walk_cams(grid: Dict[str, Any], room_height_m: float, step_m: float, heights: Sequence[float], px: int, max_views: int = 0):
+    hs = tuple(fl.room_heights(heights, room_height_m))
+    views = fl.viewpoints(grid, fl.capped_step(grid, step_m, hs, max_views), hs)
     f = px / 2.0   # 90 degree field of view
     intr = {"fx": f, "fy": f, "cx": px / 2.0, "cy": px / 2.0}
     return [({"c": np.asarray(e, float), "R": fl.camera(e, t)}, intr, (px, px)) for e, t in views]
@@ -599,7 +601,7 @@ def unseen(scene: fl.Scene, cams: Dict[str, Any], frames: Path, grid: Dict[str, 
     a_photo = np.zeros(n, np.float32)
     for idx, area in pool_imap(_area_view, [(cams["cams"][x], intr, size) for x in photos], workers, init):
         np.maximum.at(a_photo, idx, area)
-    wv = walk_cams(grid, room_height_m, float(cfg["view_step_m"]), cfg["heights_m"], int(cfg["render_px"]))
+    wv = walk_cams(grid, room_height_m, float(cfg["view_step_m"]), cfg["heights_m"], int(cfg["render_px"]), int(jc.get("max_views") or 0))
     a_walk = np.zeros(n, np.float32)
     best_view = np.full(n, -1, np.int32)
     per_walk = []
@@ -707,13 +709,13 @@ def _verify_view(v):
 
 def verify(scene: fl.Scene, before: np.ndarray, after: np.ndarray, grid: Dict[str, Any], room_height_m: float,
            step_m: float = 0.6, heights: Sequence[float] = (0.6, 1.5, 2.3), px: int = 256, workers: int = 0,
-           max_hole_pct: float = 0.05, max_changed_pct: float = 5.0) -> Dict[str, Any]:
+           max_hole_pct: float = 0.05, max_changed_pct: float = 5.0, max_views: int = 0) -> Dict[str, Any]:
     """The floater filter's checks on the result: every walk-through viewpoint (cube faces at three heights)
     before vs after, holes and changed pixels per view; plus the walk-band occupancy the walkable grid is
     built from, so grid and tag paths stay as published."""
     from pipeline import grid as navgrid
     hs = fl.room_heights(heights, room_height_m)
-    views = fl.viewpoints(grid, step_m, tuple(hs))
+    views = fl.viewpoints(grid, fl.capped_step(grid, step_m, tuple(hs), max_views), tuple(hs))
     _G.update(scene=scene, before=before, after=after, px=px)
     workers = workers or max(1, os.cpu_count() or 2)
     if workers > 1:
@@ -738,13 +740,14 @@ def verify(scene: fl.Scene, before: np.ndarray, after: np.ndarray, grid: Dict[st
 def put_back_failures(scene: fl.Scene, before: np.ndarray, after: np.ndarray, labels: np.ndarray, grid: Dict[str, Any],
                       room_height_m: float, result: Dict[str, Any], step_m: float = 0.6,
                       heights: Sequence[float] = (0.6, 1.5, 2.3), px: int = 256, max_hole_pct: float = 0.05,
-                      max_changed_pct: float = 5.0) -> Tuple[np.ndarray, List[int]]:
+                      max_changed_pct: float = 5.0, max_views: int = 0) -> Tuple[np.ndarray, List[int]]:
     """Clusters whose own removal fails a failing view (hole or too much change; if none does alone, every
     cluster seen in that view) go back whole. The caller re-runs verify on the result. Returns (new keep,
     cluster ids put back)."""
     removed = before & ~after
     back: set = set()
-    views = fl.viewpoints(grid, step_m, tuple(fl.room_heights(heights, room_height_m)))
+    hs = tuple(fl.room_heights(heights, room_height_m))
+    views = fl.viewpoints(grid, fl.capped_step(grid, step_m, hs, max_views, log=lambda *_: None), hs)
     for vi in result.get("views_failing", []):
         eye, target = views[vi]
         ctr = np.zeros(len(scene), np.float32)
@@ -834,6 +837,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     j.add_argument("--grid", type=Path, help="grid.json: walk-through check (holes, changed pixels); writes a rebuilt "
                    "grid.json to --out when removals free walkable cells; "
                    "clusters in a failing view go back whole")
+    j.add_argument("--max-views", type=int, default=0, help="cap on the walk-through check views (0 = none); the view step grows to fit")
     j.add_argument("--no-sheet", action="store_true")
     r = sub.add_parser("restore")
     r.add_argument("--work", required=True, type=Path)
@@ -866,11 +870,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         grid = json.loads(a.grid.read_text())
         h = fl.estimate_room_height(scene)
         before = np.ones(len(scene), bool)
-        res = verify(scene, before, keep, grid, h, workers=a.workers)
+        res = verify(scene, before, keep, grid, h, workers=a.workers, max_views=a.max_views)
         back: List[int] = []
         if not res["passed"]:
-            keep, back = put_back_failures(scene, before, keep, lab, grid, h, res)
-            res = verify(scene, before, keep, grid, h, workers=a.workers)
+            keep, back = put_back_failures(scene, before, keep, lab, grid, h, res, max_views=a.max_views)
+            res = verify(scene, before, keep, grid, h, workers=a.workers, max_views=a.max_views)
         if not res["passed"]:
             keep = before.copy()   # never a partly checked result
         for c in report["clusters"]:

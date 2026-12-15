@@ -87,6 +87,39 @@ def triangulate_mark(
     return xh[:3] / xh[3]
 
 
+def camera_rights(images: Dict[int, Dict[str, Any]]) -> np.ndarray:
+    """COLMAP camera 'right' vectors in world coordinates (row 0 of the world-to-camera rotation)."""
+    return np.asarray([qvec_to_rotmat(img["qvec"])[0, :] for img in images.values()])
+
+
+def up_from_camera_right(images: Dict[int, Dict[str, Any]]) -> Tuple[np.ndarray, float]:
+    """
+    Up direction that does not depend on how much people tilt the phone up and down.
+    The camera's right vector stays horizontal whatever the pitch, so up is the direction most perpendicular to
+    all of them (smallest singular vector of the stacked right vectors), signed to agree with the mean camera up.
+    Returns (up, angle in degrees between this up and the mean camera up).
+    """
+    rights = camera_rights(images)
+    _, _, vt = np.linalg.svd(rights, full_matrices=False)
+    up = vt[-1] / np.linalg.norm(vt[-1])
+    _, ups, _ = camera_centers_and_ups(images)
+    mean_up = ups.mean(axis=0)
+    mean_up /= np.linalg.norm(mean_up)
+    if up @ mean_up < 0:
+        up = -up
+    return up, float(np.degrees(np.arccos(np.clip(up @ mean_up, -1.0, 1.0))))
+
+
+def horizontal_basis(up: np.ndarray) -> np.ndarray:
+    """Two unit vectors (rows) perpendicular to `up` and to each other."""
+    up = up / np.linalg.norm(up)
+    a = np.array([1.0, 0.0, 0.0]) if abs(up[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    e1 = np.cross(up, a)
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(up, e1)
+    return np.vstack([e1, e2])
+
+
 # ---------------------------------------------------------------- frames
 
 # Nerfstudio's colmap dataparser (assume_colmap_world_coordinate_convention=True) swaps
@@ -463,3 +496,154 @@ def path_span_check(path_xz: np.ndarray, dims: Dict[str, Any], tol_pct: float = 
         "path_span_limit_m": {"long": round(limits[0], 3), "short": round(limits[1], 3)},
         "path_span_over": over,
     }
+
+
+# ---------------------------------------------------------------- tiered-hall floor (floor_mode: marks_or_lowest)
+
+def _angle_deg(a: np.ndarray, b: np.ndarray) -> float:
+    return float(np.degrees(np.arccos(np.clip(abs(float(a @ b)) / (np.linalg.norm(a) * np.linalg.norm(b)), -1.0, 1.0))))
+
+
+def _dist_to_segments_2d(p: np.ndarray, pts2: np.ndarray) -> np.ndarray:
+    """Distance from each 2-D point to the nearest segment between any two of the marks (2 marks: one segment)."""
+    best = np.full(len(p), np.inf)
+    for i in range(len(pts2)):
+        for j in range(i + 1, len(pts2)):
+            a, b = pts2[i], pts2[j]
+            ab = b - a
+            t = np.clip(((p - a) @ ab) / max(float(ab @ ab), 1e-12), 0.0, 1.0)
+            best = np.minimum(best, np.linalg.norm(p - (a + t[:, None] * ab), axis=1))
+    return best
+
+
+def floor_from_marks(surface_pts: np.ndarray, up: np.ndarray, marks: np.ndarray, metres_per_unit: float,
+                     strip_radius_m: float = 1.5, height_tol_m: float = 0.15, max_tilt_deg: float = 8.0,
+                     min_inliers: int = 500, mark_tol_m: float = 0.06, thresh_m: float = 0.01) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """
+    Floor from tape marks laid on the floor (SOP: A-B), for halls where the bottom height band is a slope of seats.
+    3+ marks: reference normal = plane through them. 2 marks: `up` with the A-B component removed (A and B lie on the
+    level floor). The plane is refined on the Gaussians within strip_radius_m of the marks and height_tol_m of their
+    height; if that fit is thin or leaves a mark off the plane the reference normal through the marks is kept.
+    """
+    marks = np.asarray(marks, dtype=np.float64)
+    up = up / np.linalg.norm(up)
+    if len(marks) >= 3:
+        n_ref = fit_plane_svd(marks)[0]
+    else:
+        ab = marks[1] - marks[0]
+        ab /= np.linalg.norm(ab)
+        n_ref = up - (up @ ab) * ab
+    n_ref = n_ref / np.linalg.norm(n_ref)
+    if n_ref @ up < 0:
+        n_ref = -n_ref
+    k = 1.0 / metres_per_unit
+    h_ref = float((marks @ n_ref).mean())
+    e = horizontal_basis(n_ref)
+    near = _dist_to_segments_2d(surface_pts @ e.T, marks @ e.T) < strip_radius_m * k
+    near &= np.abs(surface_pts @ n_ref - h_ref) < height_tol_m * k
+    strip = surface_pts[near]
+    metrics: Dict[str, Any] = {"floor_strip_points": int(len(strip))}
+    floor: Optional[Dict[str, Any]] = None
+    if len(strip) >= 50:
+        try:
+            cand = ransac_floor(strip, n_ref, band_fraction=1.0, max_tilt_deg=max_tilt_deg, thresh=thresh_m * k)
+            dist_m = np.abs(marks @ cand["normal"] + cand["d"]) * metres_per_unit
+            if cand["inlier_count"] >= min_inliers and float(dist_m.max()) <= mark_tol_m:
+                floor = cand
+                metrics["floor_method"] = "marks_strip"
+            else:
+                metrics["floor_method"] = "marks_line"
+                metrics["floor_strip_rejected"] = f"{cand['inlier_count']} inliers, marks up to {dist_m.max():.3f} m off the plane"
+        except ValueError as exc:
+            metrics["floor_method"] = "marks_line"
+            metrics["floor_strip_rejected"] = str(exc)
+    else:
+        metrics["floor_method"] = "marks_line"
+        metrics["floor_strip_rejected"] = f"only {len(strip)} Gaussians near the marks"
+    if floor is None:
+        d = -float(n_ref @ marks.mean(axis=0))
+        resid = marks @ n_ref + d
+        floor = {"normal": n_ref, "d": d, "inliers": marks, "rms": float(np.sqrt(np.mean(resid ** 2))),
+                 "band_count": 0, "inlier_count": int(len(strip)), "threshold": thresh_m * k}
+    n, d = floor["normal"], floor["d"]
+    metrics["floor_tilt_vs_up_deg"] = round(_angle_deg(n, up), 2)
+    metrics["floor_mark_dist_m"] = [round(float(abs(m @ n + d) * metres_per_unit), 4) for m in marks]
+    metrics["floor_inliers"] = floor["inlier_count"]
+    return floor, metrics
+
+
+def floor_under_lowest_cameras(surface_pts: np.ndarray, centers: np.ndarray, up: np.ndarray, quantile: float = 0.3,
+                               max_tilt_deg: float = 8.0, band_fraction: float = 0.25) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """
+    No marks: the floor under the lowest `quantile` of cameras along up (they stand on the lowest floor; in a flat room
+    every camera qualifies, so this is the floor the walked-path mode finds). Strongest layer under them, then RANSAC
+    with the normal within max_tilt_deg of up (not 25): a slope of seat rows cannot win.
+    """
+    up = up / np.linalg.norm(up)
+    h_c = centers @ up
+    low = centers[h_c <= np.quantile(h_c, quantile)]
+    e = horizontal_basis(up)
+    h = surface_pts @ up
+    spread = float(np.percentile(h, 98) - np.percentile(h, 2))
+    on = path_mask(surface_pts @ e.T, low @ e.T, 0.15 * spread)
+    metrics: Dict[str, Any] = {"floor_method": "lowest_cameras"}
+    med_low = float(np.median(low @ up))
+    floor_h = None
+    if on.sum() >= 50:
+        lo = float(np.percentile(h[on], 0.5))
+        floor_h = strongest_layer(h[on], lo, med_low - 0.25 * (med_low - lo), 0.01 * max(med_low - lo, 1e-9), lowest_within=0.5)
+    if floor_h is None:
+        metrics["floor_method"] = "band"
+        floor = ransac_floor(surface_pts, up, band_fraction, max_tilt_deg=max_tilt_deg)
+    else:
+        near = on & (np.abs(h - floor_h) < 0.02 * spread)
+        floor = ransac_floor(surface_pts[near], up, 1.0, max_tilt_deg=max_tilt_deg, thresh=0.008 * spread)
+    metrics["floor_tilt_vs_up_deg"] = round(_angle_deg(floor["normal"], up), 2)
+    metrics["floor_inliers"] = floor["inlier_count"]
+    return floor, metrics
+
+
+# ---------------------------------------------------------------- bounds inside the taped room
+
+def window_bounds(values: np.ndarray, path_values: np.ndarray, side_m: float, bin_m: float = 0.05) -> Tuple[float, float]:
+    """The window of the taped side length holding the most surface Gaussians (1-D sliding sum), constrained to contain the walked path's 2nd-98th percentile."""
+    lo_p, hi_p = (float(v) for v in np.percentile(path_values, [2, 98]))
+    v = values[(values > lo_p - side_m) & (values < hi_p + side_m)]
+    if len(v) == 0:
+        mid = 0.5 * (lo_p + hi_p)
+        return mid - side_m / 2, mid + side_m / 2
+    edges = np.arange(v.min(), v.max() + 2 * bin_m, bin_m)
+    hist, _ = np.histogram(v, bins=edges)
+    w = max(1, int(round(side_m / bin_m)))
+    if len(hist) <= w:
+        mid = 0.5 * (float(v.min()) + float(v.max()))
+        return mid - side_m / 2, mid + side_m / 2
+    cs = np.concatenate([[0], np.cumsum(hist)])
+    sums = cs[w:] - cs[:-w]
+    starts = edges[0] + bin_m * np.arange(len(sums))
+    if hi_p - lo_p > side_m:   # path longer than the room: centre on it, nothing can contain it
+        target = 0.5 * (lo_p + hi_p) - side_m / 2
+        s = float(starts[int(np.argmin(np.abs(starts - target)))])
+    else:
+        ok = (starts >= hi_p - side_m - 1e-9) & (starts <= lo_p + 1e-9)
+        if ok.any():
+            s = float(starts[ok][int(np.argmax(sums[ok]))])
+        else:
+            s = float(np.clip(0.5 * (lo_p + hi_p) - side_m / 2, starts[0], starts[-1]))
+    return s, s + side_m
+
+
+def clip_axis_to_side(walls: Optional[Tuple[float, float]], values: np.ndarray, path_values: np.ndarray, side_m: float,
+                      tol_pct: float, pad_m: float) -> Tuple[float, float, str]:
+    """Bounds along one horizontal axis: the walls when their span is within tol_pct of the taped side, else the Gaussian-densest window; never wider than side + 2 pad."""
+    if walls is not None and abs((walls[1] - walls[0]) - side_m) / side_m * 100.0 <= tol_pct and (walls[1] - walls[0]) <= side_m + 2 * pad_m:
+        return float(walls[0]), float(walls[1]), "walls"
+    lo, hi = window_bounds(values, path_values, side_m)
+    return lo, hi, "window"
+
+
+def assign_sides(extent_x: float, extent_z: float, length_m: float, width_m: float) -> Tuple[float, float]:
+    """(taped side for x, taped side for z): the assignment of taped L/W to the two axes with the smaller error."""
+    a = abs(extent_x - length_m) + abs(extent_z - width_m)
+    b = abs(extent_x - width_m) + abs(extent_z - length_m)
+    return (length_m, width_m) if a <= b else (width_m, length_m)

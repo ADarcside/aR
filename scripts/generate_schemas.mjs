@@ -128,7 +128,8 @@ const captureSchema = {
       properties: {
         width: { type: 'number', exclusiveMinimum: 0 },
         length: { type: 'number', exclusiveMinimum: 0 },
-        height: { type: 'number', exclusiveMinimum: 0 }
+        height: { type: 'number', exclusiveMinimum: 0 },
+        tier_rise_m: { type: 'number', minimum: 0 }
       },
       additionalProperties: false
     },

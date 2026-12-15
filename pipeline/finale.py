@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent / "config" / "finale.yaml"
 DISK_STOP_GB = 8.0
-STAGE_ORDER = ["s01_validate", "s02_frames", "s03_poses", "s04_train", "s05_export", "s06_normalize",
+STAGE_ORDER = ["s01_validate", "s02_frames", "s03_poses", "s03x_posecheck", "s04_train", "s05_export", "s06_normalize",
                "s06x_autofix", "s07_compress", "s08_manifest"]
 
 
@@ -115,6 +115,7 @@ def print_table(title: str, rows: List[Dict[str, Any]]) -> None:
         detail = {
             "s02_frames": lambda: f"kept {m.get('kept_frames')} frames",
             "s03_poses": lambda: f"registered {m.get('registered_ratio', m.get('largest_component_ratio'))}, err {m.get('mean_reproj_px')} px",
+            "s03x_posecheck": lambda: f"{m.get('verdict')}, scale {m.get('scale_source')}, path {m.get('measures', {}).get('path_span_m')}",
             "s04_train": lambda: f"PSNR {m.get('psnr_db')}",
             "s06_normalize": lambda: f"scale {m.get('scale_method')}, floor {m.get('floor_rms_m')} m",
             "s06x_autofix": lambda: str(m.get("summary", "")),

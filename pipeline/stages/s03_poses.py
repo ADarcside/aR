@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -186,15 +186,21 @@ def execute_colmap(
     commands: Dict[str, List[str]],
     log_dir: Path,
     timeout_s: int = 1800,
+    skip: Sequence[str] = (),
+    before: Optional[Dict[str, Callable[[], None]]] = None,
 ) -> bool:
     """
     Executes COLMAP CLI commands sequentially, logging stdout and stderr to log_dir.
+    skip: stages not to run (colmap.reuse_matches skips feature_extractor and matcher).
+    before: callables run just before a stage (the far-match filter runs before the mapper).
     """
     log_dir.mkdir(parents=True, exist_ok=True)
 
     for stage_key in ["feature_extractor", "matcher", "mapper", "model_converter"]:
+        if before and stage_key in before:
+            before[stage_key]()
         cmd = commands.get(stage_key)
-        if not cmd:
+        if not cmd or stage_key in skip:
             continue
 
         log_file = log_dir / f"colmap_{stage_key}.log"
@@ -487,6 +493,14 @@ def run_s03_poses(
     colmap_timeout_s = int(c_cfg.get("timeout_s", 1800))
     # Resume: keep an existing finished COLMAP model and only re-evaluate Gate G3 on it
     reuse_existing = bool(c_cfg.get("reuse_existing", False))
+    # Far-match filter (pipeline/colmap_matches.py), default off: delete weak links between frames far apart in time
+    # before mapping. reuse_matches: colmap.db already holds matches, so skip feature_extractor + matcher and map again
+    # (the old sparse folder is moved aside, never deleted).
+    far_filter = bool(c_cfg.get("far_match_enabled", False))
+    far_near_s = float(c_cfg.get("far_match_near_window_s", 20))
+    far_min_inliers = int(c_cfg.get("far_match_min_far_inliers", 120))
+    reuse_matches = bool(c_cfg.get("reuse_matches", False))
+    far_stats: Dict[str, Any] = {}
 
     s_dir = Path(sparse_dir)
     has_model = s_dir.is_dir() and (
@@ -516,7 +530,28 @@ def run_s03_poses(
             use_gpu=use_gpu,
             gpu_option_prefixes=colmap_gpu_option_prefixes(),
         )
-        ok = execute_colmap(cmds, log_dir=logs, timeout_s=colmap_timeout_s)
+        skip_stages: Tuple[str, ...] = ()
+        if reuse_matches and db_path.is_file():
+            skip_stages = ("feature_extractor", "matcher")
+            if any(s_dir.iterdir()):
+                moved = s_dir.parent / f"{s_dir.name}_prev_{time.strftime('%Y%m%d_%H%M%S')}"
+                shutil.move(str(s_dir), str(moved))
+                s_dir.mkdir(parents=True, exist_ok=True)
+                print(f"[s03_poses] colmap.reuse_matches: previous model moved to {moved}; mapping again on the stored matches")
+
+        def _far_filter() -> None:
+            from pipeline import colmap_matches as cm
+            from pipeline import posecheck as pc
+            fj = out_dir / "frames.json"
+            times = pc.frame_times(json.loads(fj.read_text()) if fj.is_file() else None)
+            if not times:
+                print("[s03_poses WARNING] far-match filter: no frames.json times, nothing removed")
+            far_stats.update(cm.filter_far_pairs(db_path, times, far_near_s, far_min_inliers))
+            print(f"[s03_poses] far-match filter: removed {far_stats['far_pairs_removed']} of {far_stats['far_pairs']} far pairs "
+                  f"(< {far_min_inliers} inliers, > {far_near_s:g} s apart); frames with no link: {far_stats['frames_without_any_link']}")
+
+        ok = execute_colmap(cmds, log_dir=logs, timeout_s=colmap_timeout_s, skip=skip_stages,
+                            before={"mapper": _far_filter} if far_filter else None)
         if not ok:
             fail_gate(
                 gate="G3",
@@ -602,6 +637,8 @@ def run_s03_poses(
             print(f"[s03_poses] dropped {prune['far_cameras_dropped']} of {prune['cameras_in']} cameras placed far from the walk "
                   f"(> {prune['far_camera_factor']}x the median distance); {prune['points_dropped']} points left with < 2 views removed")
 
+    if far_stats:
+        metrics["far_match_filter"] = far_stats
     poses_data = {
         "schema_version": 1,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

@@ -37,6 +37,8 @@ export interface RoomDims {
   width: number;
   length: number;
   height: number;
+  /** Total rise from the front floor to the back walkway of a tiered hall (sum of the riser list), metres. Optional. */
+  tier_rise_m?: number;
 }
 
 export interface Consent {

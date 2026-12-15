@@ -116,6 +116,8 @@ def run_s06x_autofix(
         pass
     navgrid = r_dir / "navgrid.json"
     args += ["--grid", str(navgrid)]
+    if int(a_cfg.get("max_views") or 0) > 0:
+        args += ["--max-views", str(int(a_cfg["max_views"]))]
     from pipeline import autofix
     try:
         rc = autofix.main(args)

@@ -121,10 +121,13 @@ export function validateCapture(data: unknown): ValidationResult<Capture> {
     if (!isObject(data.room_dims_m)) {
       errors.push("Field 'room_dims_m' must be an object with width, length, height");
     } else {
-      const { width, length, height } = data.room_dims_m;
+      const { width, length, height, tier_rise_m } = data.room_dims_m;
       if (typeof width !== 'number' || width <= 0) errors.push('room_dims_m.width must be a positive number');
       if (typeof length !== 'number' || length <= 0) errors.push('room_dims_m.length must be a positive number');
       if (typeof height !== 'number' || height <= 0) errors.push('room_dims_m.height must be a positive number');
+      if (tier_rise_m !== undefined && (typeof tier_rise_m !== 'number' || tier_rise_m < 0)) {
+        errors.push('room_dims_m.tier_rise_m must be a number >= 0');
+      }
     }
   }
 

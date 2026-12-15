@@ -121,6 +121,27 @@ def run_s06_normalize(
     up = nz.colmap_to_splat_dirs(ups_c, t_dp).mean(axis=0)
     up /= np.linalg.norm(up)
 
+    # Tape marks first (the tiered-hall floor mode needs them; triangulation does not use the floor)
+    capture = json.loads(Path(capture_json_path).read_text()) if capture_json_path else {}
+    pairs = capture.get("scale_pairs", [])
+    marks_file = Path(marks_path) if marks_path else r_dir / "marks_2d.json"
+    if not marks_path and not marks_file.is_file() and (r_dir / "colmap").exists():
+        # a variant run dir (finale preview/full) symlinks colmap from the base run, which holds the marks
+        marks_file = (r_dir / "colmap").resolve().parent / "marks_2d.json"
+    marks_world: Dict[str, np.ndarray] = {}
+    if marks_file.is_file():
+        marks = json.loads(marks_file.read_text()).get("marks", {})
+        by_name = {img["name"]: img for img in images.values()}
+        for label, obs in marks.items():
+            try:
+                p = nz.triangulate_mark(obs, by_name, cameras)
+            except ValueError as e:
+                fail(str(e), "each mark clicked in >= 2 registered frames", f"Tape mark {label}: {e}")
+            marks_world[label] = nz.colmap_to_splat_points(p.reshape(1, 3), t_dp, s_dp)[0]
+
+    scale_pair = next((p for p in pairs if p.get("role") == "scale" and p["a"] in marks_world and p["b"] in marks_world), None)
+    check_pair = next((p for p in pairs if p.get("role") == "check" and p["a"] in marks_world and p["b"] in marks_world), None)
+
     # Floor
     solid = xyz[opacity >= 0.5]
     floor_metrics: Dict[str, Any] = {}
@@ -128,12 +149,31 @@ def run_s06_normalize(
     cam_med = np.median(centers, axis=0)
     cam_spread = float(np.percentile(np.linalg.norm(centers - cam_med, axis=1), 90))
     path_cams = centers[np.linalg.norm(centers - cam_med, axis=1) <= 3 * cam_spread]
+    floor_mode = str(n_cfg.get("floor_mode", "band"))
     try:
-        floor = nz.ransac_floor(solid, up, band)
+        if floor_mode == "marks_or_lowest":
+            # Tiered hall (15 Dec): the bottom band is a slope of seat rows. Pitch-proof up (camera right vectors),
+            # then the floor from the floor marks (A-B) or from under the lowest cameras, with a tight tilt limit.
+            up_pp = nz.colmap_to_splat_dirs(nz.up_from_camera_right(images)[0].reshape(1, 3), t_dp)[0]
+            surf_all = xyz[opacity >= 0.1]
+            floor_labels = [str(x) for x in (n_cfg.get("floor_marks") or ([scale_pair["a"], scale_pair["b"]] if scale_pair else []))]
+            fm = [marks_world[x] for x in floor_labels if x in marks_world]
+            max_tilt = float(n_cfg.get("floor_max_tilt_deg", 8.0))
+            if scale_pair and len(fm) >= 2:
+                mpu = float(scale_pair["distance_m"]) / float(np.linalg.norm(marks_world[scale_pair["a"]] - marks_world[scale_pair["b"]]))
+                floor, floor_metrics = nz.floor_from_marks(
+                    surf_all, up_pp, np.asarray(fm), mpu, strip_radius_m=float(n_cfg.get("strip_radius_m", 1.5)),
+                    max_tilt_deg=max_tilt, mark_tol_m=float(n_cfg.get("mark_floor_tol_m", 0.06)))
+            else:
+                floor, floor_metrics = nz.floor_under_lowest_cameras(
+                    surf_all, centers, up_pp, float(n_cfg.get("floor_path_quantile", 0.3)), max_tilt, band)
+            floor_metrics = {**floor_metrics, "floor_mode": "marks_or_lowest"}
+        else:
+            floor = nz.ransac_floor(solid, up, band)
     except ValueError as e:
         fail(str(e), "a floor plane in the bottom band", f"Floor fit failed: {e}")
     n, d = floor["normal"], floor["d"]
-    if str(n_cfg.get("floor_mode", "band")) == "camera_path":
+    if floor_mode == "camera_path":
         # The floor is the strongest layer directly under the walked path: bunks, tables and
         # their tile reflections sit off to the sides or below it.
         r0 = nz.rotation_to_y_up(n, floor["inliers"])
@@ -155,27 +195,11 @@ def run_s06_normalize(
         fail(float(np.median(cam_heights)), "> 0", "Cameras are below the fitted floor; plane is not the floor")
 
     # Scale and origin
-    capture = json.loads(Path(capture_json_path).read_text()) if capture_json_path else {}
     # room_dims_mode: walls (room-size scale + wall crop/bounds), scale (scale only), off
     dims_mode = str(n_cfg.get("room_dims_mode", "walls"))
     dims = capture.get("room_dims_m") if dims_mode in ("walls", "scale") else None
     surface = opacity >= 0.1
     room_metrics: Dict[str, Any] = {}
-    pairs = capture.get("scale_pairs", [])
-    marks_file = Path(marks_path) if marks_path else r_dir / "marks_2d.json"
-    marks_world: Dict[str, np.ndarray] = {}
-    if marks_file.is_file():
-        marks = json.loads(marks_file.read_text()).get("marks", {})
-        by_name = {img["name"]: img for img in images.values()}
-        for label, obs in marks.items():
-            try:
-                p = nz.triangulate_mark(obs, by_name, cameras)
-            except ValueError as e:
-                fail(str(e), "each mark clicked in >= 2 registered frames", f"Tape mark {label}: {e}")
-            marks_world[label] = nz.colmap_to_splat_points(p.reshape(1, 3), t_dp, s_dp)[0]
-
-    scale_pair = next((p for p in pairs if p.get("role") == "scale" and p["a"] in marks_world and p["b"] in marks_world), None)
-    check_pair = next((p for p in pairs if p.get("role") == "check" and p["a"] in marks_world and p["b"] in marks_world), None)
 
     scale_check_error_pct: Optional[float] = None
     if scale_pair:
@@ -209,15 +233,24 @@ def run_s06_normalize(
     # three scale estimates (median wins); the walls bound cleanup and the viewer.
     room_box: Optional[Dict[str, Any]] = None
     walls_xz: Optional[Dict[int, List[float]]] = None
-    if dims and scale_method.startswith("camera_height_prior"):
+    # dims_with_marks: run the same walls/ceiling code when the scale came from tape marks, as a CHECK (k = 1, the marks
+    # scale stays). Tiered hall: the ceiling is read over the lowest 30% of cameras (front floor) and the wall band reaches
+    # the p90 camera height, so the back wall above the risers counts.
+    marks_dims = bool(dims) and scale_method == "tape_pair" and bool(n_cfg.get("dims_with_marks", False))
+    if dims and (scale_method.startswith("camera_height_prior") or marks_dims):
         world_xyz = nz.apply(m, xyz)
         wcams = nz.apply(m, path_cams)
-        cam_y = float(np.median(wcams[:, 1]))
-        on_path = surface & nz.path_mask(world_xyz[:, [0, 2]], wcams[:, [0, 2]], 0.2 * cam_y)
+        ref_cams = wcams[wcams[:, 1] <= np.percentile(wcams[:, 1], 30)] if marks_dims else wcams
+        cam_y = float(np.median(ref_cams[:, 1]))
+        on_path = surface & nz.path_mask(world_xyz[:, [0, 2]], ref_cams[:, [0, 2]], 0.2 * cam_y)
         ceiling = nz.strongest_layer(world_xyz[on_path, 1], 1.25 * cam_y, 4.0 * cam_y, 0.01 * cam_y)
         top = min(0.85 * ceiling, 1.8 * cam_y) if ceiling else 1.8 * cam_y
+        reach = 6.0 * cam_y
+        if marks_dims:
+            top = max(top, float(np.percentile(wcams[:, 1], 90)))
+            reach = max(reach, 0.75 * max(float(dims["length"]), float(dims["width"])))
         horiz = np.linalg.norm(world_xyz[:, [0, 2]] - np.median(wcams[:, [0, 2]], axis=0), axis=1)
-        mid = np.flatnonzero(surface & (world_xyz[:, 1] > 0.25 * cam_y) & (world_xyz[:, 1] < top) & (horiz < 6.0 * cam_y))
+        mid = np.flatnonzero(surface & (world_xyz[:, 1] > 0.25 * cam_y) & (world_xyz[:, 1] < top) & (horiz < reach))
         if len(mid) > 300_000:
             mid = np.random.default_rng(0).choice(mid, 300_000, replace=False)
         if len(mid) >= 1000:
@@ -239,27 +272,34 @@ def run_s06_normalize(
             }
             if ceiling:
                 estimates["ceiling"] = float(dims["height"]) / ceiling
-            k = float(np.median(list(estimates.values())))
+            k = 1.0 if marks_dims else float(np.median(list(estimates.values())))
             room_metrics.update({
                 "wall_yaw_deg": round(float(np.degrees(yaw)), 2),
                 "length_axis": "x" if length_axis == 0 else "z",
                 "room_scale_estimates": {key: round(v, 4) for key, v in estimates.items()},
                 "room_dims_check_pct": {key: round(abs(v / k - 1) * 100, 2) for key, v in estimates.items()},
             })
-            if not 0.5 <= k <= 2.0:
+            if marks_dims and any(not 0.5 <= v <= 2.0 for v in estimates.values()):
+                room_metrics["room_dims_rejected"] = "walls or ceiling more than 2x off the taped size with the marks scale"
+                walls_xz = None
+            elif not 0.5 <= k <= 2.0:
                 room_metrics["room_dims_rejected"] = f"scale correction {k:.3f} outside 0.5-2.0"
                 walls_xz = None
             else:
                 scale *= k
-                scale_method = "room_dims_median"
+                if not marks_dims:
+                    scale_method = "room_dims_median"
                 m = nz.build_world_from_splat(r, scale, origin)
                 walls_xz = {ax: [v * k for v in walls_xz[ax]] for ax in (0, 2)}
                 height_m = float(dims["height"])
                 if any(v > float(n_cfg.get("room_dims_warn_pct", 5.0)) for v in room_metrics["room_dims_check_pct"].values()):
                     room_metrics["room_dims_warning"] = "ceiling/length/width disagree beyond room_dims_warn_pct; scale is their median"
                 if dims_mode == "walls":
+                    box_top = max(height_m, (ceiling or 0) * k)
+                    if marks_dims:
+                        box_top = max(box_top, float(np.percentile(wcams[:, 1], 99)) + 0.5)
                     room_box = {"min": [walls_xz[0][0], 0.0, walls_xz[2][0]],
-                                "max": [walls_xz[0][1], max(height_m, (ceiling or 0) * k), walls_xz[2][1]]}
+                                "max": [walls_xz[0][1], box_top, walls_xz[2][1]]}
                 else:
                     walls_xz = None
     world_cams = nz.apply(m, centers)
@@ -331,6 +371,28 @@ def run_s06_normalize(
 
     floor_rms_m = floor["rms"] * scale
     world_xyz = nz.apply(m, xyz)
+    # Bounds always inside the taped room (clip_bounds_to_dims; off by default). The walls when their span matches the
+    # taped side, else the window of the taped side holding the most surface Gaussians, containing the walked path.
+    # Bounds and the room box only steer the grid, floater views and autofix; cleanup stays whatever `cleanup` says.
+    clip_bounds: Optional[Dict[str, Any]] = None
+    if bool(n_cfg.get("clip_bounds_to_dims", False)) and not pinned_bounds and all(k in dims_all for k in ("length", "width")):
+        pad = float(n_cfg.get("room_box_pad_m", 0.3))
+        tol_pct = float(n_cfg.get("dims_tol_pct", 8.0))
+        wc = nz.apply(m, path_cams)
+        top_y = max(float(dims_all.get("height", 0.0)), float(np.percentile(wc[:, 1], 99)) + 0.5)
+        if room_box:
+            top_y = max(top_y, float(room_box["max"][1]))
+        sw = world_xyz[(opacity >= 0.3) & (world_xyz[:, 1] > 0.0) & (world_xyz[:, 1] < top_y)]
+        ext = {ax: (walls_xz[ax][1] - walls_xz[ax][0]) if walls_xz else float(np.percentile(sw[:, ax], 99) - np.percentile(sw[:, ax], 1))
+               for ax in (0, 2)}
+        sides = dict(zip((0, 2), nz.assign_sides(ext[0], ext[2], float(dims_all["length"]), float(dims_all["width"]))))
+        axes: Dict[int, Any] = {}
+        for ax in (0, 2):
+            axes[ax] = nz.clip_axis_to_side(tuple(walls_xz[ax]) if walls_xz else None, sw[:, ax], wc[:, ax], sides[ax], tol_pct, pad)
+        clip_bounds = {"x": axes[0][:2], "z": axes[2][:2]}
+        room_metrics["bounds_source"] = {"x": axes[0][2], "z": axes[2][2]}
+        room_metrics["bounds_taped_side_m"] = {"x": round(sides[0], 3), "z": round(sides[2], 3)}
+        room_box = {"min": [axes[0][0], 0.0, axes[2][0]], "max": [axes[0][1], top_y, axes[2][1]]}
     keep, clean_stats = nz.cleanup_mask(
         data, names, world_xyz,
         min_opacity=float(n_cfg.get("min_opacity", 0.05)),
@@ -352,6 +414,12 @@ def run_s06_normalize(
     kept_world = world_xyz[keep]
     if pinned_bounds:
         bounds_xz = dict(pinned_bounds)
+    elif clip_bounds:
+        inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
+        bounds_xz = {
+            "minX": round(clip_bounds["x"][0] + inset, 3), "maxX": round(clip_bounds["x"][1] - inset, 3),
+            "minZ": round(clip_bounds["z"][0] + inset, 3), "maxZ": round(clip_bounds["z"][1] - inset, 3),
+        }
     elif walls_xz:
         inset = float(config.get("grid", {}).get("agent_radius_m", 0.25))
         bounds_xz = {
