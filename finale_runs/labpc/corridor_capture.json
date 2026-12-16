@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "capture_id": "cap_corridor3fl2",
+  "space_id": "spc_corridor3fl2",
+  "space_name": "3rd-floor corridor outside the auditorium",
+  "device_model": "iPhone 16e",
+  "os_version": "iOS 26",
+  "resolution": {
+    "w": 3840,
+    "h": 2160
+  },
+  "fps": 30.0,
+  "captured_at": "2026-12-15T09:00:00Z",
+  "operator": "Team Namma Space",
+  "sop_version": "v1.7.0",
+  "lighting": "Corridor lights on",
+  "scale_pairs": [
+    {
+      "a": "A",
+      "b": "B",
+      "distance_m": 5.93,
+      "role": "scale"
+    },
+    {
+      "a": "C",
+      "b": "D",
+      "distance_m": 1.88,
+      "role": "check"
+    }
+  ],
+  "consent": {
+    "granted": true,
+    "reference": "finale-auditorium-2026-12-15"
+  },
+  "notes": "Two corridor clips joined in order (151.6 s + 447.6 s). Tape 16 Dec: A-B slippers 5.93, C-D 1.88; L 19.74 W 13.52 H 3.55. Sizing from room dims (ceiling).",
+  "room_dims_m": {
+    "width": 13.52,
+    "length": 19.74,
+    "height": 3.55
+  }
+}

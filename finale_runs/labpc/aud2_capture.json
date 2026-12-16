@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "capture_id": "cap_audfullvid26",
+  "space_id": "spc_audfullvid26",
+  "space_name": "Auditorium (IMG_2685 full)",
+  "device_model": "iPhone 16e",
+  "os_version": "iOS 26",
+  "resolution": {
+    "w": 3840,
+    "h": 2160
+  },
+  "fps": 30.0,
+  "captured_at": "2026-12-15T09:00:00Z",
+  "operator": "Team Namma Space",
+  "sop_version": "v1.7.0",
+  "lighting": "Hall lights on; dark banner edges at the stage sides",
+  "scale_pairs": [
+    {
+      "a": "A",
+      "b": "B",
+      "distance_m": 5.73,
+      "role": "scale"
+    },
+    {
+      "a": "C",
+      "b": "D",
+      "distance_m": 1.28,
+      "role": "check"
+    }
+  ],
+  "consent": {
+    "granted": true,
+    "reference": "finale-auditorium-2026-12-15"
+  },
+  "notes": "IMG_2685 single 1201 s capture, 15 Dec. A-B 5.73 (crocs) assumed same layout as the 3-clip capture; C-D 1.28 tape roll to bag.",
+  "room_dims_m": {
+    "width": 9.72,
+    "length": 16.05,
+    "height": 2.78
+  }
+}

@@ -1,0 +1,122 @@
+# Lab PC r5: v4 solve, finale args but 30k and default densify 0.0008 (more splats), no bilateral/absgrad
+validate:
+  min_duration_s: 90
+  min_height_px: 1080
+frames:
+  candidate_fps: 2
+  blur_factor: 0.6
+  keep_min: 150
+  keep_max: 1000
+  keep_target:
+  - 900
+  - 1000
+  extract_at_max_width: true
+  max_width: 1600
+colmap:
+  use_gpu: false
+  camera_model: SIMPLE_RADIAL
+  mapper: global
+  timeout_s: 21600
+  matcher: vocab_tree
+  vocab_tree_num_images: 50
+  sequential_overlap: 20
+  vocab_tree_path: ~/.cache/colmap/vocab_tree_faiss_flickr100K_words256K.bin
+  min_registered_ratio: 0.95
+  max_reproj_px: 1.0
+  min_largest_component_ratio: 0.8
+train:
+  trainer: splatfacto
+  iterations: 30000
+  holdout_every: 8
+  psnr_target_db: 24
+  psnr_gate: warn
+  model_args:
+  - --pipeline.model.use-scale-regularization
+  - 'True'
+  - --pipeline.datamanager.cache-images
+  - cpu
+  - --pipeline.model.densify-grad-thresh
+  - '0.0008'
+normalize:
+  floor_band_fraction: 0.25
+  floor_mode: camera_path
+  max_floor_rms_m: 0.03
+  max_scale_error_pct: 2.0
+  cleanup: false
+  min_opacity: 0.05
+  scale_outlier_multiple: 6.0
+  scale_outlier_min_m: 1.0
+  room_dims_warn_pct: 5.0
+  room_dims_gate: warn
+  path_gate: warn
+  path_span_tol_pct: 5.0
+  room_dims_mode: walls
+  room_box_pad_m: 0.8
+  pin_transform: /home/aditya/aR/runs/aud_lab/v4in/hall_pin.json
+compress:
+  spz_version: 3
+  lite_fraction: 0.12
+  max_full_mb: 100
+  max_lite_mb: 30
+floaters:
+  enabled: true
+  faint_opacity: 0.05
+  outside_pad_m: 0.3
+  oversize_m: 0.5
+  walk_fog_y_m:
+  - 0.25
+  - 1.7
+  free_air_dist_m: 0.15
+  free_air_wall_m: 0.1
+  free_air_ceiling_m: 0.1
+  put_back_px: 1.0
+  refine: true
+  view_step_m: 0.6
+  heights_m:
+  - 0.6
+  - 1.5
+  - 2.3
+  render_px: 256
+  max_hole_pct: 0.05
+  max_changed_pct: 5.0
+  prune_unseen: false
+floor:
+  enabled: false
+  backing_y_m: -0.012
+  backing_step_m: 0.01
+  backing_sigma_m: 0.007
+  floor_band_m:
+  - -0.03
+  - 0.03
+  remove_below_m: 0.02
+  wall_margin_m: 0.05
+  view_step_m: 0.6
+  max_hole_pct: 0.05
+floor_paint:
+  enabled: false
+  paint_step_m: 0.007
+  paint_sigma_m: 0.005
+  occluder_opacity: 0.5
+  top_views: 6
+autofix:
+  enabled: true
+  workers: 0
+grid:
+  cell_m: 0.05
+  height_band_m:
+  - 0.2
+  - 1.7
+  n_min: 3
+  agent_radius_m: 0.25
+  occupied_opacity_sum: 6.0
+  min_opacity: 0.2
+  min_obstacle_m2: 0.05
+  min_free_m2: 1.0
+  layers:
+    y0_m: 0.1
+    dy_m: 0.1
+    top_m: 2.9
+    occupied_opacity_sum: 1.5
+    min_opacity: 0.2
+    min_obstacle_m2: 0.02
+    tall_min_layers: 4
