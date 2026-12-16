@@ -302,7 +302,22 @@ export class MinimapUI {
       const at = this._dotWorld(poi);
       out.set(poi.poi_id, this.worldToPixel(at.x, at.z));
     }
-    if (!this._layout || (this._isTagMode && this._placeMode)) return out;
+    if (this._isTagMode && this._placeMode) return out;
+    // Row chips are fixed: a dot that sits on one is moved just clear of it
+    for (const r of this._rowGeom) {
+      const rx = r.chip.w / 2 + 8;
+      const ry = r.chip.h / 2 + 8;
+      for (const pt of out.values()) {
+        const dx = pt.px - r.chip.x;
+        const dy = pt.py - r.chip.y;
+        if (Math.abs(dx) < rx && Math.abs(dy) < ry) {
+          // leave along the shorter way out of the box
+          if (rx - Math.abs(dx) < ry - Math.abs(dy)) pt.px = r.chip.x + (dx >= 0 ? rx : -rx);
+          else pt.py = r.chip.y + (dy >= 0 ? ry : -ry);
+        }
+      }
+    }
+    if (!this._layout) return out;
     const pts = [...out.values()];
     const gap = 15; // two 7 px dots plus a hairline
     for (let iter = 0; iter < 4; iter++) {
