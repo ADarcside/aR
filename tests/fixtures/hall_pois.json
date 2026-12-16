@@ -1,0 +1,3324 @@
+{
+  "schema_version": 1,
+  "scene_id": "scn_shjimcuroidk",
+  "updated_at": "2026-12-16T00:52:49Z",
+  "pois": [
+    {
+      "schema_version": 1,
+      "poi_id": "poi_4jizik4dxdly",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Stage",
+      "category": "facility",
+      "aliases": [
+        "Platform",
+        "Performance area"
+      ],
+      "description": "Wooden stage at the front of the hall",
+      "position": {
+        "x": 0,
+        "y": 1.75,
+        "z": -3.2
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_5qzf6hmxrhpm",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Stage risers",
+      "category": "facility",
+      "aliases": [
+        "Stage box",
+        "Raised platform"
+      ],
+      "description": "Low wooden platform at the back of the stage",
+      "position": {
+        "x": 0,
+        "y": 1.6,
+        "z": -5.4
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_daerwzimbk34",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Screen",
+      "category": "facility",
+      "aliases": [
+        "Backdrop",
+        "Projection wall",
+        "Back of stage"
+      ],
+      "description": "Dark backdrop wall behind the stage",
+      "position": {
+        "x": 0,
+        "y": 2.2,
+        "z": -6.6
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_rtusa45v442t",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Stage TV monitor",
+      "category": "item",
+      "aliases": [
+        "Confidence monitor",
+        "TV",
+        "Display"
+      ],
+      "description": "Display on a wheeled stand in front of the stage, facing the speakers",
+      "position": {
+        "x": 0,
+        "y": 1.2,
+        "z": -0.55
+      },
+      "approach": {
+        "x": -0.025,
+        "z": -0.225
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_p4ij6h72rkin",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Stage steps",
+      "category": "facility",
+      "aliases": [
+        "Steps to stage",
+        "Stage stairs"
+      ],
+      "description": "Steps up to the stage, on the left when facing it",
+      "position": {
+        "x": -3.6,
+        "y": 1.2,
+        "z": -1.4
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_dgbif2ntole4",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Side exit",
+      "category": "exit",
+      "aliases": [
+        "Fire exit",
+        "Emergency exit",
+        "Side door",
+        "Front exit"
+      ],
+      "description": "Door with a green Fire Exit sign, front left when facing the stage",
+      "position": {
+        "x": -4.6,
+        "y": 2.0,
+        "z": -0.5
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_lyrkphtnivbh",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Stage door",
+      "category": "exit",
+      "aliases": [
+        "Backstage door",
+        "Green room door"
+      ],
+      "description": "Door at the left side of the stage",
+      "position": {
+        "x": -4.3,
+        "y": 1.75,
+        "z": -3.9
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_lnyyl2krutsj",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Back door left",
+      "category": "exit",
+      "aliases": [
+        "Back exit left",
+        "Main door left",
+        "Entrance left",
+        "Fire exit back left"
+      ],
+      "description": "Double wooden door in the back wall, on the left when facing the stage",
+      "position": {
+        "x": -3.49,
+        "y": 2.35,
+        "z": 8.8
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_x34ycv3dzy4q",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Back door right",
+      "category": "exit",
+      "aliases": [
+        "Back exit right",
+        "Main door right",
+        "Entrance right",
+        "Fire exit back right"
+      ],
+      "description": "Double wooden door in the back wall, on the right when facing the stage",
+      "position": {
+        "x": 3.5,
+        "y": 2.35,
+        "z": 8.8
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_kljkm4iy3c4x",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Control room window",
+      "category": "facility",
+      "aliases": [
+        "Control room",
+        "Projector window",
+        "Sound booth",
+        "AV room"
+      ],
+      "description": "Window in the middle of the back wall",
+      "position": {
+        "x": 0.05,
+        "y": 2.75,
+        "z": 8.9
+      },
+      "approach": {
+        "x": 0.025,
+        "z": 8.375
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_cesooucmlbps",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Fire extinguisher left",
+      "category": "utility",
+      "aliases": [
+        "Extinguisher left"
+      ],
+      "description": "Red extinguisher on the left aisle",
+      "position": {
+        "x": -4.55,
+        "y": 1.5,
+        "z": 3.7
+      },
+      "approach": {
+        "x": -4.475,
+        "z": 3.675
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_bdtr7y34su2w",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Fire extinguisher right",
+      "category": "utility",
+      "aliases": [
+        "Extinguisher right"
+      ],
+      "description": "Red extinguisher on the right aisle",
+      "position": {
+        "x": 4.6,
+        "y": 1.4,
+        "z": 3.1
+      },
+      "approach": {
+        "x": 4.475,
+        "z": 2.975
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_n3bolez6mq2p",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Fire extinguisher stage left",
+      "category": "utility",
+      "aliases": [
+        "Extinguisher stage left"
+      ],
+      "description": "Red extinguisher at the back of the stage, left",
+      "position": {
+        "x": -4.4,
+        "y": 1.75,
+        "z": -6.8
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_s7zygw6sppps",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Fire extinguisher stage right",
+      "category": "utility",
+      "aliases": [
+        "Extinguisher stage right"
+      ],
+      "description": "Red extinguisher at the back of the stage, right",
+      "position": {
+        "x": 3.5,
+        "y": 1.75,
+        "z": -6.7
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_tluaqgl7zhjc",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Left aisle",
+      "category": "other",
+      "aliases": [
+        "Aisle left"
+      ],
+      "description": "Stepped aisle on the left when facing the stage",
+      "position": {
+        "x": -4.0,
+        "y": 1.68,
+        "z": 4.3
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_2q4t3rnhkfey",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Right aisle",
+      "category": "other",
+      "aliases": [
+        "Aisle right"
+      ],
+      "description": "Stepped aisle on the right when facing the stage",
+      "position": {
+        "x": 4.0,
+        "y": 1.68,
+        "z": 4.3
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_olytcme4b6sm",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Front strip",
+      "category": "other",
+      "aliases": [
+        "Front row walkway",
+        "Front walkway"
+      ],
+      "description": "Flat floor between the stage and the first row",
+      "position": {
+        "x": 1.5,
+        "y": 1.2,
+        "z": 0.15
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_miismrh2e5w5",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Back walkway",
+      "category": "other",
+      "aliases": [
+        "Back row walkway"
+      ],
+      "description": "Space beside the last rows, near the right back door",
+      "position": {
+        "x": 3.2,
+        "y": 2.18,
+        "z": 8.1
+      },
+      "approach": {
+        "x": 3.125,
+        "z": 8.025
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_qljx46dnfgip",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "A1",
+        "Row 1 Seat 1"
+      ],
+      "position": {
+        "x": -2.98,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 1,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.975,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_qs4vze4vh4cj",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "A2",
+        "Row 1 Seat 2"
+      ],
+      "position": {
+        "x": -2.418,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 2,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.425,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_uwjj4paopbaq",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "A3",
+        "Row 1 Seat 3"
+      ],
+      "position": {
+        "x": -1.856,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 3,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.875,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_pcljpnmwhxsi",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "A4",
+        "Row 1 Seat 4"
+      ],
+      "position": {
+        "x": -1.295,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 4,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.275,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ctglvtasqkeb",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "A5",
+        "Row 1 Seat 5"
+      ],
+      "position": {
+        "x": -0.733,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 5,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.725,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_5a4hfzqrbpfh",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "A6",
+        "Row 1 Seat 6"
+      ],
+      "position": {
+        "x": -0.171,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 6,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.175,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_gdbio6fioveh",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "A7",
+        "Row 1 Seat 7"
+      ],
+      "position": {
+        "x": 0.391,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 7,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.375,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_5cepgmgtov3e",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "A8",
+        "Row 1 Seat 8"
+      ],
+      "position": {
+        "x": 0.953,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 8,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.975,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_pmkdijayrsa5",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "A9",
+        "Row 1 Seat 9"
+      ],
+      "position": {
+        "x": 1.515,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 9,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 1.525,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_saiff43xmlna",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 10",
+      "category": "furniture",
+      "aliases": [
+        "A10",
+        "Row 1 Seat 10"
+      ],
+      "position": {
+        "x": 2.076,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 10,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.075,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ula2lulci7v7",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 11",
+      "category": "furniture",
+      "aliases": [
+        "A11",
+        "Row 1 Seat 11"
+      ],
+      "position": {
+        "x": 2.638,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 11,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.625,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_h45whx3v2m7a",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A Seat 12",
+      "category": "furniture",
+      "aliases": [
+        "A12",
+        "Row 1 Seat 12"
+      ],
+      "position": {
+        "x": 3.2,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "A",
+        "seat": 12,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 3.175,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_bll7lglp34to",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row A",
+      "category": "other",
+      "aliases": [
+        "RowA",
+        "Row 1"
+      ],
+      "position": {
+        "x": 0.11,
+        "y": 1.2,
+        "z": 0.8
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "A",
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.125,
+        "z": 0.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_k5ldjmovt55q",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "B1",
+        "Row 2 Seat 1"
+      ],
+      "position": {
+        "x": -2.992,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 1,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.975,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_jyckx5kznnmp",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "B2",
+        "Row 2 Seat 2"
+      ],
+      "position": {
+        "x": -2.429,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 2,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.425,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_xufeww5dcfjl",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "B3",
+        "Row 2 Seat 3"
+      ],
+      "position": {
+        "x": -1.867,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 3,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.875,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_knswpiggoo7j",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "B4",
+        "Row 2 Seat 4"
+      ],
+      "position": {
+        "x": -1.305,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 4,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.325,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_xukqyoczrtkq",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "B5",
+        "Row 2 Seat 5"
+      ],
+      "position": {
+        "x": -0.743,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 5,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.725,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_itk4l7ts42hl",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "B6",
+        "Row 2 Seat 6"
+      ],
+      "position": {
+        "x": -0.18,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 6,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.175,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_cjp4kkbtuelk",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "B7",
+        "Row 2 Seat 7"
+      ],
+      "position": {
+        "x": 0.382,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 7,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.375,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_pmo7zz2q4p7o",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "B8",
+        "Row 2 Seat 8"
+      ],
+      "position": {
+        "x": 0.944,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 8,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.925,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_u3etiwqpdalt",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "B9",
+        "Row 2 Seat 9"
+      ],
+      "position": {
+        "x": 1.507,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 9,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 1.525,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_tsk2drgqyhs2",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 10",
+      "category": "furniture",
+      "aliases": [
+        "B10",
+        "Row 2 Seat 10"
+      ],
+      "position": {
+        "x": 2.069,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 10,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.075,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_2h3ahrv6adl2",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 11",
+      "category": "furniture",
+      "aliases": [
+        "B11",
+        "Row 2 Seat 11"
+      ],
+      "position": {
+        "x": 2.631,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 11,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.625,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_h4iqavmjaqv7",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B Seat 12",
+      "category": "furniture",
+      "aliases": [
+        "B12",
+        "Row 2 Seat 12"
+      ],
+      "position": {
+        "x": 3.193,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "B",
+        "seat": 12,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 3.175,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_vlqnlx6xxze2",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row B",
+      "category": "other",
+      "aliases": [
+        "RowB",
+        "Row 2"
+      ],
+      "position": {
+        "x": 0.101,
+        "y": 1.32,
+        "z": 1.803
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "B",
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.125,
+        "z": 1.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_4c3szodrkofj",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "C1",
+        "Row 3 Seat 1"
+      ],
+      "position": {
+        "x": -3.003,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 1,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -3.025,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_lmyr3dk2iaba",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "C2",
+        "Row 3 Seat 2"
+      ],
+      "position": {
+        "x": -2.441,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 2,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.425,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_xx2degkhz3ys",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "C3",
+        "Row 3 Seat 3"
+      ],
+      "position": {
+        "x": -1.878,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 3,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.875,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_dhcgb7gnkq6g",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "C4",
+        "Row 3 Seat 4"
+      ],
+      "position": {
+        "x": -1.315,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 4,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.325,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_lyhlziy4n3u5",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "C5",
+        "Row 3 Seat 5"
+      ],
+      "position": {
+        "x": -0.752,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 5,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.775,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_o44ue33n5wr5",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "C6",
+        "Row 3 Seat 6"
+      ],
+      "position": {
+        "x": -0.19,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 6,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.175,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_bzkvj4f4likm",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "C7",
+        "Row 3 Seat 7"
+      ],
+      "position": {
+        "x": 0.373,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 7,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.375,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_cask3jl5euau",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "C8",
+        "Row 3 Seat 8"
+      ],
+      "position": {
+        "x": 0.936,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 8,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.925,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_7ee6iwhqgyem",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "C9",
+        "Row 3 Seat 9"
+      ],
+      "position": {
+        "x": 1.498,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 9,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 1.475,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_qn2chey3vfiq",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 10",
+      "category": "furniture",
+      "aliases": [
+        "C10",
+        "Row 3 Seat 10"
+      ],
+      "position": {
+        "x": 2.061,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 10,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.075,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_sahpjyh6oqsv",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 11",
+      "category": "furniture",
+      "aliases": [
+        "C11",
+        "Row 3 Seat 11"
+      ],
+      "position": {
+        "x": 2.624,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 11,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.625,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_bwk2czvibqaj",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C Seat 12",
+      "category": "furniture",
+      "aliases": [
+        "C12",
+        "Row 3 Seat 12"
+      ],
+      "position": {
+        "x": 3.187,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "C",
+        "seat": 12,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 3.175,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ubwqvu25kele",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row C",
+      "category": "other",
+      "aliases": [
+        "RowC",
+        "Row 3"
+      ],
+      "position": {
+        "x": 0.092,
+        "y": 1.45,
+        "z": 2.807
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "C",
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.075,
+        "z": 2.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_pvruzrdu5nin",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "D1",
+        "Row 4 Seat 1"
+      ],
+      "position": {
+        "x": -3.015,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 1,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -3.025,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_tcxd7pn7gn75",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "D2",
+        "Row 4 Seat 2"
+      ],
+      "position": {
+        "x": -2.452,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 2,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.475,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_mrvgnmulhd6p",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "D3",
+        "Row 4 Seat 3"
+      ],
+      "position": {
+        "x": -1.889,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 3,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.875,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_mjmlo2wxpdx4",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "D4",
+        "Row 4 Seat 4"
+      ],
+      "position": {
+        "x": -1.325,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 4,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.325,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_efsa2glsjgf6",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "D5",
+        "Row 4 Seat 5"
+      ],
+      "position": {
+        "x": -0.762,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 5,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.775,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_kagaqce3kmrw",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "D6",
+        "Row 4 Seat 6"
+      ],
+      "position": {
+        "x": -0.199,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 6,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.175,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_s33czu43nzxz",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "D7",
+        "Row 4 Seat 7"
+      ],
+      "position": {
+        "x": 0.364,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 7,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.375,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_2urzq3ukmcxa",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "D8",
+        "Row 4 Seat 8"
+      ],
+      "position": {
+        "x": 0.927,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 8,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.925,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_qz4ymfyhmg6e",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "D9",
+        "Row 4 Seat 9"
+      ],
+      "position": {
+        "x": 1.49,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 9,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 1.475,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_xesxpqos7z4v",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 10",
+      "category": "furniture",
+      "aliases": [
+        "D10",
+        "Row 4 Seat 10"
+      ],
+      "position": {
+        "x": 2.054,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 10,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.075,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_32kfmjpvjodd",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 11",
+      "category": "furniture",
+      "aliases": [
+        "D11",
+        "Row 4 Seat 11"
+      ],
+      "position": {
+        "x": 2.617,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 11,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.625,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_is3ruwz5jsfd",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D Seat 12",
+      "category": "furniture",
+      "aliases": [
+        "D12",
+        "Row 4 Seat 12"
+      ],
+      "position": {
+        "x": 3.18,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "D",
+        "seat": 12,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 3.175,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_jxfcaseogxoe",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row D",
+      "category": "other",
+      "aliases": [
+        "RowD",
+        "Row 4"
+      ],
+      "position": {
+        "x": 0.083,
+        "y": 1.59,
+        "z": 3.81
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "D",
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.075,
+        "z": 3.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_oe7bnb6pga5d",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "E1",
+        "Row 5 Seat 1"
+      ],
+      "position": {
+        "x": -3.027,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 1,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -3.025,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_txwand7dycne",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "E2",
+        "Row 5 Seat 2"
+      ],
+      "position": {
+        "x": -2.463,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 2,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.475,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_xb4a7bt5upj5",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "E3",
+        "Row 5 Seat 3"
+      ],
+      "position": {
+        "x": -1.899,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 3,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.875,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_2onvbxb3pxjj",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "E4",
+        "Row 5 Seat 4"
+      ],
+      "position": {
+        "x": -1.336,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 4,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.325,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ewo7y73672rb",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "E5",
+        "Row 5 Seat 5"
+      ],
+      "position": {
+        "x": -0.772,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 5,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.775,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_damgmhy4okmo",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "E6",
+        "Row 5 Seat 6"
+      ],
+      "position": {
+        "x": -0.208,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 6,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.225,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_m34up2pjlwqw",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "E7",
+        "Row 5 Seat 7"
+      ],
+      "position": {
+        "x": 0.355,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 7,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.375,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_u4yj4wpiifbc",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "E8",
+        "Row 5 Seat 8"
+      ],
+      "position": {
+        "x": 0.919,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 8,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.925,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_xllvlwdyelep",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "E9",
+        "Row 5 Seat 9"
+      ],
+      "position": {
+        "x": 1.482,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 9,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 1.475,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_krrvqakash24",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 10",
+      "category": "furniture",
+      "aliases": [
+        "E10",
+        "Row 5 Seat 10"
+      ],
+      "position": {
+        "x": 2.046,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 10,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.025,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_uwbhfepdoie7",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 11",
+      "category": "furniture",
+      "aliases": [
+        "E11",
+        "Row 5 Seat 11"
+      ],
+      "position": {
+        "x": 2.61,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 11,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.625,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_2dn6ilfzowmz",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E Seat 12",
+      "category": "furniture",
+      "aliases": [
+        "E12",
+        "Row 5 Seat 12"
+      ],
+      "position": {
+        "x": 3.173,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "E",
+        "seat": 12,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 3.175,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_lcbfmf2t2ian",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row E",
+      "category": "other",
+      "aliases": [
+        "RowE",
+        "Row 5"
+      ],
+      "position": {
+        "x": 0.073,
+        "y": 1.68,
+        "z": 4.813
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "E",
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.075,
+        "z": 4.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_d2csgty4dvry",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "F1",
+        "Row 6 Seat 1"
+      ],
+      "position": {
+        "x": -3.038,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 1,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -3.025,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_lwkkgkun67tz",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "F2",
+        "Row 6 Seat 2"
+      ],
+      "position": {
+        "x": -2.474,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 2,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.475,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_c5nkn5mcow7d",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "F3",
+        "Row 6 Seat 3"
+      ],
+      "position": {
+        "x": -1.91,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 3,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.925,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_rqm7m23pyui3",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "F4",
+        "Row 6 Seat 4"
+      ],
+      "position": {
+        "x": -1.346,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 4,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.325,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_pmfyetnegik7",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "F5",
+        "Row 6 Seat 5"
+      ],
+      "position": {
+        "x": -0.782,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 5,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.775,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_kbv33n74dsqz",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "F6",
+        "Row 6 Seat 6"
+      ],
+      "position": {
+        "x": -0.218,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 6,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.225,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_djrqnayrirhq",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "F7",
+        "Row 6 Seat 7"
+      ],
+      "position": {
+        "x": 0.346,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 7,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.325,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_jzrgide7nmzq",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "F8",
+        "Row 6 Seat 8"
+      ],
+      "position": {
+        "x": 0.91,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 8,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.925,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_6amsoyozj4rn",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "F9",
+        "Row 6 Seat 9"
+      ],
+      "position": {
+        "x": 1.474,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 9,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 1.475,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_xcambgsnwibc",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 10",
+      "category": "furniture",
+      "aliases": [
+        "F10",
+        "Row 6 Seat 10"
+      ],
+      "position": {
+        "x": 2.038,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 10,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.025,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_nldfml2w6erh",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 11",
+      "category": "furniture",
+      "aliases": [
+        "F11",
+        "Row 6 Seat 11"
+      ],
+      "position": {
+        "x": 2.603,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 11,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.625,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_lkcvjnjqfowi",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F Seat 12",
+      "category": "furniture",
+      "aliases": [
+        "F12",
+        "Row 6 Seat 12"
+      ],
+      "position": {
+        "x": 3.167,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "F",
+        "seat": 12,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 3.175,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_yw5lnqlyjpw6",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row F",
+      "category": "other",
+      "aliases": [
+        "RowF",
+        "Row 6"
+      ],
+      "position": {
+        "x": 0.064,
+        "y": 1.8,
+        "z": 5.817
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "F",
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.075,
+        "z": 5.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_owngn7xbmoyl",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "G1",
+        "Row 7 Seat 1"
+      ],
+      "position": {
+        "x": -3.05,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 1,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -3.075,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_aotgmqm6uacg",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "G2",
+        "Row 7 Seat 2"
+      ],
+      "position": {
+        "x": -2.485,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 2,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -2.475,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ihbultltvwda",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "G3",
+        "Row 7 Seat 3"
+      ],
+      "position": {
+        "x": -1.921,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 3,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.925,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_xmy75ys35gzk",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "G4",
+        "Row 7 Seat 4"
+      ],
+      "position": {
+        "x": -1.356,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 4,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -1.375,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_bzipuxmuwrus",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "G5",
+        "Row 7 Seat 5"
+      ],
+      "position": {
+        "x": -0.792,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 5,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.775,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_uozqyiiduoos",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "G6",
+        "Row 7 Seat 6"
+      ],
+      "position": {
+        "x": -0.227,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 6,
+        "block": "Main"
+      },
+      "approach": {
+        "x": -0.225,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_dt7b53gnfl3d",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "G7",
+        "Row 7 Seat 7"
+      ],
+      "position": {
+        "x": 0.337,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 7,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.325,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_7yr74m6v7mn7",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "G8",
+        "Row 7 Seat 8"
+      ],
+      "position": {
+        "x": 0.902,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 8,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.925,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_dl7r46t3yo2w",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "G9",
+        "Row 7 Seat 9"
+      ],
+      "position": {
+        "x": 1.466,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 9,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 1.475,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ve7hlmlofnjb",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 10",
+      "category": "furniture",
+      "aliases": [
+        "G10",
+        "Row 7 Seat 10"
+      ],
+      "position": {
+        "x": 2.031,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 10,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.025,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_4fvfuc6eheao",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 11",
+      "category": "furniture",
+      "aliases": [
+        "G11",
+        "Row 7 Seat 11"
+      ],
+      "position": {
+        "x": 2.595,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 11,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 2.575,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_6caa2ox3gxyu",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G Seat 12",
+      "category": "furniture",
+      "aliases": [
+        "G12",
+        "Row 7 Seat 12"
+      ],
+      "position": {
+        "x": 3.16,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "G",
+        "seat": 12,
+        "block": "Main"
+      },
+      "approach": {
+        "x": 3.175,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_nvqpvi25k3yy",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row G",
+      "category": "other",
+      "aliases": [
+        "RowG",
+        "Row 7"
+      ],
+      "position": {
+        "x": 0.055,
+        "y": 1.94,
+        "z": 6.82
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "G",
+        "block": "Main"
+      },
+      "approach": {
+        "x": 0.075,
+        "z": 6.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_53xqnguq6dff",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "H1",
+        "Row 8 Seat 1"
+      ],
+      "position": {
+        "x": -2.5,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 1,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": -2.525,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_jgwpnbfkwrwt",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "H2",
+        "Row 8 Seat 2"
+      ],
+      "position": {
+        "x": -1.938,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 2,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": -1.925,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_cspq5z4lphgj",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "H3",
+        "Row 8 Seat 3"
+      ],
+      "position": {
+        "x": -1.375,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 3,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": -1.375,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_kdjjxccxvsp6",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "H4",
+        "Row 8 Seat 4"
+      ],
+      "position": {
+        "x": -0.812,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 4,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": -0.825,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_bq5upe7ruwcs",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "H5",
+        "Row 8 Seat 5"
+      ],
+      "position": {
+        "x": -0.25,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 5,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": -0.275,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_qyjhrykpu4r2",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "H6",
+        "Row 8 Seat 6"
+      ],
+      "position": {
+        "x": 0.312,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 6,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": 0.325,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_h2ewhn43u67k",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "H7",
+        "Row 8 Seat 7"
+      ],
+      "position": {
+        "x": 0.875,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 7,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": 0.875,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_hahlvpqycsas",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "H8",
+        "Row 8 Seat 8"
+      ],
+      "position": {
+        "x": 1.438,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 8,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": 1.425,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_6ai55qf2zak6",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "H9",
+        "Row 8 Seat 9"
+      ],
+      "position": {
+        "x": 2.0,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "H",
+        "seat": 9,
+        "block": "Row H"
+      },
+      "approach": {
+        "x": 1.975,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_vxhuah5pfkz6",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row H",
+      "category": "other",
+      "aliases": [
+        "RowH",
+        "Row 8"
+      ],
+      "position": {
+        "x": -0.25,
+        "y": 2.05,
+        "z": 7.85
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "H",
+        "block": "Row H"
+      },
+      "approach": {
+        "x": -0.275,
+        "z": 7.325
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_jrm2biothqzo",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 1",
+      "category": "furniture",
+      "aliases": [
+        "I1",
+        "Row 9 Seat 1"
+      ],
+      "position": {
+        "x": -2.49,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 1,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": -2.475,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_f2kzeh5stdu6",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 2",
+      "category": "furniture",
+      "aliases": [
+        "I2",
+        "Row 9 Seat 2"
+      ],
+      "position": {
+        "x": -1.924,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 2,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": -1.925,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ff5kiyxykwrj",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 3",
+      "category": "furniture",
+      "aliases": [
+        "I3",
+        "Row 9 Seat 3"
+      ],
+      "position": {
+        "x": -1.358,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 3,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": -1.375,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_4ix6gnpxe4jc",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 4",
+      "category": "furniture",
+      "aliases": [
+        "I4",
+        "Row 9 Seat 4"
+      ],
+      "position": {
+        "x": -0.791,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 4,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": -0.775,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ctbbm5vduc5s",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 5",
+      "category": "furniture",
+      "aliases": [
+        "I5",
+        "Row 9 Seat 5"
+      ],
+      "position": {
+        "x": -0.225,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 5,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": -0.225,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_3tk3sxod734f",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 6",
+      "category": "furniture",
+      "aliases": [
+        "I6",
+        "Row 9 Seat 6"
+      ],
+      "position": {
+        "x": 0.341,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 6,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": 0.325,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_w27de3l7cp5z",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 7",
+      "category": "furniture",
+      "aliases": [
+        "I7",
+        "Row 9 Seat 7"
+      ],
+      "position": {
+        "x": 0.907,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 7,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": 0.925,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_zn7lqol77cpb",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 8",
+      "category": "furniture",
+      "aliases": [
+        "I8",
+        "Row 9 Seat 8"
+      ],
+      "position": {
+        "x": 1.474,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 8,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": 1.475,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_ztlbq7eoddjm",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I Seat 9",
+      "category": "furniture",
+      "aliases": [
+        "I9",
+        "Row 9 Seat 9"
+      ],
+      "position": {
+        "x": 2.04,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "seat",
+        "row": "I",
+        "seat": 9,
+        "block": "Row I"
+      },
+      "approach": {
+        "x": 2.025,
+        "z": 8.275
+      }
+    },
+    {
+      "schema_version": 1,
+      "poi_id": "poi_lbwaxntfohgb",
+      "scene_id": "scn_shjimcuroidk",
+      "name": "Row I",
+      "category": "other",
+      "aliases": [
+        "RowI",
+        "Row 9"
+      ],
+      "position": {
+        "x": -0.225,
+        "y": 2.18,
+        "z": 8.7
+      },
+      "metadata": {
+        "generated": "seatgrid",
+        "kind": "row",
+        "row": "I",
+        "block": "Row I"
+      },
+      "approach": {
+        "x": -0.225,
+        "z": 8.275
+      }
+    }
+  ]
+}
