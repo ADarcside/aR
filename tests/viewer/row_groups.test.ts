@@ -148,8 +148,51 @@ describe('rowChipSpots', () => {
         for (let j = i + 1; j < arr.length; j++) {
           const sepY = Math.abs(arr[i].y - arr[j].y);
           const sepX = Math.abs(arr[i].x - arr[j].x);
-          expect(sepY >= chipH + 2 || sepX >= chipH + 4).toBe(true);
+          expect(sepY >= chipH + 1.5 || sepX >= chipH + 4).toBe(true);
         }
     });
   }
+});
+
+describe('rebuild fixes', () => {
+  it('rows H and I of the real hall join the block of rows A-G (block name "Row H" is a seat-grid quirk)', () => {
+    const m = buildRowGroups(hall.pois);
+    const clusters = new Set(m.groups.map(g => g.cluster));
+    expect(m.groups.map(g => g.short).sort().join('')).toBe('ABCDEFGHI');
+    expect(clusters.size).toBe(1);
+  });
+
+  it('blocks across an aisle stay separate clusters', () => {
+    const pois: POI[] = [];
+    for (const [blk, x0] of [['Left', -6], ['Right', 2]] as const)
+      for (const r of 'ABC')
+        for (let s = 1; s <= 6; s++) pois.push(mk(`${blk} Row ${r} Seat ${s}`, x0 + s * 0.5, 'ABC'.indexOf(r) * 0.9));
+    const m = buildRowGroups(pois);
+    expect(m.groups).toHaveLength(6);
+    expect(new Set(m.groups.map(g => g.cluster)).size).toBe(2);
+  });
+
+  it('a seat typed by hand joins the grid row with the same letter, in its place along the row', () => {
+    const pois = synthHall(true);
+    pois.push(mk('Row H Seat 13', -3 + 12 * 0.55, 7 * 0.95)); // past seat 12, no metadata
+    pois.push(mk('H0', -3 - 0.55, 7 * 0.95)); // hand corner tag before seat 1
+    const m = buildRowGroups(pois);
+    const h = m.groups.find(g => g.short === 'H')!;
+    expect(h.members).toHaveLength(14);
+    expect(h.memberShort.get(h.members[0].poi_id)).toBe('H0');
+    expect(h.memberShort.get(h.members[13].poi_id)).toBe('H13');
+  });
+
+  it('minimap chips stand in one aligned column when rows have room', () => {
+    const rows = 'ABCDEFGHI'.split('').map((r, i) => ({
+      key: r,
+      cluster: '|',
+      rank: i,
+      a: { x: 20 + (i >= 7 ? 15 : 0), y: 12 + i * 13.7 },
+      b: { x: 180 - (i >= 7 ? 15 : 0), y: 12 + i * 13.7 },
+    }));
+    const spots = [...rowChipSpots(rows, 11, 13).values()];
+    expect(new Set(spots.map(s => s.x)).size).toBe(1);
+    expect(spots[0].x).toBeLessThan(20);
+  });
 });

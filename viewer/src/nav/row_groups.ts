@@ -128,13 +128,12 @@ export function buildRowGroups(pois: POI[], minSeats = 3): RowGroupModel {
   const drafts: Draft[] = [];
 
   for (const [key, seats] of byKey) {
-    // physical order: seat number, tie broken by position along the row
+    // physical order: seat number
     seats.sort((a, b) => a.seat - b.seat);
     // gap split: one row letter running through two blocks across an aisle
     const steps: number[] = [];
     for (let i = 1; i < seats.length; i++) steps.push(dist2(seats[i - 1].poi.position, seats[i].poi.position));
     const med = median(steps);
-    let sub = 0;
     let cur: Seat[] = [seats[0]];
     const parts: Seat[][] = [];
     for (let i = 1; i < seats.length; i++) {
@@ -142,7 +141,6 @@ export function buildRowGroups(pois: POI[], minSeats = 3): RowGroupModel {
       if (step > 2.5 * med && step > 1.0) {
         parts.push(cur);
         cur = [];
-        sub++;
       }
       cur.push(seats[i]);
     }
@@ -156,7 +154,6 @@ export function buildRowGroups(pois: POI[], minSeats = 3): RowGroupModel {
         seats: p,
       });
     });
-    void sub;
   }
 
   const kept = drafts.filter(d => d.seats.length >= minSeats);
@@ -220,6 +217,44 @@ export function buildRowGroups(pois: POI[], minSeats = 3): RowGroupModel {
     }
   }
 
+  // A seat typed by hand ("Row H Seat 10", no seat-grid metadata) joins the grid row with the same letter on its line
+  for (const d of drafts) {
+    if (d.seats.length >= minSeats) continue;
+    for (const s of d.seats) {
+      const pt = { x: s.poi.position.x, z: s.poi.position.z };
+      let best: RowGroup | null = null;
+      let bestD = Infinity;
+      for (const g of groups) {
+        if (g.short !== s.row) continue;
+        const step = g.line.length > 1 ? dist2(g.line[0], g.line[1]) : 0.5;
+        const dd = distToLine(pt, g.line, step);
+        if (dd <= 1.0 && dd < bestD) {
+          best = g;
+          bestD = dd;
+        }
+      }
+      if (best) {
+        best.members.push(s.poi);
+        best.memberShort.set(s.poi.poi_id, `${s.row}${s.seat}`);
+        memberOf.set(s.poi.poi_id, best);
+      }
+    }
+  }
+
+  // Seats that joined late (hand corner tags, hand seats) go to their place along the row, not the end
+  for (const g of groups) {
+    const a = g.line[0];
+    const b = g.line[g.line.length - 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const along = (p: POI) => (p.position.x - a.x) * dx + (p.position.z - a.z) * dz;
+    g.members.sort((p, q) => along(p) - along(q));
+  }
+
+  // Rows that run side by side over the same stretch belong to one block, whatever their block name says
+  // (a seat grid that tags the last rows as block "Row H" would otherwise split the block in two)
+  mergeClusters(groups);
+
   // Head tags ("Row H"): matched to the nearest row line within 1.5 m
   for (const poi of pois) {
     if (seatIds.has(poi.poi_id) || memberOf.has(poi.poi_id)) continue;
@@ -260,6 +295,41 @@ export function buildRowGroups(pois: POI[], minSeats = 3): RowGroupModel {
       return undefined;
     },
   };
+}
+
+/** Joins the clusters of rows that are near-parallel, within 2.5 m of each other and overlap along their length */
+function mergeClusters(groups: RowGroup[]): void {
+  const parent = groups.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const geo = groups.map(g => {
+    const a = g.line[0];
+    const b = g.line[g.line.length - 1];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { a, ux: (b.x - a.x) / len, uz: (b.z - a.z) / len, len, mx: (a.x + b.x) / 2, mz: (a.z + b.z) / 2 };
+  });
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const p = geo[i];
+      const q = geo[j];
+      if (Math.abs(p.ux * q.ux + p.uz * q.uz) < 0.9) continue;
+      const perp = Math.abs((q.mx - p.a.x) * p.uz - (q.mz - p.a.z) * p.ux);
+      if (perp > 2.5) continue;
+      // q's span projected onto p's direction must overlap p's span [0, len]
+      const qa = (q.a.x - p.a.x) * p.ux + (q.a.z - p.a.z) * p.uz;
+      const qb = qa + q.len * (p.ux * q.ux + p.uz * q.uz);
+      const lo = Math.min(qa, qb);
+      const hi = Math.max(qa, qb);
+      if (hi < 0 || lo > p.len) continue;
+      parent[find(j)] = find(i);
+    }
+  }
+  const name = new Map<number, string>();
+  groups.forEach((g, i) => {
+    const r = find(i);
+    const cur = name.get(r);
+    if (cur === undefined || g.cluster < cur) name.set(r, g.cluster);
+  });
+  groups.forEach((g, i) => (g.cluster = name.get(find(i))!));
 }
 
 const EMPTY_MODEL: RowGroupModel = { groups: [], roleOf: () => undefined };
@@ -339,20 +409,31 @@ export function rowChipSpots(rows: RowPx[], chipH: number, chipW = chipH + 2): M
       const mq = { x: (list[i - 1].a.x + list[i - 1].b.x) / 2, y: (list[i - 1].a.y + list[i - 1].b.y) / 2 };
       gaps.push(Math.hypot(mp.x - mq.x, mp.y - mq.y));
     }
-    const alternate = gaps.length > 0 && median(gaps) < 2 * chipH + 6;
-    list.forEach((r, i) => {
+    // One column of chips on one side (like the row letters of a seating chart) when the rows have room for it;
+    // only rows packed closer than a chip alternate ends
+    const alternate = gaps.length > 0 && median(gaps) < chipH + 1.5;
+    const ends = list.map(r => {
       // "left" end = the end with the smaller x (smaller y for a vertical row)
       const horizontal = Math.abs(r.b.x - r.a.x) >= Math.abs(r.b.y - r.a.y);
       const lo = horizontal ? (r.a.x <= r.b.x ? r.a : r.b) : r.a.y <= r.b.y ? r.a : r.b;
       const hi = lo === r.a ? r.b : r.a;
+      return { horizontal, lo, hi };
+    });
+    const horizontal = ends.filter(e => e.horizontal).length * 2 >= ends.length;
+    // chips of one side line up on the outermost end of that side, so a short row does not step in
+    const edge = (side: 'lo' | 'hi') => {
+      const vals = ends.map(e => (horizontal ? e[side].x : e[side].y));
+      return side === 'lo' ? Math.min(...vals) : Math.max(...vals);
+    };
+    const loEdge = edge('lo');
+    const hiEdge = edge('hi');
+    const off = (horizontal ? chipW : chipH) / 2 + 4;
+    list.forEach((r, i) => {
+      const e = ends[i];
       const useHi = alternate && i % 2 === 1;
-      const end = useHi ? hi : lo;
-      const other = useHi ? lo : hi;
-      const dx = end.x - other.x;
-      const dy = end.y - other.y;
-      const l = Math.hypot(dx, dy) || 1;
-      const off = (horizontal ? chipW : chipH) / 2 + 3;
-      out.set(r.key, { x: end.x + (dx / l) * off, y: end.y + (dy / l) * off });
+      const end = useHi ? e.hi : e.lo;
+      if (horizontal) out.set(r.key, { x: useHi ? hiEdge + off : loEdge - off, y: end.y });
+      else out.set(r.key, { x: end.x, y: useHi ? hiEdge + off : loEdge - off });
     });
   }
   return out;

@@ -303,21 +303,11 @@ export class MinimapUI {
       out.set(poi.poi_id, this.worldToPixel(at.x, at.z));
     }
     if (this._isTagMode && this._placeMode) return out;
-    // Row chips are fixed: a dot that sits on one is moved just clear of it
-    for (const r of this._rowGeom) {
-      const rx = r.chip.w / 2 + 8;
-      const ry = r.chip.h / 2 + 8;
-      for (const pt of out.values()) {
-        const dx = pt.px - r.chip.x;
-        const dy = pt.py - r.chip.y;
-        if (Math.abs(dx) < rx && Math.abs(dy) < ry) {
-          // leave along the shorter way out of the box
-          if (rx - Math.abs(dx) < ry - Math.abs(dy)) pt.px = r.chip.x + (dx >= 0 ? rx : -rx);
-          else pt.py = r.chip.y + (dy >= 0 ? ry : -ry);
-        }
-      }
+    this._clearChips(out);
+    if (!this._layout) {
+      this._clampDots(out);
+      return out;
     }
-    if (!this._layout) return out;
     const pts = [...out.values()];
     const gap = 15; // two 7 px dots plus a hairline
     for (let iter = 0; iter < 4; iter++) {
@@ -334,7 +324,38 @@ export class MinimapUI {
         }
       }
     }
+    // spreading can push a dot back onto a chip, so clear the chips once more, then keep every dot on the map
+    this._clearChips(out);
+    this._clampDots(out);
     return out;
+  }
+
+  /** A dot never sits under the map's edge: it is kept a dot radius inside the canvas */
+  private _clampDots(out: Map<string, { px: number; py: number }>): void {
+    const r = 9;
+    for (const pt of out.values()) {
+      pt.px = Math.min(Math.max(pt.px, r), this._size - r);
+      pt.py = Math.min(Math.max(pt.py, r), this._height - r);
+    }
+  }
+
+  /** Row chips are fixed: a dot that sits on one is moved just clear of it (sideways first near the map edge) */
+  private _clearChips(out: Map<string, { px: number; py: number }>): void {
+    for (const r of this._rowGeom) {
+      const rx = r.chip.w / 2 + 8;
+      const ry = r.chip.h / 2 + 8;
+      for (const pt of out.values()) {
+        const dx = pt.px - r.chip.x;
+        const dy = pt.py - r.chip.y;
+        if (Math.abs(dx) < rx && Math.abs(dy) < ry) {
+          // leave along the shorter way out of the box
+          const ny = r.chip.y + (dy >= 0 ? ry : -ry);
+          const vertOk = ny > 9 && ny < this._height - 9;
+          if (rx - Math.abs(dx) < ry - Math.abs(dy) || !vertOk) pt.px = r.chip.x + (dx >= 0 ? rx : -rx);
+          else pt.py = ny;
+        }
+      }
+    }
   }
 
   /** Where a POI's dot is drawn: on its box, or its real spot while tags are being adjusted */
@@ -660,7 +681,7 @@ export class MinimapUI {
   /** Draws each row's line and letter chip; the open row is gold with a mark at every seat */
   private _drawRows(ctx: CanvasRenderingContext2D, gm: RowGroupModel, selectedPoiId: string | null): void {
     const phone = isPhone();
-    const chipH = phone ? 11 : 12;
+    const chipH = 11;
     const open = this._rg?.expanded ?? null;
     const px = (x: number, z: number) => {
       const p = worldToPixel(x, z, this._mapping!);
@@ -701,16 +722,14 @@ export class MinimapUI {
         });
       }
       const c = spots.get(g.key)!;
+      // Square, solid copper tab with dark text: never mistaken for a round place dot (dark fill, copper ring, white letter)
       const w = chipH + 2 + (g.short.length - 1) * 5;
       ctx.beginPath();
-      ctx.roundRect(c.x - w / 2, c.y - chipH / 2, w, chipH, 3);
-      ctx.fillStyle = isOpen ? THEME.gold : THEME.mapDot;
+      ctx.rect(c.x - w / 2, c.y - chipH / 2, w, chipH);
+      ctx.fillStyle = isOpen ? THEME.gold : THEME.copper;
       ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = isOpen ? THEME.ink : THEME.copper;
-      ctx.stroke();
-      ctx.font = `bold ${phone ? 7.5 : 8.5}px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-      ctx.fillStyle = isOpen ? THEME.ink : THEME.white;
+      ctx.font = `bold ${phone ? 7.5 : 8}px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      ctx.fillStyle = THEME.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(g.short, c.x, c.y + 0.5);

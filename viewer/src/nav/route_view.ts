@@ -16,6 +16,9 @@ import { ensureTokens, THEME } from '../ui/tokens.js';
 import POI_LABELS_CSS from './route_view.css?raw';
 import type { RowGroups, RowGroup } from './row_groups.js';
 
+/** Space kept above and below each label box when labels are tested for overlap (px) */
+const LABEL_PAD_Y = 3;
+
 export interface ProjectedLabel {
   x: number;
   y: number;
@@ -626,7 +629,10 @@ export class RouteView {
         }
       }
       if (role && role.role === 'member' && role.group.key === openKey) isOpen = true;
-      if (role && role.role === 'member') this._setText(el, isOpen && !isHighlight ? (role.group.memberShort.get(poi.poi_id) ?? poi.name) : poi.name);
+      if (role && role.role === 'member') {
+        this._setText(el, isOpen && !isHighlight ? (role.group.memberShort.get(poi.poi_id) ?? poi.name) : poi.name);
+        if (el.getAttribute('aria-label') !== poi.name) el.setAttribute('aria-label', poi.name); // "H5" is read as the full name
+      }
       const max = isOpen ? 20 : 12;
       const proj = projectLabel(poi.position, camera, w, h, max, isHighlight);
       if (!proj.visible) {
@@ -653,12 +659,15 @@ export class RouteView {
             const chev = chip.querySelector('.namma-row-chev');
             if (chev) chev.textContent = open ? '▾' : '▸';
           }
-          const proj = projectLabel(g.ends[i], camera, w, h, 18, false);
-          if (!proj.visible) {
+          revealLabel(chip.style);
+          const spot = this._chipSpot(g, i, open, camera, w, h, this._sizeOf(chip));
+          if (!spot) {
             chip.style.display = 'none';
             return;
           }
-          shown.push({ el: chip, x: proj.x, y: proj.y, distance: proj.distance, highlight: false, rank: 3, max: 18 });
+          // The open row's chips go first (only the destination beats them), so the row can always be closed;
+          // other chips compete with the other tags by distance
+          shown.push({ el: chip, x: spot.x, y: spot.y, distance: spot.distance, highlight: false, rank: open ? 0.5 : 2, max: 18 });
         });
       }
     }
@@ -677,7 +686,7 @@ export class RouteView {
       const { el } = s;
       revealLabel(el.style);
       const size = this._sizeOf(el);
-      const box = { l: s.x - size.w / 2 - 4, t: s.y - size.h / 2 - 3, r: s.x + size.w / 2 + 4, b: s.y + size.h / 2 + 3 };
+      const box = { l: s.x - size.w / 2 - 4, t: s.y - size.h / 2 - LABEL_PAD_Y, r: s.x + size.w / 2 + 4, b: s.y + size.h / 2 + LABEL_PAD_Y };
       // The destination wins over other labels, but not over a panel: under a card it is only clutter
       const underUi = s.highlight && ui.some(p => s.x > p.l && s.x < p.r && s.y > p.t && s.y < p.b);
       if (underUi || (!s.highlight && placed.some(p => box.l < p.r && box.r > p.l && box.t < p.b && box.b > p.t))) {
@@ -714,8 +723,72 @@ export class RouteView {
     const med = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
     if (med(gaps) >= med(widths) + 6) return;
     row.forEach((r, i) => {
-      if (i % 2 === 1) r.y -= this._sizeOf(r.el).h + 3;
+      // clear of the 3 px box padding above and below both pills, plus 2 px of air
+      if (i % 2 === 1) r.y -= this._sizeOf(r.el).h + 2 * LABEL_PAD_Y + 2;
     });
+  }
+
+  /**
+   * Where a row chip sits on screen: at its row end, or, when that end is off-screen (a phone in portrait sees
+   * only the middle of a long row), slid along the row toward the middle until it is just inside the screen edge.
+   * An open row's chip is pushed past its end seat's pill so the two never hide each other.
+   */
+  private _chipSpot(
+    g: RowGroup,
+    i: number,
+    open: boolean,
+    camera: THREE.Camera,
+    w: number,
+    h: number,
+    size: { w: number; h: number }
+  ): { x: number; y: number; distance: number } | null {
+    const margin = 8;
+    const hw = (size.w || 96) / 2;
+    const hh = (size.h || 28) / 2;
+    const end = g.ends[i];
+    const other = g.ends[1 - i];
+    const at = (t: number) => ({ x: end.x + (other.x - end.x) * t, y: end.y, z: end.z + (other.z - end.z) * t });
+    const inside = (p: ProjectedLabel) =>
+      p.visible && p.x >= margin + hw && p.x <= w - margin - hw && p.y >= margin + hh && p.y <= h - margin - hh;
+    let proj = projectLabel(end, camera, w, h, 18, false);
+    if (!inside(proj)) {
+      // first point toward the middle that is on screen, then a few bisection steps back toward the end
+      const steps = 12;
+      let k = 1;
+      let p = proj;
+      for (; k <= steps / 2; k++) {
+        p = projectLabel(at(k / steps), camera, w, h, 18, false);
+        if (inside(p)) break;
+      }
+      if (k > steps / 2) return null;
+      let lo = (k - 1) / steps;
+      let hi = k / steps;
+      for (let n = 0; n < 5; n++) {
+        const mid = (lo + hi) / 2;
+        const q = projectLabel(at(mid), camera, w, h, 18, false);
+        if (inside(q)) {
+          hi = mid;
+          p = q;
+        } else lo = mid;
+      }
+      return { x: p.x, y: p.y, distance: p.distance };
+    }
+    if (open && g.line.length > 1) {
+      // past the end seat's short pill ("H1"), along the row's direction on screen
+      const n = g.line.length;
+      const seatAt = (k: number) => ({ x: g.line[k].x, y: end.y, z: g.line[k].z });
+      const s0 = projectLabel(seatAt(i === 0 ? 0 : n - 1), camera, w, h, 40, true);
+      const s1 = projectLabel(seatAt(i === 0 ? 1 : n - 2), camera, w, h, 40, true);
+      if (s0.visible && s1.visible) {
+        const dx = s0.x - s1.x;
+        const dy = s0.y - s1.y;
+        const l = Math.hypot(dx, dy) || 1;
+        const push = 26 + hw + 12; // half a wide "H12" pill, half the chip, both 4 px box paddings, and air
+        const moved = { ...s0, x: s0.x + (dx / l) * push, y: s0.y + (dy / l) * push };
+        if (inside(moved)) proj = moved;
+      }
+    }
+    return { x: proj.x, y: proj.y, distance: proj.distance };
   }
 
   /** Screen boxes of the on-screen UI (re-measured at most 4 times a second) */
