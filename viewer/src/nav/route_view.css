@@ -61,3 +61,17 @@
   font-weight: 700;
   box-shadow: var(--ns-shadow-sm), var(--ns-glow-strong);
 }
+/* Row chip: one per row end; opens that row's seats (see row_groups.ts) */
+.namma-row-chip {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  border-color: color-mix(in srgb, var(--ns-pill-border-hover) 65%, transparent);
+}
+.namma-row-chip[style*="display: block"] { display: inline-flex !important; }
+.namma-row-chip .namma-row-count { opacity: 0.6; font-weight: 500; }
+.namma-row-chip .namma-row-chev { color: var(--ns-accent, #d9a441); font-size: 0.85em; }
+.namma-row-chip[aria-expanded="true"] {
+  background: var(--ns-pill-bg-hover);
+  border-color: var(--ns-accent, #d9a441);
+}

@@ -14,6 +14,7 @@ import type { POI } from '../contracts/types.js';
 import type { Point2 } from './astar.js';
 import { ensureTokens, THEME } from '../ui/tokens.js';
 import POI_LABELS_CSS from './route_view.css?raw';
+import type { RowGroups, RowGroup } from './row_groups.js';
 
 export interface ProjectedLabel {
   x: number;
@@ -133,6 +134,8 @@ export class RouteView {
   private _labelsHidden = false;
   private readonly _labelElements = new Map<string, HTMLElement>();
   private readonly _labelSizes = new Map<HTMLElement, { w: number; h: number }>();
+  private _rg: RowGroups | null = null;
+  private readonly _chips = new Map<string, HTMLElement[]>();
   private _uiRectsAt = -Infinity;
   private _uiRectsCache: { l: number; t: number; r: number; b: number }[] = [];
   private readonly _pickCallbacks: ((poi: POI) => void)[] = [];
@@ -358,10 +361,72 @@ export class RouteView {
       this._labelContainer.appendChild(pill);
       this._labelElements.set(poi.poi_id, pill);
     }
+    this._buildChips();
+  }
+
+  /** Row groups: one chip per row end opens that row's seats (null = every tag shown, as before) */
+  setRowGroups(rg: RowGroups | null): void {
+    this._rg = rg;
+    this.setPois(this._pois);
+  }
+
+  private _buildChips(): void {
+    for (const list of this._chips.values()) list.forEach(el => el.remove());
+    this._chips.clear();
+    const rg = this._rg;
+    if (!rg) return;
+    for (const g of rg.model(this._pois).groups) {
+      const list: HTMLElement[] = [];
+      for (let i = 0; i < 2; i++) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'namma-poi-pill namma-row-chip';
+        chip.dataset.groupKey = g.key;
+        chip.setAttribute('aria-expanded', 'false');
+        chip.setAttribute('aria-label', `${g.label}, ${g.members.length} seats, show seats`);
+        chip.title = `${g.label}: ${g.members.length} seats`;
+        const name = document.createElement('span');
+        name.textContent = g.label;
+        const count = document.createElement('span');
+        count.className = 'namma-row-count';
+        count.textContent = String(g.members.length);
+        const chev = document.createElement('span');
+        chev.className = 'namma-row-chev';
+        chev.textContent = '▸';
+        chip.append(name, count, chev);
+        chip.addEventListener('click', (e: MouseEvent) => {
+          if (document.pointerLockElement) return;
+          e.stopPropagation();
+          rg.toggle(g.key);
+        });
+        this._labelContainer.appendChild(chip);
+        list.push(chip);
+      }
+      this._chips.set(g.key, list);
+    }
+  }
+
+  private _sizeOf(el: HTMLElement): { w: number; h: number } {
+    let size = this._labelSizes.get(el);
+    if (!size || size.w === 0) {
+      size = { w: el.offsetWidth, h: el.offsetHeight };
+      this._labelSizes.set(el, size);
+    }
+    return size;
+  }
+
+  private _setText(el: HTMLElement, text: string): void {
+    if (el.textContent === text) return;
+    el.textContent = text;
+    this._labelSizes.delete(el);
   }
 
   setHighlight(poiId: string | null): void {
     this._highlightId = poiId;
+    if (this._rg && poiId) {
+      this._rg.model(this._pois);
+      this._rg.expandFor(poiId);
+    }
     this._labelSizes.clear(); // the highlighted pill is a different size
     for (const [id, el] of this._labelElements) {
       if (id === poiId) {
@@ -537,7 +602,11 @@ export class RouteView {
 
     // Labels that would overlap a nearer one are hidden, so a cluster of places reads as one tidy label
     // instead of a pile (the destination always wins). Sizes are measured once per label.
-    const shown: { el: HTMLElement; x: number; y: number; distance: number; highlight: boolean }[] = [];
+    type Shown = { el: HTMLElement; x: number; y: number; distance: number; highlight: boolean; rank: number; max: number; poi?: POI };
+    const shown: Shown[] = [];
+    const rg = this._rg;
+    const model = rg ? rg.model(this._pois) : null;
+    const openKey = rg?.expanded ?? null;
     for (const poi of this._pois) {
       const el = this._labelElements.get(poi.poi_id);
       if (!el) continue;
@@ -547,14 +616,59 @@ export class RouteView {
         el.style.display = 'none';
         continue;
       }
-      const proj = projectLabel(poi.position, camera, w, h, 12, isHighlight);
+      const role = model?.roleOf(poi.poi_id);
+      let isOpen = false;
+      if (role && !isHighlight) {
+        // A row's seats and its "Row H" tag stay hidden until the row is open; the chip stands in for them
+        if (role.role === 'head' || role.group.key !== openKey) {
+          el.style.display = 'none';
+          continue;
+        }
+      }
+      if (role && role.role === 'member' && role.group.key === openKey) isOpen = true;
+      if (role && role.role === 'member') this._setText(el, isOpen && !isHighlight ? (role.group.memberShort.get(poi.poi_id) ?? poi.name) : poi.name);
+      const max = isOpen ? 20 : 12;
+      const proj = projectLabel(poi.position, camera, w, h, max, isHighlight);
       if (!proj.visible) {
         el.style.display = 'none';
         continue;
       }
-      shown.push({ el, x: proj.x, y: proj.y, distance: proj.distance, highlight: isHighlight });
+      shown.push({ el, x: proj.x, y: proj.y, distance: proj.distance, highlight: isHighlight, rank: isHighlight ? 0 : isOpen ? 1 : 2, max, poi });
     }
-    shown.sort((a, b) => Number(b.highlight) - Number(a.highlight) || a.distance - b.distance);
+
+    // Row chips: one at each end of a row
+    if (model && rg) {
+      for (const g of model.groups) {
+        const open = g.key === openKey;
+        const list = this._chips.get(g.key);
+        if (!list) continue;
+        list.forEach((chip, i) => {
+          if (this._labelsHidden) {
+            chip.style.display = 'none';
+            return;
+          }
+          if (chip.getAttribute('aria-expanded') !== String(open)) {
+            chip.setAttribute('aria-expanded', String(open));
+            chip.setAttribute('aria-label', `${g.label}, ${g.members.length} seats, ${open ? 'hide' : 'show'} seats`);
+            const chev = chip.querySelector('.namma-row-chev');
+            if (chev) chev.textContent = open ? '▾' : '▸';
+          }
+          const proj = projectLabel(g.ends[i], camera, w, h, 18, false);
+          if (!proj.visible) {
+            chip.style.display = 'none';
+            return;
+          }
+          shown.push({ el: chip, x: proj.x, y: proj.y, distance: proj.distance, highlight: false, rank: 3, max: 18 });
+        });
+      }
+    }
+    shown.sort((a, b) => a.rank - b.rank || a.distance - b.distance);
+
+    // Zig-zag: when the open row's pills would touch, every other one is lifted a pill height
+    if (openKey && model) {
+      const g = model.groups.find(x => x.key === openKey);
+      if (g) this._zigzag(g, shown);
+    }
 
     // Panels, buttons and the minimap count as taken space too, so a label never sits under them
     const ui = this._uiRects();
@@ -562,11 +676,7 @@ export class RouteView {
     for (const s of shown) {
       const { el } = s;
       revealLabel(el.style);
-      let size = this._labelSizes.get(el);
-      if (!size || size.w === 0) {
-        size = { w: el.offsetWidth, h: el.offsetHeight };
-        this._labelSizes.set(el, size);
-      }
+      const size = this._sizeOf(el);
       const box = { l: s.x - size.w / 2 - 4, t: s.y - size.h / 2 - 3, r: s.x + size.w / 2 + 4, b: s.y + size.h / 2 + 3 };
       // The destination wins over other labels, but not over a panel: under a card it is only clutter
       const underUi = s.highlight && ui.some(p => s.x > p.l && s.x < p.r && s.y > p.t && s.y < p.b);
@@ -581,10 +691,31 @@ export class RouteView {
         el.style.opacity = '1';
       } else {
         el.classList.remove('highlight');
-        const fade = s.distance <= 6 ? 1 : Math.max(0, 1 - (s.distance - 6) / 6);
+        const near = s.max > 12 ? 10 : 6;
+        const span = s.max - near;
+        const fade = s.distance <= near ? 1 : Math.max(s.max > 12 ? 0.55 : 0, 1 - (s.distance - near) / span);
         el.style.opacity = fade.toFixed(2);
       }
     }
+  }
+
+  private _zigzag(g: RowGroup, shown: { el: HTMLElement; x: number; y: number; highlight: boolean; poi?: POI }[]): void {
+    const byId = new Map<string, (typeof shown)[number]>();
+    for (const s of shown) if (s.poi) byId.set(s.poi.poi_id, s);
+    const row = g.members.map(m => byId.get(m.poi_id)).filter((x): x is (typeof shown)[number] => !!x);
+    if (row.length < 3) return;
+    for (const r of row) revealLabel(r.el.style);
+    const gaps: number[] = [];
+    const widths: number[] = [];
+    for (let i = 0; i < row.length; i++) {
+      widths.push(this._sizeOf(row[i].el).w);
+      if (i > 0) gaps.push(Math.hypot(row[i].x - row[i - 1].x, row[i].y - row[i - 1].y));
+    }
+    const med = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+    if (med(gaps) >= med(widths) + 6) return;
+    row.forEach((r, i) => {
+      if (i % 2 === 1) r.y -= this._sizeOf(r.el).h + 3;
+    });
   }
 
   /** Screen boxes of the on-screen UI (re-measured at most 4 times a second) */

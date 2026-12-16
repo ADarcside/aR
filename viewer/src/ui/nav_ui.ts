@@ -805,6 +805,13 @@ export class NavUI {
     this._input.removeAttribute('aria-activedescendant');
   }
 
+  private _browseFilter: ((poi: POI) => boolean) | null = null;
+
+  /** With an empty search box, list only tags that pass this filter (null lists the nearest places as before) */
+  setBrowseFilter(fn: ((poi: POI) => boolean) | null): void {
+    this._browseFilter = fn;
+  }
+
   private _updateResults(): void {
     if (this._pois.length === 0) {
       this._currentHits = [];
@@ -817,7 +824,9 @@ export class NavUI {
     const query = this._input.value.trim();
     const dists = this._distanceSource?.(this._pois) ?? null;
     this._hitDistances = new Map(this._pois.map((p, i) => [p.poi_id, dists?.[i] ?? null]));
-    this._currentHits = searchPois(this._pois, query, 8, p => this._hitDistances.get(p.poi_id) ?? null);
+    // Empty box: list only what the browse filter keeps (rows, not every single seat); typed queries search everything
+    const pool = !query && this._browseFilter ? this._pois.filter(this._browseFilter) : this._pois;
+    this._currentHits = searchPois(pool, query, 8, p => this._hitDistances.get(p.poi_id) ?? null);
     this._selectedIndex = this._currentHits.length > 0 ? 0 : -1;
     this._renderResults();
   }

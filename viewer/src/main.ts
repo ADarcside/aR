@@ -20,6 +20,7 @@ import { Footsteps } from './controls/footsteps.js';
 import { VanillaAppUI, isTypingTarget, sceneIdOf } from './ui/app_ui.js';
 import { NavUI } from './ui/nav_ui.js';
 import { RouteView } from './nav/route_view.js';
+import { RowGroups } from './nav/row_groups.js';
 import { MinimapUI } from './ui/minimap.js';
 import { TouchControls } from './controls/touch_controls.js';
 import { isTouchDevice } from './ui/device.js';
@@ -223,6 +224,13 @@ async function bootstrap() {
     };
     const navUI = new NavUI();
     minimap = new MinimapUI({ isTagMode });
+    // Seat tags are grouped by row (one chip per row, opened on click); ?groups=0 and tag mode show every tag
+    const rowGroups = isTagMode || searchParams.get('groups') === '0' ? null : new RowGroups();
+    routeView.setRowGroups(rowGroups);
+    minimap.setRowGroups(rowGroups);
+    if (rowGroups) {
+      navUI.setBrowseFilter(poi => rowGroups.model(activePois).roleOf(poi.poi_id)?.role !== 'member');
+    }
 
     let planner: NavPlanner | null = null;
     let loadedGrid: NavGrid | null = null;
