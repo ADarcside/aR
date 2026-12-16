@@ -22,6 +22,7 @@ import { decodeBase64ToBytes } from '../collision/grid.js';
 import { buildFloorPlanWithMasks, layoutTags, type FloorPlan, type PlanLayout, type PlanMasks } from '../nav/floorplan.js';
 import { ensureTokens, THEME } from './tokens.js';
 import { isPhone, isTouchDevice } from './device.js';
+import { rowChipSpots, type RowGroups, type RowGroupModel, type RowPx } from '../nav/row_groups.js';
 import MINIMAP_CSS from './minimap.css?raw';
 
 export interface MinimapMapping {
@@ -127,6 +128,9 @@ export class MinimapUI {
   private _isVisible = true;
 
   private _lastPois: POI[] = [];
+  private _rg: RowGroups | null = null;
+  /** Row geometry of the last render (canvas pixels), for hit tests */
+  private _rowGeom: { key: string; a: { x: number; y: number }; b: { x: number; y: number }; chip: { x: number; y: number; w: number; h: number }; seats: { poi: POI; x: number; y: number }[] }[] = [];
   private readonly _selectPoiCallbacks: ((poi: POI) => void)[] = [];
   private readonly _relocateCallbacks: ((x: number, z: number) => void)[] = [];
   private _placeMode = false;
@@ -198,6 +202,46 @@ export class MinimapUI {
     this._dragCallbacks.push(cb);
   }
 
+  /** Row groups: seats become one line and one letter chip per row, opened by a click (null = every dot) */
+  setRowGroups(rg: RowGroups | null): void {
+    this._rg = rg;
+  }
+
+  /** What a click on a canvas pixel hits: a place dot, or a row chip or line to open */
+  private _hitAt(px: number, py: number): { poi?: POI; groupKey?: string } | null {
+    const touch = isTouchDevice();
+    const poi = this._poiAt(px, py);
+    // Seat marks of the open row win over everything but a dot that is closer
+    if (this._rg?.expanded) {
+      const g = this._rowGeom.find(r => r.key === this._rg!.expanded);
+      if (g && g.seats.length) {
+        let spacing = Infinity;
+        for (let i = 1; i < g.seats.length; i++) spacing = Math.min(spacing, Math.hypot(g.seats[i].x - g.seats[i - 1].x, g.seats[i].y - g.seats[i - 1].y));
+        const rad = Math.min(touch ? 20 : 12, spacing / 2);
+        let best: POI | null = null;
+        let bd = rad;
+        for (const s of g.seats) {
+          const d = Math.hypot(s.x - px, s.y - py);
+          if (d < bd) { bd = d; best = s.poi; }
+        }
+        if (best) return { poi: best };
+      }
+    }
+    if (poi) return { poi };
+    const pad = touch ? 8 : 4;
+    for (const r of this._rowGeom) {
+      const c = r.chip;
+      if (px >= c.x - c.w / 2 - pad && px <= c.x + c.w / 2 + pad && py >= c.y - c.h / 2 - pad && py <= c.y + c.h / 2 + pad) return { groupKey: r.key };
+    }
+    for (const r of this._rowGeom) {
+      const dx = r.b.x - r.a.x, dy = r.b.y - r.a.y;
+      const l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((px - r.a.x) * dx + (py - r.a.y) * dy) / l2));
+      if (Math.hypot(r.a.x + t * dx - px, r.a.y + t * dy - py) <= 6) return { groupKey: r.key };
+    }
+    return null;
+  }
+
   /** Nearest POI dot within the click radius of a canvas pixel, or null */
   private _poiAt(px: number, py: number): POI | null {
     let closestPoi: POI | null = null;
@@ -258,7 +302,12 @@ export class MinimapUI {
       const at = this._dotWorld(poi);
       out.set(poi.poi_id, this.worldToPixel(at.x, at.z));
     }
-    if (!this._layout || (this._isTagMode && this._placeMode)) return out;
+    if (this._isTagMode && this._placeMode) return out;
+    this._clearChips(out);
+    if (!this._layout) {
+      this._clampDots(out);
+      return out;
+    }
     const pts = [...out.values()];
     const gap = 15; // two 7 px dots plus a hairline
     for (let iter = 0; iter < 4; iter++) {
@@ -275,7 +324,38 @@ export class MinimapUI {
         }
       }
     }
+    // spreading can push a dot back onto a chip, so clear the chips once more, then keep every dot on the map
+    this._clearChips(out);
+    this._clampDots(out);
     return out;
+  }
+
+  /** A dot never sits under the map's edge: it is kept a dot radius inside the canvas */
+  private _clampDots(out: Map<string, { px: number; py: number }>): void {
+    const r = 9;
+    for (const pt of out.values()) {
+      pt.px = Math.min(Math.max(pt.px, r), this._size - r);
+      pt.py = Math.min(Math.max(pt.py, r), this._height - r);
+    }
+  }
+
+  /** Row chips are fixed: a dot that sits on one is moved just clear of it (sideways first near the map edge) */
+  private _clearChips(out: Map<string, { px: number; py: number }>): void {
+    for (const r of this._rowGeom) {
+      const rx = r.chip.w / 2 + 8;
+      const ry = r.chip.h / 2 + 8;
+      for (const pt of out.values()) {
+        const dx = pt.px - r.chip.x;
+        const dy = pt.py - r.chip.y;
+        if (Math.abs(dx) < rx && Math.abs(dy) < ry) {
+          // leave along the shorter way out of the box
+          const ny = r.chip.y + (dy >= 0 ? ry : -ry);
+          const vertOk = ny > 9 && ny < this._height - 9;
+          if (rx - Math.abs(dx) < ry - Math.abs(dy) || !vertOk) pt.px = r.chip.x + (dx >= 0 ? rx : -rx);
+          else pt.py = ny;
+        }
+      }
+    }
   }
 
   /** Where a POI's dot is drawn: on its box, or its real spot while tags are being adjusted */
@@ -466,7 +546,13 @@ export class MinimapUI {
   ): void {
     if (!this._isVisible || !this._ctx || !this._mapping) return;
 
-    this._lastPois = pois;
+    // Row groups: seats and "Row H" tags are not drawn as dots (a line and a chip per row stand in), except the chosen seat
+    const gm: RowGroupModel | null = this._rg && !this._isTagMode ? this._rg.model(pois) : null;
+    const grouped = gm && gm.groups.length ? gm : null;
+    const laidOut = grouped ? pois.filter(p => !grouped.roleOf(p.poi_id)) : pois;
+    const dots = grouped ? pois.filter(p => !grouped.roleOf(p.poi_id) || p.poi_id === selectedPoiId) : pois;
+    this._lastPois = dots;
+    this._rowGeom = [];
 
     const dpr = window.devicePixelRatio || 1;
     const canvas = this._canvas;
@@ -491,7 +577,7 @@ export class MinimapUI {
     const m = this._mapping;
 
     // 1. Draw the cached floor plan, or the walking grid (free light, blocked dark) without one
-    this._updateLayout(pois);
+    this._updateLayout(laidOut);
     const planCanvas = this._renderPlanCanvas(cssSize, cssH, dpr);
     if (planCanvas) {
       ctx.imageSmoothingEnabled = true;
@@ -529,9 +615,12 @@ export class MinimapUI {
       ctx.stroke();
     }
 
+    // 2b. Rows: one thin line through each row's seats and a letter chip at one end
+    if (grouped) this._drawRows(ctx, grouped, selectedPoiId);
+
     // 3. Draw POIs as dots with their first letter
-    const spots = this._dotPixels(pois);
-    for (const poi of pois) {
+    const spots = this._dotPixels(dots);
+    for (const poi of dots) {
       const pt = spots.get(poi.poi_id)!;
       const isSelected = poi.poi_id === selectedPoiId;
       const radius = isSelected ? 8 : 7;
@@ -545,8 +634,10 @@ export class MinimapUI {
       ctx.strokeStyle = isSelected ? THEME.ink : THEME.copper;
       ctx.stroke();
 
-      const letter = (poi.name || '?').trim().charAt(0).toUpperCase();
-      ctx.font = 'bold 9px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      // A chosen seat shows its seat number ("H5") in place of the first letter
+      const seatLabel = isSelected ? grouped?.roleOf(poi.poi_id)?.group.memberShort.get(poi.poi_id) : undefined;
+      const letter = seatLabel ?? (poi.name || '?').trim().charAt(0).toUpperCase();
+      ctx.font = `bold ${letter.length > 2 ? 6.5 : letter.length > 1 ? 7.5 : 9}px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
       ctx.fillStyle = isSelected ? THEME.ink : THEME.white;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -585,6 +676,65 @@ export class MinimapUI {
     ctx.stroke();
 
     ctx.restore();
+  }
+
+  /** Draws each row's line and letter chip; the open row is gold with a mark at every seat */
+  private _drawRows(ctx: CanvasRenderingContext2D, gm: RowGroupModel, selectedPoiId: string | null): void {
+    const phone = isPhone();
+    const chipH = 11;
+    const open = this._rg?.expanded ?? null;
+    const px = (x: number, z: number) => {
+      const p = worldToPixel(x, z, this._mapping!);
+      return { x: p.px, y: p.py };
+    };
+    const rows: RowPx[] = gm.groups.map(g => ({
+      key: g.key,
+      cluster: g.cluster,
+      rank: g.rank,
+      a: px(g.line[0].x, g.line[0].z),
+      b: px(g.line[g.line.length - 1].x, g.line[g.line.length - 1].z),
+    }));
+    const spots = rowChipSpots(rows, chipH, chipH + 2);
+    ctx.lineCap = 'round';
+    for (const g of gm.groups) {
+      const isOpen = g.key === open;
+      const pts = g.line.map(l => px(l.x, l.z));
+      ctx.beginPath();
+      pts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+      ctx.strokeStyle = isOpen ? THEME.gold : THEME.copper;
+      ctx.globalAlpha = isOpen ? 0.9 : 0.5;
+      ctx.lineWidth = phone ? 2 : 3;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      const seats: { poi: POI; x: number; y: number }[] = [];
+      if (isOpen) {
+        g.members.forEach(m => {
+          const pt = px(m.position.x, m.position.z);
+          seats.push({ poi: m, x: pt.x, y: pt.y });
+          if (m.poi_id === selectedPoiId) return; // drawn as the gold dot
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, phone ? 2 : 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = THEME.white;
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = THEME.gold;
+          ctx.stroke();
+        });
+      }
+      const c = spots.get(g.key)!;
+      // Square, solid copper tab with dark text: never mistaken for a round place dot (dark fill, copper ring, white letter)
+      const w = chipH + 2 + (g.short.length - 1) * 5;
+      ctx.beginPath();
+      ctx.rect(c.x - w / 2, c.y - chipH / 2, w, chipH);
+      ctx.fillStyle = isOpen ? THEME.gold : THEME.copper;
+      ctx.fill();
+      ctx.font = `bold ${phone ? 7.5 : 8}px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(g.short, c.x, c.y + 0.5);
+      this._rowGeom.push({ key: g.key, a: pts[0], b: pts[pts.length - 1], chip: { x: c.x, y: c.y, w, h: chipH }, seats });
+    }
   }
 
   dispose(): void {
@@ -741,10 +891,12 @@ export class MinimapUI {
       }
 
       // Normal click: select POI dot if clicked
-      const closestPoi = this._poiAt(clickX, clickY);
-      if (closestPoi) {
+      const hit = this._hitAt(clickX, clickY);
+      if (hit?.groupKey && this._rg) {
+        this._rg.toggle(hit.groupKey);
+      } else if (hit?.poi) {
         for (const cb of this._selectPoiCallbacks) {
-          cb(closestPoi);
+          cb(hit.poi);
         }
       }
     });
