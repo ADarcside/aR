@@ -17,6 +17,7 @@ import { GhostCollisionProvider } from './collision/ghost.js';
 import { GridCollisionProvider } from './collision/grid.js';
 import { FirstPersonMovementController, BASE_FOV_DEG, type MoveMode } from './controls/movement.js';
 import { Footsteps } from './controls/footsteps.js';
+import { parseStreamMode, parseLodScale, STREAM_FOLDER, STREAM_HEADER } from './renderer/stream_mode.js';
 import { VanillaAppUI, isTypingTarget, sceneIdOf } from './ui/app_ui.js';
 import { NavUI } from './ui/nav_ui.js';
 import { RouteView } from './nav/route_view.js';
@@ -66,6 +67,12 @@ async function bootstrap() {
 
   const searchParams = new URLSearchParams(window.location.search);
   const isTagMode = searchParams.get('tag') === '1';
+  // Experimental streaming (off unless ?lod=1 / ?stream=1 / VITE_STREAM=1). streamActive = paged scene in use.
+  let streamMode = parseStreamMode(window.location.search, import.meta.env.VITE_STREAM as string | undefined);
+  let streamActive = false;
+  // Resolves once the stream attempt is over (used or fallen back), so features that need the whole scene can decide
+  let streamSettled: () => void = () => {};
+  const streamDecided = new Promise<void>(resolve => { streamSettled = resolve; });
 
   // 2. UI Initialization
   let activeMode: 'Ghost' | 'Grid' = 'Ghost';
@@ -506,6 +513,13 @@ async function bootstrap() {
      * mode the admin one that saves the layout for everyone.
      */
     const startRearrange = async (gridData: NavGrid, gridHash: string) => {
+      // Move furniture copies splats out of mesh.packedSplats. A paged scene never has them all, and ?lod=1
+      // keeps only Spark's LOD copy (packedSplats is left empty), so it is hidden in both modes
+      await streamDecided;
+      if (streamActive || streamMode === 'lod') {
+        console.info('[Viewer] Move furniture is off in streaming / LOD mode (needs the whole scene in memory)');
+        return;
+      }
       const text = await layoutFile;
       let published: PublishedLayout | null = null;
       if (text) {
@@ -1033,6 +1047,29 @@ async function bootstrap() {
     });
 
     // Temporary dev diagnostic option: allow loading dev_full.ply directly via ?format=ply or ?ply=true
+    // ?stream=1: use <scene>/stream/full-lod.rad when it is there, otherwise carry on with the normal path
+    if (streamMode === 'stream' && !isDevScene) {
+      const headerUrl = resolveAssetUrl(`${STREAM_FOLDER}/${STREAM_HEADER}`, resolveManifestUrl(sceneParam, baseUrl));
+      try {
+        const head = await fetch(headerUrl, { method: 'HEAD' });
+        const type = head.headers.get('content-type') ?? '';
+        if (!head.ok || type.includes('text/html')) throw new Error(`HTTP ${head.status}`);
+        renderer.setLodScale(parseLodScale(window.location.search));
+        ui.showStreaming();
+        await renderer.loadStream(headerUrl);
+        streamActive = true;
+        console.info(`[Viewer] Streaming ${headerUrl} (header ${head.headers.get('content-length') ?? '?'} bytes)`);
+      } catch (err) {
+        console.info('[Viewer] Stream files not usable, using the normal scene:', err instanceof Error ? err.message : err);
+        streamMode = 'off';
+      }
+    }
+    streamSettled();
+    if (streamMode === 'lod') {
+      renderer.setLod(true);
+      renderer.setLodScale(parseLodScale(window.location.search));
+    }
+
     const forcePly = isDevScene && (searchParams.get('format') === 'ply' || searchParams.get('ply') === 'true');
 
     if (forcePly) {
@@ -1047,6 +1084,22 @@ async function bootstrap() {
         ui.showProgress(0.9 + p * 0.1);
       });
       ui.showProgress(1.0);
+    } else if (streamActive) {
+      // Streamed scene is already in; the quality chip, lite swap and FPS fallbacks do not apply.
+      // Only the render-resolution step-down stays, so a slow phone still gets smoother.
+      ui.showProgress(1.0);
+      const isTouchStream = isTouchDevice();
+      const streamRatio = isTouchStream ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(streamRatio);
+      renderer.setFastSplats(isTouchStream);
+      let slowSamples = 0;
+      adaptQuality = (fps: number) => {
+        slowSamples = fps < 20 ? slowSamples + 1 : 0;
+        if (slowSamples >= 6) {
+          slowSamples = 0;
+          if (renderer.pixelRatio > 0.5) renderer.setPixelRatio(Math.max(0.5, renderer.pixelRatio * 0.75));
+        }
+      };
     } else {
       // 7. Load Scene Asset (with lite fallback support)
       // Laptops and desktops load the full scene directly. Phones and tablets stay on lite (about
@@ -1054,7 +1107,8 @@ async function bootstrap() {
       // swapping it back out froze iPhones, so they get no HD switch. ?quality=full or
       // ?quality=lite overrides on any device.
       const quality = searchParams.get('quality');
-      const hasLite = Boolean(manifest.assets.lite && manifest.asset_table[manifest.assets.lite]);
+      // ?lod=1 loads the full scene once and lets Spark thin it out by distance, so there is no lite step
+      const hasLite = streamMode !== 'lod' && Boolean(manifest.assets.lite && manifest.asset_table[manifest.assets.lite]);
       const isTouch = isTouchDevice();
       const liteFirst = hasLite && quality !== 'full' && (isTouch || quality === 'lite');
       // Touch devices: lite only (no HD chip, no automatic upgrade) unless ?quality=full

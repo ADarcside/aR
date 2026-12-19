@@ -619,6 +619,14 @@ export class VanillaAppUI implements AppUI {
     }
   }
 
+  /** Streaming mode: pages arrive after the first frame, so there is no honest percentage to show */
+  showStreaming(): void {
+    this.showProgress(0.5);
+    this._progressStage.textContent = 'Streaming the room…';
+    this._progressPct.textContent = '';
+    this._progressTrack.removeAttribute('aria-valuenow');
+  }
+
   showError(code: ViewerErrorCode, msg: string, onRetryLite?: () => void): void {
     this._progressContainer.classList.add('hidden');
     this._stopTips();
