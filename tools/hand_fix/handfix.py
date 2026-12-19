@@ -84,6 +84,8 @@ def main(out):
         r=plane_fill(w[sk],s.col[sk],s.op[sk],axis,plane,ua,ur,vr,dirn)
         print('wall',axis,plane,'covered %.0f%%'%(100*r[4])); parts.append(r[:4])
     r=floor_fill(w[sk],s.col[sk],s.op[sk],0.46,(-3.4,3.2),(-6.9,-1.75)); print('stage floor covered %.0f%%'%(100*r[4])); parts.append(r[:4])
+    # stage ceiling backing (dark, from the stage ceiling's own colours) so no void shows above the stage
+    r=floor_fill(w[sk],s.col[sk],s.op[sk],STAGE_CEIL_Y,(XL,XR),(-7.2,CZ0),tol=0.12,min_l=0.0,behind=0.02); r=(r[0],np.tile(STAGE_CEIL_RGB,(len(r[0]),1)),r[2],r[3]); parts.append(r)
     # dark blotches lying on the stage floor plane (holes seen through) -> removed, the backing floor shows instead
     blot=(np.abs(y-0.46)<0.03)&(x>-3.4)&(x<3.2)&(z>-6.9)&(z<-1.75)&(s.col.mean(1)<0.22)&(ms<0.12)
     why['dark blotches on stage floor']=(blot&keep).sum(); keep&=~blot
@@ -99,7 +101,7 @@ def main(out):
         f.write(allrows.tobytes())
     print({k:int(v) for k,v in why.items()}, 'added', len(rows), 'total', len(allrows))
 
-BACK_Z=9.0; BACK_Y=3.17
+BACK_Z=9.0; BACK_Y=3.17; STAGE_CEIL_Y=2.9; STAGE_CEIL_RGB=[0.11,0.11,0.13]  # black stage ceiling, dark like the screen
 def plane_fill(w, col, op, axis, plane, u_axis, u_rng, v_rng, outward, sp=0.03, tol=0.08):
     """Backing wall: colours of on-plane splats rasterised to a (u,v) grid, holes filled from the nearest
     filled cell, placed 3 cm behind the plane so the real wall stays in front."""
@@ -111,15 +113,15 @@ def plane_fill(w, col, op, axis, plane, u_axis, u_rng, v_rng, outward, sp=0.03, 
     np.add.at(acc,(iv,iu),col[on]); np.add.at(cnt,(iv,iu),1)
     have=cnt>0; img=acc/np.maximum(cnt,1)[...,None]
     _,(ii,jj)=ndi.distance_transform_edt(~have,return_indices=True)
-    img=img[ii,jj]; bl=ndi.gaussian_filter(img,(4,4,0)); img[~have]=bl[~have]
+    img=img[ii,jj]; bl=ndi.gaussian_filter(img,(2,2,0)); img[~have]=bl[~have]
     U,V=np.meshgrid(u_rng[0]+(np.arange(nu)+0.5)*sp, v_rng[0]+(np.arange(nv)+0.5)*sp)
     pos=np.zeros((U.size,3)); pos[:,u_axis]=U.ravel(); pos[:,1]=V.ravel(); pos[:,axis]=plane+outward*0.03
     sig=np.full((U.size,3),sp*0.75); sig[:,axis]=0.004
     return pos,img.reshape(-1,3),sig,np.full(U.size,0.995), float(have.mean())
 
-def floor_fill(w,col,op,y0,xr,zr,sp=0.03,tol=0.04):
+def floor_fill(w,col,op,y0,xr,zr,sp=0.03,tol=0.04,min_l=0.35,behind=-0.015):
     from scipy import ndimage as ndi
-    on=(np.abs(w[:,1]-y0)<tol)&(op>0.5)&(w[:,0]>xr[0])&(w[:,0]<xr[1])&(w[:,2]>zr[0])&(w[:,2]<zr[1])&(col.mean(1)>0.35)
+    on=(np.abs(w[:,1]-y0)<tol)&(op>0.5)&(w[:,0]>xr[0])&(w[:,0]<xr[1])&(w[:,2]>zr[0])&(w[:,2]<zr[1])&(col.mean(1)>min_l)
     nu=int((xr[1]-xr[0])/sp); nv=int((zr[1]-zr[0])/sp)
     acc=np.zeros((nv,nu,3)); cnt=np.zeros((nv,nu))
     iu=((w[on,0]-xr[0])/sp).astype(int).clip(0,nu-1); iv=((w[on,2]-zr[0])/sp).astype(int).clip(0,nv-1)
@@ -127,7 +129,7 @@ def floor_fill(w,col,op,y0,xr,zr,sp=0.03,tol=0.04):
     have=cnt>0; img=acc/np.maximum(cnt,1)[...,None]
     _,(ii,jj)=ndi.distance_transform_edt(~have,return_indices=True); img=img[ii,jj]
     U,V=np.meshgrid(xr[0]+(np.arange(nu)+0.5)*sp, zr[0]+(np.arange(nv)+0.5)*sp)
-    pos=np.stack([U.ravel(),np.full(U.size,y0-0.015),V.ravel()],1)
+    pos=np.stack([U.ravel(),np.full(U.size,y0+behind),V.ravel()],1)
     sig=np.tile([sp*0.75,0.004,sp*0.75],(U.size,1))
     return pos,img.reshape(-1,3),sig,np.full(U.size,0.995),float(have.mean())
 if __name__=='__main__': main(sys.argv[1])
